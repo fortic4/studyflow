@@ -10,6 +10,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "test:db": "tsx src/scripts/testConnection.ts",
     "test:jetiq": "tsx src/scripts/testJetiqCache.ts",
+    "test:ai": "tsx src/scripts/testAiService.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
