@@ -13,7 +13,7 @@
 
 | Task ID | Задача | Роль / Виконавець | Статус | Гілка (Branch) |
 |---|---|---|---|---|
-| **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟡 **In Progress** | `feature/TASK-S1-01-mariadb-pool-users` |
+| **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-01-mariadb-pool-users` |
 | **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | Dev 1 (Backend) | ⚪ To Do | - |
 | **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | Dev 2 (Backend) | ⚪ To Do | - |
 | **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | Dev 2 (Backend) | ⚪ To Do | - |
