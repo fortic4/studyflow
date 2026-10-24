@@ -32,6 +32,9 @@ When a user asks you to implement or assist with a Scrum task in the **StudyFlow
    ```
 
 ## Step 3: Implementation Rules
+- **Incremental Modification Rule:**
+  - NEVER rewrite files or features from scratch if they already exist.
+  - Always read existing files first, make surgical edits, append new methods, and preserve existing functionality, types, and comments.
 - **Backend (TypeScript):**
   - Use strict types. Avoid `any`.
   - Handle errors gracefully using `try/catch` and standard HTTP status codes.
