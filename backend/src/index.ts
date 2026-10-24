@@ -4,6 +4,8 @@ import { pingDatabase, closeDatabase } from "./db/connection";
 import { JetiqClient } from "./services/jetiqClient";
 import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
+import { buildLabReportDocxBuffer } from "./services/docxService";
+import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
 
 dotenv.config();
 
@@ -46,6 +48,11 @@ export const createServer = () => {
             "GET  /health",
             "GET  /api/courses",
             "GET  /api/courses/:id/labs",
+            "GET  /api/teachers",
+            "GET  /api/courses/:id/lectures",
+            "GET  /api/courses/:id/presentations",
+            "GET  /api/courses/:id/ai-context",
+            "POST /api/reports/generate-docx",
             "POST /api/prep/quiz",
             "POST /api/prep/flashcards",
           ],
@@ -78,6 +85,126 @@ export const createServer = () => {
           warning: result.warning,
         });
         return;
+      }
+
+      // TASK-S1-08: Teachers list endpoint
+      if (method === "GET" && cleanUrl === "/api/teachers") {
+        const teachers = await KnowledgeBaseRepository.listTeachers();
+        sendJsonResponse(res, 200, {
+          count: teachers.length,
+          teachers,
+        });
+        return;
+      }
+
+      // TASK-S1-08: Course lectures endpoint
+      const lecturesMatch = cleanUrl.match(/^\/api\/courses\/([^/]+)\/lectures$/);
+      if (method === "GET" && lecturesMatch) {
+        const courseId = decodeURIComponent(lecturesMatch[1]);
+        const lectures = await KnowledgeBaseRepository.getLecturesByCourseId(courseId);
+        sendJsonResponse(res, 200, {
+          courseId,
+          count: lectures.length,
+          lectures,
+        });
+        return;
+      }
+
+      // TASK-S1-08: Course presentations endpoint
+      const presentationsMatch = cleanUrl.match(/^\/api\/courses\/([^/]+)\/presentations$/);
+      if (method === "GET" && presentationsMatch) {
+        const courseId = decodeURIComponent(presentationsMatch[1]);
+        const presentations = await KnowledgeBaseRepository.getPresentationsByCourseId(courseId);
+        sendJsonResponse(res, 200, {
+          courseId,
+          count: presentations.length,
+          presentations,
+        });
+        return;
+      }
+
+      // TASK-S1-08: Course unified AI context for Qwen
+      const aiContextMatch = cleanUrl.match(/^\/api\/courses\/([^/]+)\/ai-context$/);
+      if (method === "GET" && aiContextMatch) {
+        const courseId = decodeURIComponent(aiContextMatch[1]);
+        const context = await KnowledgeBaseRepository.getAiContextForCourse(courseId);
+        sendJsonResponse(res, 200, {
+          courseId,
+          contextLength: context.length,
+          context,
+        });
+        return;
+      }
+
+      // TASK-S1-02: Lab Report DOCX generation endpoint
+      if (method === "POST" && cleanUrl === "/api/reports/generate-docx") {
+        const body = await parseJsonBody<Record<string, unknown>>(req);
+
+        // Required fields validation
+        const missingFields: string[] = [];
+        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
+          missingFields.push("discipline");
+        }
+        const parsedLabNumber = Number(body.labNumber);
+        if (body.labNumber === undefined || Number.isNaN(parsedLabNumber) || parsedLabNumber < 1) {
+          missingFields.push("labNumber");
+        }
+        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
+          missingFields.push("theme");
+        }
+        if (!body.goal || typeof body.goal !== "string" || !body.goal.trim()) {
+          missingFields.push("goal");
+        }
+        if (!body.studentName || typeof body.studentName !== "string" || !body.studentName.trim()) {
+          missingFields.push("studentName");
+        }
+        if (!body.groupName || typeof body.groupName !== "string" || !body.groupName.trim()) {
+          missingFields.push("groupName");
+        }
+
+        if (missingFields.length > 0) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Помилка валідації: відсутні або некоректні обов'язкові поля",
+            missingFields,
+          });
+          return;
+        }
+
+        try {
+          const labNum = Math.floor(parsedLabNumber);
+          const buffer = await buildLabReportDocxBuffer({
+            discipline: (body.discipline as string).trim(),
+            labNumber: labNum,
+            theme: (body.theme as string).trim(),
+            goal: (body.goal as string).trim(),
+            studentName: (body.studentName as string).trim(),
+            groupName: (body.groupName as string).trim(),
+            universityName: typeof body.universityName === "string" ? body.universityName : undefined,
+            department: typeof body.department === "string" ? body.department : undefined,
+            teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
+            reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
+            conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
+          });
+
+          const filename = `report-lab${labNum}.docx`;
+          setCorsHeaders(res);
+          res.writeHead(200, {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "Content-Disposition": `attachment; filename="${filename}"`,
+            "Content-Length": buffer.length,
+          });
+          res.end(buffer);
+          return;
+        } catch (docxErr: unknown) {
+          const errMessage = docxErr instanceof Error ? docxErr.message : "Document generation error";
+          console.error(`[DOCX Generation Error] ${errMessage}`);
+          sendJsonResponse(res, 500, {
+            error: "Internal Server Error",
+            message: `Не вдалося згенерувати DOCX документ: ${errMessage}`,
+          });
+          return;
+        }
       }
 
       // TASK-S1-03: Quiz questions generation endpoint via Qwen AI

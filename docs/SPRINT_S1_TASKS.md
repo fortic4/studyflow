@@ -14,12 +14,13 @@
 | Task ID | Задача | Роль / Виконавець | Статус | Гілка (Branch) |
 |---|---|---|---|---|
 | **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-01-mariadb-pool-users` |
-| **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | Dev 1 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-02-docx-endpoint` |
 | **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | **@antigravity** (Senior Backend) | 🟢 **Done** | `feature/TASK-S1-03-qwen-ai-flashcards` |
 | **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-04-jetiq-client-cache` |
 | **`TASK-S1-05`** | Інтерфейс формування та завантаження DOCX | Dev 3 (Frontend) | ⚪ To Do | - |
 | **`TASK-S1-06`** | Інтерфейс карток та тренувальних тестів | Dev 3 (Frontend) | ⚪ To Do | - |
 | **`TASK-S1-07`** | Макети екранів Звітів та Підготовки у Figma | Designer | ⚪ To Do | - |
+| **`TASK-S1-08`** | Уніфікована навчальна база (викладачі, лекції, слайди) | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-02-docx-endpoint` |
 
 > 📌 **Правило взаємодії для команди та Antigravity:**
 > 1. Перед тим як брати задачу, звірся з таблицею. Задачі зі статусом 🟡 **In Progress** вже закріплені за іншим розробником.
@@ -50,12 +51,15 @@
 - **User story:** Як студент, я хочу надіслати дані лабораторної роботи на сервер і отримати згенерований файл `.docx`, щоб швидко підготувати звіт до здачі.
 - **Мітки:** `backend`
 - **Оцінка:** M
+- **Виконавець:** `@fortic4`
+- **Гілка:** `feature/TASK-S1-02-docx-endpoint`
 - **Критерії приймання:**
-  - [ ] Реалізовано роут `POST /api/reports/generate-docx`.
-  - [ ] Валідація вхідного JSON тіла (наявність `discipline`, `labNumber`, `theme`, `goal`, `studentName`, `groupName`).
-  - [ ] Виклик функції `buildLabReportDocxBuffer` із `backend/src/services/docxService.ts`.
-  - [ ] Відповідь сервера повертає файл із заголовками `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document` та `Content-Disposition: attachment; filename="report-lab<number>.docx"`.
-  - [ ] Обробка помилок із поверненням 400 при некоректних даних та 500 при помилці формування документа.
+  - [x] Реалізовано роут `POST /api/reports/generate-docx`.
+  - [x] Валідація вхідного JSON тіла (наявність `discipline`, `labNumber`, `theme`, `goal`, `studentName`, `groupName`).
+  - [x] Виклик функції `buildLabReportDocxBuffer` із `backend/src/services/docxService.ts`.
+  - [x] Відповідь сервера повертає файл із заголовками `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document` та `Content-Disposition: attachment; filename="report-lab<number>.docx"`.
+  - [x] Обробка помилок із поверненням 400 при некоректних даних та 500 при помилці формування документа.
+  - [x] Створено автоматичний тест `npm run test:docx` з перевіркою ZIP signature (`PK\x03\x04`).
 
 ---
 
@@ -85,6 +89,19 @@
   - [x] Обробка ситуації недоступності сервера JetIQ з поверненням локально закешованих даних.
   - [x] Реалізовано HTTP ендпоінти `GET /api/courses` та `GET /api/courses/:id/labs`.
   - [x] Створено верифікаційний тест `npm run test:jetiq`.
+
+### [TASK-S1-08]: Уніфікована навчальна база даних (викладачі, лекції, презентації)
+- **User story:** Як розробник та ШІ-асистент, я хочу мати базу даних матеріалів викладачів, конспектів лекцій та презентацій, щоб Qwen мав повний навчальний контекст для формування точних звітів і тестів.
+- **Мітки:** `backend`, `db`, `ai`
+- **Оцінка:** L
+- **Виконавець:** `@fortic4`
+- **Гілка:** `feature/TASK-S1-02-docx-endpoint`
+- **Критерії приймання:**
+  - [x] Створено SQL-міграцію `003_create_unified_knowledge_base.sql` (таблиці: `teachers`, `lectures`, `presentations`).
+  - [x] Створено репозиторій `backend/src/repositories/knowledgeBaseRepository.ts` із параметризованими запитами.
+  - [x] Реалізовано генератор контексту для ШІ `KnowledgeBaseRepository.getAiContextForCourse(courseId)`.
+  - [x] Додано API ендпоінти `GET /api/teachers`, `GET /api/courses/:id/lectures`, `GET /api/courses/:id/presentations`, `GET /api/courses/:id/ai-context`.
+  - [x] Створено верифікаційний тест `npm run test:kb`.
 
 ---
 

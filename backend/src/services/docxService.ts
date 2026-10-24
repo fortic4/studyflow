@@ -1,35 +1,50 @@
 import { Document, Packer, Paragraph, HeadingLevel, AlignmentType } from "docx";
 
 export interface LabReportPayload {
-  universityName: string;
-  department: string;
+  universityName?: string;
+  department?: string;
   discipline: string;
   labNumber: number;
   theme: string;
   goal: string;
   studentName: string;
   groupName: string;
-  teacherName: string;
-  reportContent: string;
-  conclusion: string;
+  teacherName?: string;
+  reportContent?: string;
+  conclusion?: string;
 }
 
 /**
- * Builds a formatted DOCX Buffer for university lab reports.
+ * Builds a formatted DOCX Buffer for university lab reports adhering to VNTU standards.
  */
 export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<Buffer> => {
+  const university = (data.universityName || "Вінницький національний технічний університет").trim();
+  const department = (data.department || "Кафедра комп'ютерних наук").trim();
+  const teacher = (data.teacherName || "Викладач кафедри").trim();
+  const content = (data.reportContent || "1. Теоретичні відомості та хід виконання роботи.\n2. Результати комп'ютерного моделювання/програмування.").trim();
+  const conclusion = (data.conclusion || "У ході виконання лабораторної роботи було досягнуто поставленої мети та закріплено практичні навички.").trim();
+
   const doc = new Document({
     sections: [
       {
-        properties: {},
+        properties: {
+          page: {
+            margin: {
+              top: 1134, // ~2 cm
+              bottom: 1134,
+              left: 1701, // ~3 cm (standard binding)
+              right: 850, // ~1.5 cm
+            },
+          },
+        },
         children: [
           new Paragraph({
-            text: data.universityName.toUpperCase(),
+            text: university.toUpperCase(),
             heading: HeadingLevel.HEADING_2,
             alignment: AlignmentType.CENTER,
           }),
           new Paragraph({
-            text: `Кафедра: ${data.department}`,
+            text: department,
             alignment: AlignmentType.CENTER,
           }),
           new Paragraph({ text: "" }),
@@ -48,7 +63,7 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
             alignment: AlignmentType.RIGHT,
           }),
           new Paragraph({
-            text: `Перевірив: ${data.teacherName}`,
+            text: `Перевірив: ${teacher}`,
             alignment: AlignmentType.RIGHT,
           }),
           new Paragraph({ text: "" }),
@@ -65,7 +80,7 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
             heading: HeadingLevel.HEADING_2,
           }),
           new Paragraph({
-            text: data.reportContent,
+            text: content,
           }),
           new Paragraph({ text: "" }),
           new Paragraph({
@@ -73,7 +88,7 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
             heading: HeadingLevel.HEADING_2,
           }),
           new Paragraph({
-            text: data.conclusion,
+            text: conclusion,
           }),
         ],
       },
