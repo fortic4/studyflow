@@ -1,0 +1,545 @@
+import dotenv from "dotenv";
+
+dotenv.config();
+
+export interface QuizQuestion {
+  id: number;
+  question: string;
+  options: string[];
+  correctOptionIndex: number;
+  explanation: string;
+}
+
+export interface Flashcard {
+  id: number;
+  front: string;
+  back: string;
+  topic: string;
+}
+
+export interface AiChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface AiConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  maxRetries: number;
+  isMockMode: boolean;
+}
+
+export class AiServiceError extends Error {
+  public readonly statusCode: number;
+  public readonly isRetryable: boolean;
+
+  constructor(message: string, statusCode: number = 502, isRetryable: boolean = false) {
+    super(message);
+    this.name = "AiServiceError";
+    this.statusCode = statusCode;
+    this.isRetryable = isRetryable;
+  }
+}
+
+export class AiRateLimitError extends AiServiceError {
+  public readonly retryAfterSeconds?: number;
+
+  constructor(message: string = "Rate limit exceeded for Qwen AI API", retryAfterSeconds?: number) {
+    super(message, 429, true);
+    this.name = "AiRateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+export class AiConfigError extends AiServiceError {
+  constructor(message: string) {
+    super(message, 500, false);
+    this.name = "AiConfigError";
+  }
+}
+
+export class AiService {
+  private static getAiConfig(): AiConfig {
+    const rawApiKey = process.env.AI_API_KEY || "";
+    const isMock = process.env.AI_MOCK_MODE === "true";
+
+    return {
+      baseUrl: (process.env.AI_API_BASE_URL || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
+      apiKey: rawApiKey.trim(),
+      model: process.env.AI_MODEL || "qwen/qwen-2.5-72b-instruct",
+      timeoutMs: Number(process.env.AI_TIMEOUT_MS) || 45000,
+      maxRetries: Number(process.env.AI_MAX_RETRIES) || 2,
+      isMockMode: isMock,
+    };
+  }
+
+  /**
+   * Generates multiple-choice quiz questions for a given topic using Qwen AI.
+   */
+  public static async generateQuizQuestions(topic: string, count: number = 5): Promise<QuizQuestion[]> {
+    const validatedTopic = topic.trim();
+    if (!validatedTopic) {
+      throw new AiServiceError("Тема запитань не може бути порожньою", 400);
+    }
+
+    const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
+    const config = this.getAiConfig();
+
+    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
+      if (config.isMockMode) {
+        return this.generateMockQuizQuestions(validatedTopic, validatedCount);
+      }
+      throw new AiConfigError(
+        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
+      );
+    }
+
+    const systemPrompt = [
+      "Ти — досвідчений викладач ВНТУ та експерт зі складання академічних тестів для студентів.",
+      `Твоє завдання: згенерувати рівно ${validatedCount} тестових питань за вказаною навчальною темою.`,
+      "Правила оформлення:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без будь-яких коментарів, передмов або форматування поза JSON.",
+      "2. Кожен елемент масиву повинен бути об'єктом наступної структури:",
+      '   { "id": number, "question": string, "options": string[4], "correctOptionIndex": number (0-3), "explanation": string }',
+      "3. Питання мають бути змістовними, відповідати університетській програмі ВНТУ.",
+      "4. Варіантів відповідей у кожному питанні має бути рівно 4, правильний варіант — рівно один.",
+      "5. Мова запитань, варіантів та пояснень: українська.",
+    ].join("\n");
+
+    const userPrompt = `Тема: "${validatedTopic}". Згенеруй ${validatedCount} тестових питань у форматі JSON.`;
+
+    const rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      config
+    );
+
+    return this.parseAndValidateQuizQuestions(rawResponse, validatedTopic, validatedCount);
+  }
+
+  /**
+   * Generates educational flashcards for active recall study.
+   */
+  public static async generateFlashcards(topic: string, count: number = 5): Promise<Flashcard[]> {
+    const validatedTopic = topic.trim();
+    if (!validatedTopic) {
+      throw new AiServiceError("Тема флеш-карток не може бути порожньою", 400);
+    }
+
+    const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
+    const config = this.getAiConfig();
+
+    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
+      if (config.isMockMode) {
+        return this.generateMockFlashcards(validatedTopic, validatedCount);
+      }
+      throw new AiConfigError(
+        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
+      );
+    }
+
+    const systemPrompt = [
+      "Ти — академічний асистент ВНТУ, який допомагає студентам повторити матеріал перед колоквіумом чи іспитом.",
+      `Твоє завдання: створити рівно ${validatedCount} навчальних флеш-карток за вказаною темою.`,
+      "Правила:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без зайвого тексту.",
+      "2. Кожен елемент масиву має мати структуру:",
+      '   { "id": number, "front": string, "back": string, "topic": string }',
+      "3. Поле 'front' — ключове поняття, термін або чітке запитання.",
+      "4. Поле 'back' — точне, стисле визначення або пояснення суті.",
+      "5. Мова: українська.",
+    ].join("\n");
+
+    const userPrompt = `Тема: "${validatedTopic}". Створи ${validatedCount} флеш-карток у форматі JSON.`;
+
+    const rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      config
+    );
+
+    return this.parseAndValidateFlashcards(rawResponse, validatedTopic, validatedCount);
+  }
+
+  /**
+   * Sends a chat completion request to Qwen API (OpenRouter/Hugging Face) with exponential backoff retries.
+   */
+  private static async sendChatCompletion(
+    messages: AiChatMessage[],
+    config: AiConfig
+  ): Promise<string> {
+    const endpoint = `${config.baseUrl}/chat/completions`;
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), config.timeoutMs);
+
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${config.apiKey}`,
+            "HTTP-Referer": "https://studyflow.vntu.edu.ua",
+            "X-Title": "StudyFlow VNTU",
+          },
+          body: JSON.stringify({
+            model: config.model,
+            messages,
+            temperature: 0.3,
+          }),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.status === 429) {
+          const retryHeader = response.headers.get("retry-after");
+          const retrySeconds = retryHeader ? Number.parseInt(retryHeader, 10) || 2 : 2;
+
+          if (attempt < config.maxRetries) {
+            const waitMs = Math.max(retrySeconds * 1000, (2 ** attempt) * 1000);
+            console.warn(
+              `[AiService] 429 Rate limit encountered. Retrying in ${waitMs}ms (attempt ${attempt + 1}/${config.maxRetries})...`
+            );
+            await this.sleep(waitMs);
+            continue;
+          }
+
+          throw new AiRateLimitError(
+            "Перевищено ліміт запитів до Qwen AI API. Зачекайте деякий час та спробуйте знову.",
+            retrySeconds
+          );
+        }
+
+        if (response.status === 401 || response.status === 403) {
+          throw new AiConfigError(
+            `Помилка автентифікації у Qwen AI API (HTTP ${response.status}). Перевірте правильність AI_API_KEY у .env.`
+          );
+        }
+
+        if (!response.ok) {
+          const errorText = await response.text().catch(() => "");
+          const isRetryable = response.status >= 500 && response.status < 600;
+
+          if (isRetryable && attempt < config.maxRetries) {
+            const waitMs = (2 ** attempt) * 1000;
+            console.warn(
+              `[AiService] Provider HTTP ${response.status} error. Retrying in ${waitMs}ms (attempt ${attempt + 1}/${config.maxRetries})...`
+            );
+            await this.sleep(waitMs);
+            continue;
+          }
+
+          throw new AiServiceError(
+            `Qwen AI API повернув помилку HTTP ${response.status}: ${errorText || response.statusText}`,
+            response.status >= 500 ? 502 : response.status,
+            isRetryable
+          );
+        }
+
+        const data = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+
+        const content = data.choices?.[0]?.message?.content;
+        if (!content || typeof content !== "string") {
+          throw new AiServiceError(
+            "Отримано порожню або некоректну відповідь від Qwen AI API",
+            502
+          );
+        }
+
+        return content;
+      } catch (err: unknown) {
+        clearTimeout(timeoutId);
+
+        if (err instanceof AiServiceError) {
+          if (!err.isRetryable || attempt >= config.maxRetries) {
+            throw err;
+          }
+          lastError = err;
+        } else if (err instanceof Error && err.name === "AbortError") {
+          lastError = new AiServiceError(
+            `Час очікування відповіді від Qwen AI (${config.timeoutMs}ms) вичерпано`,
+            504,
+            true
+          );
+          if (attempt >= config.maxRetries) {
+            throw lastError;
+          }
+        } else {
+          const message = err instanceof Error ? err.message : "Невідома мережева помилка";
+          lastError = new AiServiceError(
+            `Мережева помилка зв'язку з Qwen AI API: ${message}`,
+            502,
+            true
+          );
+          if (attempt >= config.maxRetries) {
+            throw lastError;
+          }
+        }
+
+        const waitMs = (2 ** attempt) * 1000;
+        console.warn(
+          `[AiService] Request failure: ${lastError.message}. Retrying in ${waitMs}ms...`
+        );
+        await this.sleep(waitMs);
+      }
+    }
+
+    throw lastError || new AiServiceError("Невдала спроба звернення до Qwen AI API після повторів", 502);
+  }
+
+  /**
+   * Strips markdown fences and extracts pure JSON payload.
+   */
+  public static extractJsonString(raw: string): string {
+    let cleaned = raw.trim();
+
+    // Match code block ```json ... ``` or ``` ... ```
+    const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    if (codeBlockMatch && codeBlockMatch[1]) {
+      cleaned = codeBlockMatch[1].trim();
+    }
+
+    // If still contains outer text, locate outermost [ ... ] or { ... }
+    const firstBracket = cleaned.indexOf("[");
+    const lastBracket = cleaned.lastIndexOf("]");
+    if (firstBracket !== -1 && lastBracket !== -1 && lastBracket > firstBracket) {
+      return cleaned.substring(firstBracket, lastBracket + 1);
+    }
+
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+      return cleaned.substring(firstBrace, lastBrace + 1);
+    }
+
+    return cleaned;
+  }
+
+  /**
+   * Safely parses and validates QuizQuestion[] from LLM response.
+   */
+  public static parseAndValidateQuizQuestions(
+    rawText: string,
+    topic: string,
+    expectedCount: number
+  ): QuizQuestion[] {
+    const jsonStr = this.extractJsonString(rawText);
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      throw new AiServiceError(
+        "Не вдалося розібрати JSON-відповідь від Qwen AI: синтаксична помилка формату",
+        502
+      );
+    }
+
+    let items: unknown[] = [];
+    if (Array.isArray(parsed)) {
+      items = parsed;
+    } else if (typeof parsed === "object" && parsed !== null) {
+      const record = parsed as Record<string, unknown>;
+      if (Array.isArray(record.questions)) {
+        items = record.questions;
+      } else if (Array.isArray(record.quiz)) {
+        items = record.quiz;
+      } else if (Array.isArray(record.data)) {
+        items = record.data;
+      }
+    }
+
+    if (items.length === 0) {
+      throw new AiServiceError(
+        "Qwen AI повернув порожній список запитань для заданої теми",
+        502
+      );
+    }
+
+    const questions: QuizQuestion[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (typeof item !== "object" || item === null) continue;
+
+      const record = item as Record<string, unknown>;
+      const questionText = typeof record.question === "string" ? record.question.trim() : "";
+      if (!questionText) continue;
+
+      let options: string[] = [];
+      if (Array.isArray(record.options)) {
+        options = record.options
+          .map((opt) => (typeof opt === "string" ? opt.trim() : String(opt || "").trim()))
+          .filter((opt) => opt.length > 0);
+      }
+
+      if (options.length < 2) continue;
+
+      let correctIndex = typeof record.correctOptionIndex === "number"
+        ? Math.floor(record.correctOptionIndex)
+        : 0;
+
+      if (correctIndex < 0 || correctIndex >= options.length) {
+        correctIndex = 0;
+      }
+
+      const explanation = typeof record.explanation === "string" && record.explanation.trim()
+        ? record.explanation.trim()
+        : `Правильна відповідь: "${options[correctIndex]}" за темою "${topic}".`;
+
+      questions.push({
+        id: questions.length + 1,
+        question: questionText,
+        options,
+        correctOptionIndex: correctIndex,
+        explanation,
+      });
+
+      if (questions.length >= expectedCount) {
+        break;
+      }
+    }
+
+    if (questions.length === 0) {
+      throw new AiServiceError(
+        "Жодне запитання у відповіді Qwen AI не відповідало схемі QuizQuestion",
+        502
+      );
+    }
+
+    return questions;
+  }
+
+  /**
+   * Safely parses and validates Flashcard[] from LLM response.
+   */
+  public static parseAndValidateFlashcards(
+    rawText: string,
+    topic: string,
+    expectedCount: number
+  ): Flashcard[] {
+    const jsonStr = this.extractJsonString(rawText);
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      throw new AiServiceError(
+        "Не вдалося розібрати JSON-відповідь від Qwen AI: синтаксична помилка формату карток",
+        502
+      );
+    }
+
+    let items: unknown[] = [];
+    if (Array.isArray(parsed)) {
+      items = parsed;
+    } else if (typeof parsed === "object" && parsed !== null) {
+      const record = parsed as Record<string, unknown>;
+      if (Array.isArray(record.cards)) {
+        items = record.cards;
+      } else if (Array.isArray(record.flashcards)) {
+        items = record.flashcards;
+      } else if (Array.isArray(record.data)) {
+        items = record.data;
+      }
+    }
+
+    if (items.length === 0) {
+      throw new AiServiceError(
+        "Qwen AI повернув порожній список карток для заданої теми",
+        502
+      );
+    }
+
+    const cards: Flashcard[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (typeof item !== "object" || item === null) continue;
+
+      const record = item as Record<string, unknown>;
+      const front = typeof record.front === "string"
+        ? record.front.trim()
+        : (typeof record.term === "string" ? record.term.trim() : "");
+      const back = typeof record.back === "string"
+        ? record.back.trim()
+        : (typeof record.definition === "string" ? record.definition.trim() : "");
+
+      if (!front || !back) continue;
+
+      cards.push({
+        id: cards.length + 1,
+        front,
+        back,
+        topic: typeof record.topic === "string" && record.topic.trim() ? record.topic.trim() : topic,
+      });
+
+      if (cards.length >= expectedCount) {
+        break;
+      }
+    }
+
+    if (cards.length === 0) {
+      throw new AiServiceError(
+        "Жодна флеш-картка у відповіді Qwen AI не відповідала структурі Flashcard",
+        502
+      );
+    }
+
+    return cards;
+  }
+
+  /**
+   * Deterministic mock questions generator for development and testing without paid API credentials.
+   */
+  public static generateMockQuizQuestions(topic: string, count: number): QuizQuestion[] {
+    const questions: QuizQuestion[] = [];
+    for (let i = 1; i <= count; i++) {
+      questions.push({
+        id: i,
+        question: `Яке з наведених тверджень є ключовим для теми "${topic}" (Питання №${i})?`,
+        options: [
+          `Базовий концептуальний принцип №${i} за дисципліною ВНТУ`,
+          `Альтернативний побічний процес, що не стосується теми`,
+          `Застаріла версія протоколу, яка більше не використовується`,
+          `Випадкове некоректне твердження`,
+        ],
+        correctOptionIndex: 0,
+        explanation: `Правильною відповіддю є перший варіант, оскільки він безпосередньо розкриває теоретичні положення теми "${topic}".`,
+      });
+    }
+    return questions;
+  }
+
+  /**
+   * Deterministic mock flashcards generator for development and testing.
+   */
+  public static generateMockFlashcards(topic: string, count: number): Flashcard[] {
+    const cards: Flashcard[] = [];
+    for (let i = 1; i <= count; i++) {
+      cards.push({
+        id: i,
+        front: `Термін #${i}: Ключове поняття з теми "${topic}"`,
+        back: `Визначення #${i}: Стислий теоретичний опис сутності та практичного застосування в навчальному курсі ВНТУ.`,
+        topic,
+      });
+    }
+    return cards;
+  }
+
+  private static sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+}
+
+export const generateQuizQuestions = AiService.generateQuizQuestions.bind(AiService);
+export const generateFlashcards = AiService.generateFlashcards.bind(AiService);

@@ -15,7 +15,7 @@
 |---|---|---|---|---|
 | **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-01-mariadb-pool-users` |
 | **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | Dev 1 (Backend) | ⚪ To Do | - |
-| **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | Dev 2 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | **@antigravity** (Senior Backend) | 🟢 **Done** | `feature/TASK-S1-03-qwen-ai-flashcards` |
 | **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | Dev 2 (Backend) | ⚪ To Do | - |
 | **`TASK-S1-05`** | Інтерфейс формування та завантаження DOCX | Dev 3 (Frontend) | ⚪ To Do | - |
 | **`TASK-S1-06`** | Інтерфейс карток та тренувальних тестів | Dev 3 (Frontend) | ⚪ To Do | - |
@@ -66,11 +66,11 @@
 - **Мітки:** `backend`, `ai`
 - **Оцінка:** M
 - **Критерії приймання:**
-  - [ ] Створено сервіс `backend/src/services/aiService.ts` для взаємодії з Qwen API (OpenRouter або Hugging Face endpoint).
-  - [ ] Параметри `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL` зчитуються з `.env`.
-  - [ ] Написано типізований метод `generateQuizQuestions(topic: string, count: number): Promise<QuizQuestion[]>`.
-  - [ ] Реалізовано роут `POST /api/prep/quiz`, що повертає структурований JSON із питаннями та варіантами відповідей.
-  - [ ] Передбачено повтор запиту (retry) або коректне повідомлення про перевищення ліміту запитів (rate limit).
+  - [x] Створено сервіс `backend/src/services/aiService.ts` для взаємодії з Qwen API (OpenRouter або Hugging Face endpoint).
+  - [x] Параметри `AI_API_BASE_URL`, `AI_API_KEY`, `AI_MODEL` зчитуються з `.env`.
+  - [x] Написано типізований метод `generateQuizQuestions(topic: string, count: number): Promise<QuizQuestion[]>`.
+  - [x] Реалізовано роут `POST /api/prep/quiz`, що повертає структурований JSON із питаннями та варіантами відповідей.
+  - [x] Передбачено повтор запиту (retry) або коректне повідомлення про перевищення ліміту запитів (rate limit).
 
 ### [TASK-S1-04]: Клієнт та схема збереження даних JetIQ ВНТУ
 - **User story:** Як розробник, я хочу мати модуль запитів до JetIQ та таблицю для кешування навчальних курсів і лабораторних робіт, щоб не навантажувати університетську систему повторними запитами.
