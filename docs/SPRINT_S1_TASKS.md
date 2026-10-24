@@ -7,18 +7,44 @@
 
 ---
 
+## 📋 Scrum Sprint S1 Live Board
+
+Таблиця синхронізації задач між усіма розробниками команди та їхніми агентами Antigravity.
+
+| Task ID | Задача | Роль / Виконавець | Статус | Гілка (Branch) |
+|---|---|---|---|---|
+| **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟡 **In Progress** | `feature/TASK-S1-01-mariadb-pool-users` |
+| **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | Dev 1 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | Dev 2 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | Dev 2 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-05`** | Інтерфейс формування та завантаження DOCX | Dev 3 (Frontend) | ⚪ To Do | - |
+| **`TASK-S1-06`** | Інтерфейс карток та тренувальних тестів | Dev 3 (Frontend) | ⚪ To Do | - |
+| **`TASK-S1-07`** | Макети екранів Звітів та Підготовки у Figma | Designer | ⚪ To Do | - |
+
+> 📌 **Правило взаємодії для команди та Antigravity:**
+> 1. Перед тим як брати задачу, звірся з таблицею. Задачі зі статусом 🟡 **In Progress** вже закріплені за іншим розробником.
+> 2. Коли ти (або твій агент) береш задачу зі статусом ⚪ **To Do**:
+>    - Зміни статус на 🟡 **In Progress** та запиши свій нікнейм/ім'я і назву гілки.
+>    - Створи відповідну гілку `feature/<task-id>-<short-description>` від `dev`.
+> 3. Після влиття Pull Request статус змінюється на 🟢 **Done**.
+
+---
+
 ## Задачі для Backend Розробника 1 (DB + DOCX)
 
 ### [TASK-S1-01]: Налаштування пулу з'єднань MariaDB та міграція користувачів
 - **User story:** Як Backend розробник, я хочу створити пул підключень до MariaDB та таблицю користувачів, щоб забезпечити локальне збереження облікових записів.
 - **Мітки:** `backend`, `db`
 - **Оцінка:** M
+- **Виконавець:** `@fortic4`
+- **Гілка:** `feature/TASK-S1-01-mariadb-pool-users`
 - **Критерії приймання:**
-  - [ ] Створено файл `backend/src/db/connection.ts` із використанням `mariadb.createPool`.
-  - [ ] Параметри підключення зчитуються з `process.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
-  - [ ] Створено папку `backend/migrations/` та SQL-файл `001_create_users.sql` (поля: `id`, `username`, `password_hash`, `role`, `created_at`).
-  - [ ] Додано функцію `pingDatabase()` при старті сервера з обробкою помилок.
-  - [ ] Усі запити виконуються виключно як параметризовані (`pool.query(sql, params)`).
+  - [x] Створено файл `backend/src/db/connection.ts` із використанням `mariadb.createPool`.
+  - [x] Параметри підключення зчитуються з `process.env` (`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+  - [x] Створено папку `backend/migrations/` та SQL-файл `001_create_users.sql` (поля: `id`, `username`, `password_hash`, `role`, `created_at`).
+  - [x] Додано функцію `pingDatabase()` при старті сервера з обробкою помилок.
+  - [x] Усі запити виконуються виключно як параметризовані (`pool.query(sql, params)`).
+  - [x] Створено скрипт виконання міграцій `backend/src/db/migrate.ts` (`npm run migrate`).
 
 ### [TASK-S1-02]: HTTP Endpoint генерації звітів до лабораторних робіт у DOCX
 - **User story:** Як студент, я хочу надіслати дані лабораторної роботи на сервер і отримати згенерований файл `.docx`, щоб швидко підготувати звіт до здачі.

@@ -1,5 +1,6 @@
 import http, { IncomingMessage, ServerResponse } from "node:http";
 import dotenv from "dotenv";
+import { pingDatabase, closeDatabase } from "./db/connection";
 
 dotenv.config();
 
@@ -14,14 +15,16 @@ const sendJsonResponse = (
   res.end(JSON.stringify(payload));
 };
 
-const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
+const server = http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
   try {
     const { url, method } = req;
 
     if (method === "GET" && url === "/health") {
+      const isDbConnected = await pingDatabase();
       sendJsonResponse(res, 200, {
-        status: "ok",
+        status: isDbConnected ? "ok" : "degraded",
         service: "studyflow-backend",
+        database: isDbConnected ? "connected" : "disconnected",
         timestamp: new Date().toISOString(),
       });
       return;
@@ -48,6 +51,23 @@ const server = http.createServer((req: IncomingMessage, res: ServerResponse) => 
   }
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, async () => {
   console.log(`[StudyFlow Backend] Server running on http://localhost:${PORT}`);
+  const isDbConnected = await pingDatabase();
+  console.log(
+    `[StudyFlow Backend] Initial MariaDB check: ${
+      isDbConnected ? "Connected successfully" : "Not connected (ensure MariaDB is running locally)"
+    }`
+  );
 });
+
+const handleShutdown = async (signal: string) => {
+  console.log(`\n[StudyFlow Backend] Received ${signal}. Gracefully shutting down...`);
+  server.close(async () => {
+    await closeDatabase();
+    process.exit(0);
+  });
+};
+
+process.on("SIGINT", () => handleShutdown("SIGINT"));
+process.on("SIGTERM", () => handleShutdown("SIGTERM"));
