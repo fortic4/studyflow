@@ -11,6 +11,7 @@ const poolConfig: PoolConfig = {
   database: process.env.DB_NAME || "studyflow_db",
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10,
   connectTimeout: 5000,
+  multipleStatements: true,
 };
 
 // Lazy-initialized or eagerly created pool

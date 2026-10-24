@@ -16,7 +16,7 @@
 | **`TASK-S1-01`** | Пул з'єднань MariaDB та міграція користувачів | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-01-mariadb-pool-users` |
 | **`TASK-S1-02`** | HTTP Endpoint генерації звітів у DOCX | Dev 1 (Backend) | ⚪ To Do | - |
 | **`TASK-S1-03`** | Інтеграція з Qwen AI (тести та картки) | Dev 2 (Backend) | ⚪ To Do | - |
-| **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | Dev 2 (Backend) | ⚪ To Do | - |
+| **`TASK-S1-04`** | Клієнт та схема збереження даних JetIQ | **@fortic4** (Andrii) | 🟢 **Done** | `feature/TASK-S1-04-jetiq-client-cache` |
 | **`TASK-S1-05`** | Інтерфейс формування та завантаження DOCX | Dev 3 (Frontend) | ⚪ To Do | - |
 | **`TASK-S1-06`** | Інтерфейс карток та тренувальних тестів | Dev 3 (Frontend) | ⚪ To Do | - |
 | **`TASK-S1-07`** | Макети екранів Звітів та Підготовки у Figma | Designer | ⚪ To Do | - |
@@ -76,11 +76,15 @@
 - **User story:** Як розробник, я хочу мати модуль запитів до JetIQ та таблицю для кешування навчальних курсів і лабораторних робіт, щоб не навантажувати університетську систему повторними запитами.
 - **Мітки:** `backend`, `db`
 - **Оцінка:** L
+- **Виконавець:** `@fortic4`
+- **Гілка:** `feature/TASK-S1-04-jetiq-client-cache`
 - **Критерії приймання:**
-  - [ ] Створено SQL-міграцію `002_create_jetiq_cache.sql` (таблиці: `courses`, `labs`, `materials_cache`).
-  - [ ] Створено клієнт `backend/src/services/jetiqClient.ts` з базовими методами отримання списку дисциплін.
-  - [ ] Реалізовано збереження та читання з MariaDB з використанням параметризованих SQL-запитів.
-  - [ ] Обробка ситуації недоступності сервера JetIQ з поверненням локально закешованих даних.
+  - [x] Створено SQL-міграцію `002_create_jetiq_cache.sql` (таблиці: `courses`, `labs`, `materials_cache`).
+  - [x] Створено клієнт `backend/src/services/jetiqClient.ts` з базовими методами отримання списку дисциплін.
+  - [x] Реалізовано збереження та читання з MariaDB з використанням параметризованих SQL-запитів (`JetiqRepository`).
+  - [x] Обробка ситуації недоступності сервера JetIQ з поверненням локально закешованих даних.
+  - [x] Реалізовано HTTP ендпоінти `GET /api/courses` та `GET /api/courses/:id/labs`.
+  - [x] Створено верифікаційний тест `npm run test:jetiq`.
 
 ---
 

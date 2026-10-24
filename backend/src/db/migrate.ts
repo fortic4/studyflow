@@ -26,11 +26,23 @@ export const runMigrations = async (): Promise<void> => {
 
   for (const file of files) {
     const filePath = path.join(migrationsDir, file);
-    const sql = fs.readFileSync(filePath, "utf-8");
+    const sqlContent = fs.readFileSync(filePath, "utf-8");
+
+    // Strip comments (-- comment and /* comment */) before splitting statements
+    const cleanSql = sqlContent
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/--.*$/gm, "");
+
+    const statements = cleanSql
+      .split(";")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
 
     try {
-      console.log(`[Migration] Applying ${file}...`);
-      await query(sql);
+      console.log(`[Migration] Applying ${file} (${statements.length} statements)...`);
+      for (const statement of statements) {
+        await query(statement);
+      }
       console.log(`[Migration] Successfully applied ${file}.`);
     } catch (error: unknown) {
       const err = error instanceof Error ? error.message : "Migration failed";
