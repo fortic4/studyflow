@@ -437,15 +437,17 @@ const setupBotHandlers = (bot: Bot): void => {
     const userId = ctx.from?.id;
     const session = cardSessions.get(userId);
     if (!session) {
-      await ctx.answerCallbackQuery({ text: "Сесію карток завершено.", show_alert: true });
+      await ctx.answerCallbackQuery({ text: "Сесію карток завершено.", show_alert: true }).catch(() => {});
       return;
     }
     const cur = session.cards[session.currentIndex];
-    // Show answer as a native popup modal!
+    // Show answer as a native popup modal (max 200 chars for Telegram alert)
+    const rawCard = `💡 ВІДПОВІДЬ (${session.currentIndex + 1}/${session.cards.length}):\n\n${cur.back}`;
+    const cardPopup = rawCard.length > 195 ? rawCard.substring(0, 192) + "..." : rawCard;
     await ctx.answerCallbackQuery({
-      text: `💡 ВІДПОВІДЬ (${session.currentIndex + 1}/${session.cards.length}):\n\n${cur.back}`,
+      text: cardPopup,
       show_alert: true,
-    });
+    }).catch(() => {});
   });
 
   bot.callbackQuery("card_flip", async (ctx) => {
@@ -653,15 +655,20 @@ const setupBotHandlers = (bot: Bot): void => {
       session.score += 1;
     }
 
-    // 🌟 POPUP MODAL (Telegram show_alert popup)
-    const popupText = isCorrect
-      ? `✅ ПРАВИЛЬНО!\n\n💡 Пояснення:\n${currentQ.explanation}`
-      : `❌ НЕПРАВИЛЬНО!\n\nПравильний варіант:\n"${correctText}"\n\n💡 Пояснення:\n${currentQ.explanation}`;
+    // 🌟 POPUP MODAL (Telegram show_alert popup limited to 200 chars)
+    const rawPopup = isCorrect
+      ? `✅ ПРАВИЛЬНО!\n\n💡 ${currentQ.explanation}`
+      : `❌ НЕПРАВИЛЬНО! Правильно: "${correctText}"\n\n💡 ${currentQ.explanation}`;
+    const popupText = rawPopup.length > 195 ? rawPopup.substring(0, 192) + "..." : rawPopup;
 
-    await ctx.answerCallbackQuery({
-      text: popupText,
-      show_alert: true, // <-- POPUP MODAL WINDOW!
-    });
+    try {
+      await ctx.answerCallbackQuery({
+        text: popupText,
+        show_alert: true, // <-- POPUP MODAL WINDOW!
+      });
+    } catch {
+      await ctx.answerCallbackQuery().catch(() => {});
+    }
 
     // Update buttons in place to show checkmark/cross feedback
     const keyboard = new InlineKeyboard();
@@ -710,12 +717,14 @@ const setupBotHandlers = (bot: Bot): void => {
     const session = quizSessions.get(userId);
     if (session && session.questions[session.currentIndex]) {
       const q = session.questions[session.currentIndex];
+      const rawExpl = `💡 Пояснення:\n${q.explanation}`;
+      const explText = rawExpl.length > 195 ? rawExpl.substring(0, 192) + "..." : rawExpl;
       await ctx.answerCallbackQuery({
-        text: `💡 Пояснення:\n${q.explanation}`,
+        text: explText,
         show_alert: true,
-      });
+      }).catch(() => {});
     } else {
-      await ctx.answerCallbackQuery();
+      await ctx.answerCallbackQuery().catch(() => {});
     }
   });
 };
