@@ -6,6 +6,7 @@ import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
+import { JetiqScraper } from "./services/jetiqScraper";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -85,6 +86,28 @@ export const createServer = () => {
           fromCache: result.fromCache,
           warning: result.warning,
         });
+        return;
+      }
+
+      // JetIQ Sync status check endpoint
+      if (method === "GET" && cleanUrl === "/api/jetiq/status") {
+        const scraper = new JetiqScraper();
+        const status = await scraper.validateSession();
+        sendJsonResponse(res, 200, {
+          status: status.isValid ? "authenticated" : "unauthenticated",
+          userName: status.userName,
+          message: status.message,
+        });
+        return;
+      }
+
+      // JetIQ Synchronize materials endpoint
+      if (method === "POST" && cleanUrl === "/api/jetiq/sync") {
+        const body = await parseJsonBody<{ cookie?: unknown }>(req);
+        const cookie = typeof body.cookie === "string" ? body.cookie.trim() : undefined;
+        const scraper = new JetiqScraper({ cookie });
+        const syncResult = await scraper.syncAll();
+        sendJsonResponse(res, syncResult.success ? 200 : 400, syncResult);
         return;
       }
 

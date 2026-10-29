@@ -3,6 +3,7 @@ import { AiService } from "../services/aiService";
 import { buildLabReportDocxBuffer } from "../services/docxService";
 import { JetiqRepository } from "../repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
+import { JetiqScraper } from "../services/jetiqScraper";
 
 let botInstance: Bot | null = null;
 let isBotRunning = false;
@@ -726,6 +727,47 @@ const setupBotHandlers = (bot: Bot): void => {
     } else {
       await ctx.answerCallbackQuery().catch(() => {});
     }
+  });
+
+  // /jetiq_sync command: Synchronize lectures, labs & teacher materials into MariaDB
+  bot.command("jetiq_sync", async (ctx) => {
+    const rawCookie = ctx.message?.text?.replace(/^\/jetiq_sync\s*/, "").trim();
+    const cookie = rawCookie || process.env.JETIQ_COOKIE;
+
+    if (!cookie || cookie.includes("placeholder")) {
+      const instruction =
+        `🔐 **Синхронізація з JetIQ ВНТУ**\n\n` +
+        `Для автоматичного викачування лаб, лекцій та матеріалів викладачів потрібна сесійна кука вашого акаунта (\`PHPSESSID\`):\n\n` +
+        `1. Увійдіть у свій кабінет на [jetiq.vntu.edu.ua](https://jetiq.vntu.edu.ua).\n` +
+        `2. Натисніть **F12** (Консоль розробника) ➡️ вкладка **Application** (або Storage) ➡️ **Cookies** ➡️ скопіюйте значення \`PHPSESSID\`.\n` +
+        `3. Надішліть боту команду:\n` +
+        `\`/jetiq_sync ВАШ_PHPSESSID\`\n\n` +
+        `*(Або збережіть її один раз у файлі \`backend/.env\` як \`JETIQ_COOKIE=...\`)*`;
+
+      await ctx.reply(instruction, { parse_mode: "Markdown" });
+      return;
+    }
+
+    await ctx.reply("🔄 Підключаюся до JetIQ ВНТУ та починаю викачування навчальних матеріалів... Це займе кілька секунд.");
+
+    const scraper = new JetiqScraper({ cookie });
+    const result = await scraper.syncAll();
+
+    if (!result.success) {
+      await ctx.reply(`❌ **Не вдалося виконати синхронізацію:**\n${result.warnings.join("\n") || "Сесія JetIQ недійсна."}`);
+      return;
+    }
+
+    await ctx.reply(
+      `✅ **Матеріали успішно синхронізовано з JetIQ!**\n\n` +
+      `📚 Дисциплін: **${result.coursesCount}**\n` +
+      `👨‍🏫 Викладачів: **${result.teachersCount}**\n` +
+      `📝 Лабораторних робіт: **${result.labsCount}**\n` +
+      `📖 Конспектів лекцій: **${result.lecturesCount}**\n` +
+      `📊 Презентацій/файлів: **${result.presentationsCount}**\n\n` +
+      `Тепер ШІ має повний навчальний контекст викладачів для генерації точних звітів та тестів! /quiz або /report`,
+      { parse_mode: "Markdown" }
+    );
   });
 };
 
