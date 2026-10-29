@@ -1,4 +1,4 @@
-import { Bot, InlineKeyboard, InputFile } from "grammy";
+import { Bot, InlineKeyboard, Keyboard, InputFile } from "grammy";
 import { AiService } from "../services/aiService";
 import { buildLabReportDocxBuffer } from "../services/docxService";
 import { JetiqRepository } from "../repositories/jetiqRepository";
@@ -7,7 +7,7 @@ import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository
 let botInstance: Bot | null = null;
 let isBotRunning = false;
 
-// In-memory session state for interactive flows (e.g. multi-step quiz or card browsing)
+// In-memory session state for interactive quiz
 interface UserQuizSession {
   topic: string;
   questions: Array<{
@@ -18,9 +18,36 @@ interface UserQuizSession {
   }>;
   currentIndex: number;
   score: number;
+  messageId?: number;
+  isAnswered?: boolean;
+}
+
+// In-memory session state for interactive flashcard deck carousel
+interface UserCardSession {
+  topic: string;
+  cards: Array<{
+    front: string;
+    back: string;
+  }>;
+  currentIndex: number;
+  isFlipped: boolean;
+  messageId?: number;
 }
 
 const quizSessions = new Map<number, UserQuizSession>();
+const cardSessions = new Map<number, UserCardSession>();
+
+/**
+ * Returns a persistent bottom reply keyboard for one-click access.
+ */
+export const getMainReplyKeyboard = (): Keyboard => {
+  return new Keyboard()
+    .text("📝 Звіт до лаби (.docx)").text("🧠 Тест (Quiz)").row()
+    .text("🗂️ Флеш-картки").text("📚 Дисципліни ВНТУ").row()
+    .text("🎯 Вибрати тему").text("ℹ️ Допомога")
+    .resized()
+    .persistent();
+};
 
 export const getTelegramBot = (): Bot | null => {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -37,6 +64,26 @@ export const getTelegramBot = (): Bot | null => {
 };
 
 const setupBotHandlers = (bot: Bot): void => {
+  // Common subject list for quick interactive selection
+  const POPULAR_TOPICS = [
+    { title: "🗄️ Бази даних", query: "Організація баз даних та SQL" },
+    { title: "💻 ООП (C++ / Java)", query: "Об'єктно-орієнтоване програмування" },
+    { title: "🌐 Комп'ютерні мережі", query: "Комп'ютерні мережі та протоколи передачі даних" },
+    { title: "⚙️ Операційні системи", query: "Архітектура операційних систем та процеси" },
+    { title: "🛡️ Кібербезпека", query: "Основи інформаційної та кібернетичної безпеки" },
+    { title: "🤖 Алгоритми та структури", query: "Алгоритми та структури даних" },
+  ];
+
+  // Helper to build topics keyboard
+  const buildTopicsKeyboard = (actionPrefix: "quiz" | "cards"): InlineKeyboard => {
+    const kb = new InlineKeyboard();
+    POPULAR_TOPICS.forEach((t, i) => {
+      kb.text(t.title, `pick_${actionPrefix}_${i}`);
+      if (i % 2 === 1) kb.row();
+    });
+    return kb;
+  };
+
   // /start command
   bot.command("start", async (ctx) => {
     const welcomeText =
@@ -44,41 +91,115 @@ const setupBotHandlers = (bot: Bot): void => {
       `Я офіційний Telegram-бот **StudyFlow** для студентів ВНТУ 🎓\n\n` +
       `⚡ **Мої ключові можливості:**\n` +
       `1️⃣ **Швидкі звіти до лаб:** генерація файлу **.docx** за стандартами ВНТУ прямо у цей чат.\n` +
-      `2️⃣ **Підготовка до екзаменів:** інтерактивні тести та флеш-картки на базі конспектів викладачів.\n\n` +
-      `Оберіть дію на кнопках нижче або скористайтеся командами:\n` +
-      `• /report — Згенерувати звіт до лабораторної (DOCX)\n` +
-      `• /quiz — Тренувальний тест з варіантами відповідей\n` +
-      `• /cards — Флеш-картки для швидкого повторення\n` +
-      `• /courses — Переглянути дисципліни та матеріали ВНТУ\n` +
-      `• /help — Довідка`;
+      `2️⃣ **Підготовка до екзаменів:** інтерактивні тести з **випливаючими поясненнями (Alerts)** та флеш-картки на базі конспектів викладачів.\n\n` +
+      `Скористайтеся кнопками меню знизу або швидкими діями нижче:`;
 
-    const keyboard = new InlineKeyboard()
-      .text("📝 Створити звіт (.docx)", "action_report")
+    const inlineKeyboard = new InlineKeyboard()
+      .text("📝 Створити звіт (.docx)", "action_report_menu")
       .row()
-      .text("🧠 Пройти тест (Quiz)", "action_quiz")
-      .text("🗂️ Флеш-картки", "action_cards")
+      .text("🧠 Пройти тест (Quiz)", "action_quiz_menu")
+      .text("🗂️ Флеш-картки", "action_cards_menu")
       .row()
       .text("📚 Дисципліни ВНТУ", "action_courses");
 
-    await ctx.reply(welcomeText, { reply_markup: keyboard, parse_mode: "Markdown" });
+    await ctx.reply(welcomeText, {
+      reply_markup: inlineKeyboard,
+      parse_mode: "Markdown",
+    });
+
+    // Also send reply keyboard for convenient one-tap access anytime
+    await ctx.reply("💡 Використовуйте зручну навігаційну панель знизу:", {
+      reply_markup: getMainReplyKeyboard(),
+    });
   });
 
   // /help command
   bot.command("help", async (ctx) => {
     const helpText =
-      `ℹ️ **Команди бота StudyFlow:**\n\n` +
-      `• \`/report\` — Створити готовий лабораторний звіт у форматі **DOCX** за 1 клік.\n` +
-      `• \`/quiz [тема]\` — Розпочати тест (наприклад: \`/quiz Бази даних\`).\n` +
-      `• \`/cards [тема]\` — Відкрити навчальні флеш-картки (наприклад: \`/cards Алгоритми\`).\n` +
-      `• \`/courses\` — Список збережених предметів і лаб із бази JetIQ.\n\n` +
-      `📌 *Примітка:* Бот фокусується суто на двох пріоритетах (звіти DOCX та підготовка до тестів). Розклад пар та інші додаткові сервіси перебувають у беклозі розробки.`;
+      `ℹ️ **Команди та можливості StudyFlow Bot:**\n\n` +
+      `• 📝 **Звіти до лаб:** натисніть «Створити звіт (.docx)» або введіть \`/report [номер] [предмет]\` — бот сформує титулку та звіт за стандартами ВНТУ.\n` +
+      `• 🧠 **Тести з випливаючими відповідями:** \`/quiz [тема]\` — при натисканні відповіді з'явиться спливаюче вікно з поясненням і правильним варіантом.\n` +
+      `• 🗂️ **Інтерактивні картки:** \`/cards [тема]\` — переглядайте картки з випливаючими відповідями та перегортанням.\n` +
+      `• 📚 **Дисципліни ВНТУ:** \`/courses\` — курси викладачів із бази JetIQ.\n\n` +
+      `📌 *Швидкий доступ:* використовуйте постійне меню внизу чату!`;
 
-    await ctx.reply(helpText, { parse_mode: "Markdown" });
+    await ctx.reply(helpText, {
+      parse_mode: "Markdown",
+      reply_markup: getMainReplyKeyboard(),
+    });
   });
 
-  // /report command & callback
+  // Text message handlers for bottom Reply Keyboard
+  bot.hears("📝 Звіт до лаби (.docx)", async (ctx) => {
+    await showReportMenu(ctx);
+  });
+
+  bot.hears("🧠 Тест (Quiz)", async (ctx) => {
+    await showQuizMenu(ctx);
+  });
+
+  bot.hears("🗂️ Флеш-картки", async (ctx) => {
+    await showCardsMenu(ctx);
+  });
+
+  bot.hears("📚 Дисципліни ВНТУ", async (ctx) => {
+    await handleCourses(ctx);
+  });
+
+  bot.hears("🎯 Вибрати тему", async (ctx) => {
+    await showQuizMenu(ctx);
+  });
+
+  bot.hears("ℹ️ Допомога", async (ctx) => {
+    await ctx.reply(
+      `🎓 **StudyFlow ВНТУ — Швидкий помічник у навчанні**\n\n` +
+      `Оберіть необхідну дію на панелі або напишіть тему, наприклад:\n` +
+      `• \`/quiz Бази даних\`\n` +
+      `• \`/cards Комп'ютерні мережі\`\n` +
+      `• \`/report 2 Об'єктно-орієнтоване програмування\``,
+      { reply_markup: getMainReplyKeyboard() }
+    );
+  });
+
+  // Report menu with lab number and discipline selection
+  const showReportMenu = async (ctx: any) => {
+    const kb = new InlineKeyboard()
+      .text("Лабораторна №1", "gen_report_1").text("Лабораторна №2", "gen_report_2").row()
+      .text("Лабораторна №3", "gen_report_3").text("Лабораторна №4", "gen_report_4").row()
+      .text("⚙️ Звіт за власною темою...", "report_custom_hint");
+
+    await ctx.reply("📝 **Оберіть номер лабораторної роботи для генерації звіту (.docx):**", {
+      reply_markup: kb,
+      parse_mode: "Markdown",
+    });
+  };
+
+  bot.callbackQuery("action_report_menu", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await showReportMenu(ctx);
+  });
+
+  bot.callbackQuery("action_report", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await handleReportGeneration(ctx, 1);
+  });
+
+  bot.callbackQuery(/^gen_report_(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Генерую DOCX звіт...", show_alert: false });
+    const labNum = parseInt(ctx.match[1], 10) || 1;
+    await handleReportGeneration(ctx, labNum);
+  });
+
+  bot.callbackQuery("report_custom_hint", async (ctx) => {
+    await ctx.answerCallbackQuery({
+      text: "💡 Напишіть команду: /report [номер_лаби] [назва_предмету]\nНаприклад: /report 2 Бази даних",
+      show_alert: true,
+    });
+  });
+
+  // /report command
   const handleReportGeneration = async (ctx: any, labNumber: number = 1, discipline: string = "Технології розробки ПЗ") => {
-    await ctx.reply("⏳ Формую лабораторний звіт за стандартами ВНТУ... Зачекайте кілька секунд.");
+    await ctx.reply(`⏳ Формую звіт до **Лабораторної роботи №${labNumber}** (${discipline}) за стандартами ВНТУ...`);
 
     try {
       const studentName = ctx.from?.first_name ? `${ctx.from.first_name} ${ctx.from.last_name || ""}`.trim() : "Студент ВНТУ";
@@ -102,7 +223,11 @@ const setupBotHandlers = (bot: Bot): void => {
       const filename = `Звіт_Лаб${labNumber}_${discipline.replace(/\s+/g, "_")}.docx`;
 
       await ctx.replyWithDocument(new InputFile(buffer, filename), {
-        caption: `✅ **Ваш звіт до лабораторної роботи №${labNumber} готовий!**\n\n📄 Дисципліна: *${discipline}*\n👤 Студент: *${studentName}*\n\nФормат: **Microsoft Word (.docx)** за стандартом ВНТУ.`,
+        caption:
+          `✅ **Ваш звіт до лабораторної роботи №${labNumber} готовий!**\n\n` +
+          `📄 Дисципліна: *${discipline}*\n` +
+          `👤 Студент: *${studentName}*\n\n` +
+          `Формат: **Microsoft Word (.docx)** (стандарт ВНТУ).`,
         parse_mode: "Markdown",
       });
     } catch (error: any) {
@@ -112,15 +237,22 @@ const setupBotHandlers = (bot: Bot): void => {
   };
 
   bot.command("report", async (ctx) => {
-    await handleReportGeneration(ctx, 1);
+    const raw = ctx.message?.text?.replace(/^\/report\s*/, "").trim();
+    if (!raw) {
+      await showReportMenu(ctx);
+      return;
+    }
+    const match = raw.match(/^(\d+)\s*(.*)$/);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      const disc = match[2]?.trim() || "Технології розробки ПЗ";
+      await handleReportGeneration(ctx, num, disc);
+    } else {
+      await handleReportGeneration(ctx, 1, raw);
+    }
   });
 
-  bot.callbackQuery("action_report", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await handleReportGeneration(ctx, 1);
-  });
-
-  // /courses command & callback
+  // Courses list
   const handleCourses = async (ctx: any) => {
     try {
       const courses = await JetiqRepository.listCourses();
@@ -129,12 +261,12 @@ const setupBotHandlers = (bot: Bot): void => {
         return;
       }
 
-      let text = "📚 **Навчальні дисципліни (MariaDB / JetIQ):**\n\n";
+      let text = "📚 **Навчальні дисципліни (MariaDB / JetIQ):**\nОберіть курс для тестування:\n\n";
       const keyboard = new InlineKeyboard();
 
-      courses.slice(0, 5).forEach((c, index) => {
+      courses.slice(0, 6).forEach((c, index) => {
         text += `${index + 1}. **${c.title}** (Семестр ${c.semester || 1})\n   Викладач: ${c.teacher_name || "Кафедра ВНТУ"}\n\n`;
-        keyboard.text(`Тест: ${c.title.substring(0, 18)}...`, `quiz_course_${c.id}`).row();
+        keyboard.text(`🧠 Тест: ${c.title.substring(0, 20)}...`, `quiz_course_${c.id}`).row();
       });
 
       await ctx.reply(text, { reply_markup: keyboard, parse_mode: "Markdown" });
@@ -149,41 +281,214 @@ const setupBotHandlers = (bot: Bot): void => {
     await handleCourses(ctx);
   });
 
-  // /cards command & callback
-  const handleCards = async (ctx: any, customTopic?: string) => {
-    const topic = customTopic || "Організація баз даних та реляційні моделі";
-    await ctx.reply(`🗂️ Генерую інтелектуальні флеш-картки за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
+  // Quiz menu with topic picker
+  const showQuizMenu = async (ctx: any) => {
+    const kb = buildTopicsKeyboard("quiz");
+    kb.row().text("✍️ Інша тема (ввести команду)", "hint_quiz_cmd");
+    await ctx.reply(
+      "🧠 **Оберіть дисципліну для інтерактивного тесту:**\n\n" +
+      "*(Або введіть \`/quiz [тема]\`, наприклад: \`/quiz Бази даних\`)*",
+      { reply_markup: kb, parse_mode: "Markdown" }
+    );
+  };
 
+  bot.callbackQuery("action_quiz_menu", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await showQuizMenu(ctx);
+  });
+
+  bot.callbackQuery("hint_quiz_cmd", async (ctx) => {
+    await ctx.answerCallbackQuery({
+      text: "Введіть команду: /quiz [ваша тема]\nНаприклад: /quiz Мережі та протоколи",
+      show_alert: true,
+    });
+  });
+
+  bot.callbackQuery(/^pick_quiz_(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const idx = parseInt(ctx.match[1], 10);
+    const item = POPULAR_TOPICS[idx] || POPULAR_TOPICS[0];
+    await startQuiz(ctx, item.query);
+  });
+
+  // Cards menu with topic picker
+  const showCardsMenu = async (ctx: any) => {
+    const kb = buildTopicsKeyboard("cards");
+    kb.row().text("✍️ Інша тема (ввести команду)", "hint_cards_cmd");
+    await ctx.reply(
+      "🗂️ **Оберіть тему для перегляду інтерактивних флеш-карток:**\n\n" +
+      "*(Або введіть \`/cards [тема]\`, наприклад: \`/cards Комп'ютерні мережі\`)*",
+      { reply_markup: kb, parse_mode: "Markdown" }
+    );
+  };
+
+  bot.callbackQuery("action_cards_menu", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await showCardsMenu(ctx);
+  });
+
+  bot.callbackQuery("hint_cards_cmd", async (ctx) => {
+    await ctx.answerCallbackQuery({
+      text: "Введіть команду: /cards [ваша тема]\nНаприклад: /cards Алгоритми сортування",
+      show_alert: true,
+    });
+  });
+
+  bot.callbackQuery(/^pick_cards_(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const idx = parseInt(ctx.match[1], 10);
+    const item = POPULAR_TOPICS[idx] || POPULAR_TOPICS[0];
+    await startInteractiveCards(ctx, item.query);
+  });
+
+  // --- Interactive Flashcards Carousel Engine ---
+  const startInteractiveCards = async (ctx: any, topic: string) => {
+    await ctx.reply(`🗂️ Генерую інтерактивні картки через ШІ за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
     try {
-      const cards = await AiService.generateFlashcards(topic, 3);
+      const cards = await AiService.generateFlashcards(topic, 4);
       if (cards.length === 0) {
-        await ctx.reply("На жаль, не вдалося сформувати картки. Спробуйте іншу тему.");
+        await ctx.reply("Не вдалося сформувати картки. Спробуйте іншу тему.");
         return;
       }
 
-      for (let i = 0; i < cards.length; i++) {
-        const card = cards[i];
-        const text = `🎴 **Картка ${i + 1}/${cards.length}**\n\n❓ **Питання:**\n${card.front}\n\n||💡 **Відповідь:**\n${card.back}||`;
-        await ctx.reply(text, { parse_mode: "Markdown" });
+      const userId = ctx.from?.id;
+      if (userId) {
+        cardSessions.set(userId, {
+          topic,
+          cards: cards.map((c) => ({ front: c.front, back: c.back })),
+          currentIndex: 0,
+          isFlipped: false,
+        });
       }
+
+      await sendCardMessage(ctx, userId);
     } catch (err: any) {
-      await ctx.reply(`❌ Помилка генерації карток: ${err.message}`);
+      await ctx.reply(`❌ Помилка завантаження карток: ${err.message}`);
     }
   };
 
+  const sendCardMessage = async (ctx: any, userId: number, editMode: boolean = false) => {
+    const session = cardSessions.get(userId);
+    if (!session) return;
+
+    const total = session.cards.length;
+    const cur = session.cards[session.currentIndex];
+    const isFlipped = session.isFlipped;
+
+    let text =
+      `🗂️ **Флеш-картка ${session.currentIndex + 1} із ${total}**\n` +
+      `📌 Тема: *${session.topic}*\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n` +
+      (isFlipped
+        ? `💡 **ВІДПОВІДЬ:**\n\n${cur.back}`
+        : `❓ **ПИТАННЯ / ТЕРМІН:**\n\n${cur.front}`) +
+      `\n━━━━━━━━━━━━━━━━━━━━`;
+
+    const kb = new InlineKeyboard();
+    if (!isFlipped) {
+      kb.text("👁️ Випливаюча відповідь (Popup)", "card_popup").row();
+      kb.text("🔄 Перевернути картку", "card_flip").row();
+    } else {
+      kb.text("🔄 Показати термін", "card_flip").row();
+    }
+
+    if (session.currentIndex > 0) {
+      kb.text("⬅️ Назад", "card_prev");
+    }
+    if (session.currentIndex < total - 1) {
+      kb.text("Вперед ➡️", "card_next");
+    }
+
+    kb.row().text("🏁 Завершити перегляд", "card_finish");
+
+    if (editMode) {
+      try {
+        await ctx.editMessageText(text, { reply_markup: kb, parse_mode: "Markdown" });
+      } catch {
+        await ctx.reply(text, { reply_markup: kb, parse_mode: "Markdown" });
+      }
+    } else {
+      await ctx.reply(text, { reply_markup: kb, parse_mode: "Markdown" });
+    }
+  };
+
+  bot.callbackQuery("card_popup", async (ctx) => {
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (!session) {
+      await ctx.answerCallbackQuery({ text: "Сесію карток завершено.", show_alert: true });
+      return;
+    }
+    const cur = session.cards[session.currentIndex];
+    // Show answer as a native popup modal!
+    await ctx.answerCallbackQuery({
+      text: `💡 ВІДПОВІДЬ (${session.currentIndex + 1}/${session.cards.length}):\n\n${cur.back}`,
+      show_alert: true,
+    });
+  });
+
+  bot.callbackQuery("card_flip", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (session) {
+      session.isFlipped = !session.isFlipped;
+      await sendCardMessage(ctx, userId, true);
+    }
+  });
+
+  bot.callbackQuery("card_next", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (session && session.currentIndex < session.cards.length - 1) {
+      session.currentIndex += 1;
+      session.isFlipped = false;
+      await sendCardMessage(ctx, userId, true);
+    }
+  });
+
+  bot.callbackQuery("card_prev", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (session && session.currentIndex > 0) {
+      session.currentIndex -= 1;
+      session.isFlipped = false;
+      await sendCardMessage(ctx, userId, true);
+    }
+  });
+
+  bot.callbackQuery("card_finish", async (ctx) => {
+    const userId = ctx.from?.id;
+    cardSessions.delete(userId);
+    await ctx.answerCallbackQuery({ text: "Перегляд карток завершено!" });
+    try {
+      await ctx.editMessageText("🏁 **Перегляд флеш-карток завершено.**\nБажаєте закріпити знання тестом? /quiz", {
+        parse_mode: "Markdown",
+      });
+    } catch {
+      await ctx.reply("🏁 Перегляд завершено.");
+    }
+  });
+
   bot.command("cards", async (ctx) => {
     const text = ctx.message?.text?.replace(/^\/cards\s*/, "").trim();
-    await handleCards(ctx, text || undefined);
+    if (!text) {
+      await showCardsMenu(ctx);
+      return;
+    }
+    await startInteractiveCards(ctx, text);
   });
 
   bot.callbackQuery("action_cards", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await handleCards(ctx);
+    await showCardsMenu(ctx);
   });
 
-  // /quiz command & interactive quiz engine
+  // --- Interactive Quiz Engine with Popups & Dynamic Updates ---
   const startQuiz = async (ctx: any, topic: string) => {
-    await ctx.reply(`🧠 Формую інтерактивний тест через Qwen AI за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
+    await ctx.reply(`🧠 Формую тест через ШІ за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
 
     try {
       const questions = await AiService.generateQuizQuestions(topic, 3);
@@ -199,16 +504,17 @@ const setupBotHandlers = (bot: Bot): void => {
           questions,
           currentIndex: 0,
           score: 0,
+          isAnswered: false,
         });
       }
 
-      await sendNextQuizQuestion(ctx, userId);
+      await sendNextQuizQuestion(ctx, userId, false);
     } catch (err: any) {
       await ctx.reply(`❌ Помилка запуску тесту: ${err.message}`);
     }
   };
 
-  const sendNextQuizQuestion = async (ctx: any, userId: number) => {
+  const sendNextQuizQuestion = async (ctx: any, userId: number, editMode: boolean = false) => {
     const session = quizSessions.get(userId);
     if (!session) return;
 
@@ -219,39 +525,71 @@ const setupBotHandlers = (bot: Bot): void => {
       const percent = Math.round((score / total) * 100);
 
       let feedback = "👍 Непоганий результат!";
-      if (percent >= 90) feedback = "🏆 Відмінно! Ви повністю готові до колоквіуму!";
-      else if (percent < 50) feedback = "⚠️ Рекомендуємо повторити конспект лекцій перед контролем.";
+      if (percent >= 90) feedback = "🏆 Відмінно! Ви повністю готові до контролю знань!";
+      else if (percent < 50) feedback = "⚠️ Рекомендуємо повторити навчальні матеріали перед тестом.";
 
-      await ctx.reply(
+      const finishText =
         `🏁 **Тестування завершено!**\n\n` +
         `📊 Ваш результат: **${score} з ${total}** (${percent}%)\n` +
         `${feedback}\n\n` +
-        `Бажаєте пройти ще раз або обрати іншу тему? /quiz або /cards`,
-        { parse_mode: "Markdown" }
-      );
+        `Бажаєте пройти ще раз або обрати іншу тему? /quiz або /cards`;
+
+      if (editMode) {
+        try {
+          await ctx.editMessageText(finishText, { parse_mode: "Markdown" });
+        } catch {
+          await ctx.reply(finishText, { parse_mode: "Markdown" });
+        }
+      } else {
+        await ctx.reply(finishText, { parse_mode: "Markdown" });
+      }
+
       quizSessions.delete(userId);
       return;
     }
 
     const q = session.questions[session.currentIndex];
-    const qText = `❓ **Питання ${session.currentIndex + 1}/${session.questions.length}:**\n\n${q.question}`;
+    session.isAnswered = false;
+
+    // Visual progress bar e.g. [🟩🟩⬜]
+    const progressBar = Array.from({ length: session.questions.length }, (_, i) =>
+      i < session.currentIndex ? "🟩" : i === session.currentIndex ? "🟦" : "⬜"
+    ).join("");
+
+    const qText =
+      `🧠 **Тест: ${session.topic}**\n` +
+      `Прогрес: ${progressBar} (${session.currentIndex + 1}/${session.questions.length})\n\n` +
+      `❓ **Питання ${session.currentIndex + 1}:**\n${q.question}\n\n` +
+      `*Оберіть одну з відповідей на кнопках нижче (пояснення з'явиться у випливаючому вікні):*`;
 
     const keyboard = new InlineKeyboard();
     q.options.forEach((opt, idx) => {
-      keyboard.text(opt, `ans_${session.currentIndex}_${idx}`).row();
+      keyboard.text(`🔹 ${opt}`, `ans_${session.currentIndex}_${idx}`).row();
     });
 
-    await ctx.reply(qText, { reply_markup: keyboard, parse_mode: "Markdown" });
+    if (editMode) {
+      try {
+        await ctx.editMessageText(qText, { reply_markup: keyboard, parse_mode: "Markdown" });
+      } catch {
+        await ctx.reply(qText, { reply_markup: keyboard, parse_mode: "Markdown" });
+      }
+    } else {
+      await ctx.reply(qText, { reply_markup: keyboard, parse_mode: "Markdown" });
+    }
   };
 
   bot.command("quiz", async (ctx) => {
     const text = ctx.message?.text?.replace(/^\/quiz\s*/, "").trim();
-    await startQuiz(ctx, text || "Алгоритми та структури даних");
+    if (!text) {
+      await showQuizMenu(ctx);
+      return;
+    }
+    await startQuiz(ctx, text);
   });
 
   bot.callbackQuery("action_quiz", async (ctx) => {
     await ctx.answerCallbackQuery();
-    await startQuiz(ctx, "Алгоритми та структури даних");
+    await showQuizMenu(ctx);
   });
 
   bot.callbackQuery(/^quiz_course_(.+)$/, async (ctx) => {
@@ -262,38 +600,102 @@ const setupBotHandlers = (bot: Bot): void => {
     await startQuiz(ctx, topic);
   });
 
-  // Handle quiz answer selection
+  // Handle quiz answer selection with interactive POPUP ALERT & button feedback
   bot.callbackQuery(/^ans_(\d+)_(\d+)$/, async (ctx) => {
-    await ctx.answerCallbackQuery();
     const qIndex = parseInt(ctx.match[1], 10);
     const chosenIndex = parseInt(ctx.match[2], 10);
     const userId = ctx.from.id;
 
     const session = quizSessions.get(userId);
     if (!session || session.currentIndex !== qIndex) {
-      await ctx.reply("Це питання вже неактивне. Розпочніть новий тест командою /quiz.");
+      await ctx.answerCallbackQuery({
+        text: "Це питання вже неактивне. Розпочніть новий тест через /quiz.",
+        show_alert: true,
+      });
       return;
     }
 
+    if (session.isAnswered) {
+      await ctx.answerCallbackQuery({
+        text: "Ви вже обрали відповідь! Натисніть «Наступне питання».",
+        show_alert: false,
+      });
+      return;
+    }
+
+    session.isAnswered = true;
     const currentQ = session.questions[qIndex];
     const isCorrect = chosenIndex === currentQ.correctOptionIndex;
+    const correctText = currentQ.options[currentQ.correctOptionIndex] || "Правильна відповідь";
 
     if (isCorrect) {
       session.score += 1;
-      await ctx.reply(
-        `✅ **Правильно!**\n💡 *Пояснення:* ${currentQ.explanation}`,
-        { parse_mode: "Markdown" }
-      );
-    } else {
-      const correctText = currentQ.options[currentQ.correctOptionIndex] || "Правильна відповідь";
-      await ctx.reply(
-        `❌ **Неправильно.**\nПравильна відповідь: *${correctText}*\n💡 *Пояснення:* ${currentQ.explanation}`,
-        { parse_mode: "Markdown" }
-      );
     }
 
+    // 🌟 POPUP MODAL (Telegram show_alert popup)
+    const popupText = isCorrect
+      ? `✅ ПРАВИЛЬНО!\n\n💡 Пояснення:\n${currentQ.explanation}`
+      : `❌ НЕПРАВИЛЬНО!\n\nПравильний варіант:\n"${correctText}"\n\n💡 Пояснення:\n${currentQ.explanation}`;
+
+    await ctx.answerCallbackQuery({
+      text: popupText,
+      show_alert: true, // <-- POPUP MODAL WINDOW!
+    });
+
+    // Update buttons in place to show checkmark/cross feedback
+    const keyboard = new InlineKeyboard();
+    currentQ.options.forEach((opt, idx) => {
+      let icon = "⚪";
+      if (idx === currentQ.correctOptionIndex) {
+        icon = "✅";
+      } else if (idx === chosenIndex) {
+        icon = "❌";
+      }
+      keyboard.text(`${icon} ${opt}`, `noop`).row();
+    });
+
+    const isLast = session.currentIndex >= session.questions.length - 1;
+    keyboard.text(isLast ? "🏁 Завершити тест та показати результат" : "➡️ Наступне питання", "quiz_next").row();
+
+    const resultBadge = isCorrect ? "✅ **Правильно!**" : "❌ **Неправильно.**";
+    const updatedText =
+      `🧠 **Тест: ${session.topic}**\n\n` +
+      `❓ **Питання ${session.currentIndex + 1}:**\n${currentQ.question}\n\n` +
+      `${resultBadge}\n` +
+      `💡 *Пояснення:* ${currentQ.explanation}\n\n` +
+      `*Натисніть кнопку нижче для продовження:*`;
+
+    try {
+      await ctx.editMessageText(updatedText, {
+        reply_markup: keyboard,
+        parse_mode: "Markdown",
+      });
+    } catch (e) {
+      console.warn("[Telegram Bot] Edit quiz message error:", e);
+    }
+  });
+
+  bot.callbackQuery("quiz_next", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const userId = ctx.from?.id;
+    const session = quizSessions.get(userId);
+    if (!session) return;
     session.currentIndex += 1;
-    await sendNextQuizQuestion(ctx, userId);
+    await sendNextQuizQuestion(ctx, userId, true);
+  });
+
+  bot.callbackQuery("noop", async (ctx) => {
+    const userId = ctx.from?.id;
+    const session = quizSessions.get(userId);
+    if (session && session.questions[session.currentIndex]) {
+      const q = session.questions[session.currentIndex];
+      await ctx.answerCallbackQuery({
+        text: `💡 Пояснення:\n${q.explanation}`,
+        show_alert: true,
+      });
+    } else {
+      await ctx.answerCallbackQuery();
+    }
   });
 };
 
