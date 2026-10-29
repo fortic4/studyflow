@@ -29,6 +29,8 @@ export interface AiConfig {
   timeoutMs: number;
   maxRetries: number;
   isMockMode: boolean;
+  // "gemini" uses Google Generative Language API (free tier, no credit needed)
+  provider: "openrouter" | "gemini";
 }
 
 export class AiServiceError extends Error {
@@ -65,13 +67,17 @@ export class AiService {
     const rawApiKey = process.env.AI_API_KEY || "";
     const isMock = process.env.AI_MOCK_MODE === "true";
 
+    const provider = (process.env.AI_PROVIDER || "openrouter") === "gemini" ? "gemini" : "openrouter";
+    const defaultModel = provider === "gemini" ? "gemini-2.0-flash-lite" : "google/gemma-4-31b-it:free";
+
     return {
       baseUrl: (process.env.AI_API_BASE_URL || "https://openrouter.ai/api/v1").replace(/\/+$/, ""),
       apiKey: rawApiKey.trim(),
-      model: process.env.AI_MODEL || "qwen/qwen-2.5-72b-instruct",
+      model: process.env.AI_MODEL || defaultModel,
       timeoutMs: Number(process.env.AI_TIMEOUT_MS) || 45000,
       maxRetries: Number(process.env.AI_MAX_RETRIES) || 2,
       isMockMode: isMock,
+      provider,
     };
   }
 
@@ -177,6 +183,12 @@ export class AiService {
     const endpoint = `${config.baseUrl}/chat/completions`;
     let lastError: Error | null = null;
 
+
+    // --- Gemini API (Google Generative Language — free tier) ---
+    if (config.provider === "gemini") {
+      return await this.sendGeminiCompletion(messages, config);
+    }
+    // --- OpenRouter / OpenAI-compatible API ---
     for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), config.timeoutMs);
@@ -296,6 +308,108 @@ export class AiService {
     }
 
     throw lastError || new AiServiceError("Невдала спроба звернення до Qwen AI API після повторів", 502);
+  }
+
+
+  /**
+   * Sends a request to Google Generative Language API (Gemini) directly.
+   * Free tier: 15 RPM, 1M TPM — no credits required, just a Google API key.
+   */
+  private static async sendGeminiCompletion(
+    messages: AiChatMessage[],
+    config: AiConfig
+  ): Promise<string> {
+    const model = config.model || "gemini-2.0-flash-lite";
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.apiKey}`;
+
+    // Convert OpenAI-style messages to Gemini format
+    const systemMsg = messages.find((m) => m.role === "system");
+    const userMsgs = messages.filter((m) => m.role !== "system");
+
+    const requestBody: Record<string, unknown> = {
+      contents: userMsgs.map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      })),
+      generationConfig: {
+        temperature: 0.3,
+        maxOutputTokens: 2048,
+      },
+    };
+
+    if (systemMsg) {
+      requestBody.systemInstruction = {
+        parts: [{ text: systemMsg.content }],
+      };
+    }
+
+    let lastError: Error | null = null;
+
+    for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), config.timeoutMs);
+
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(requestBody),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (response.status === 429) {
+          const waitMs = Math.pow(2, attempt) * 2000;
+          if (attempt < config.maxRetries) {
+            console.warn(`[AiService/Gemini] 429 Rate limit. Retrying in ${waitMs}ms...`);
+            await this.sleep(waitMs);
+            continue;
+          }
+          throw new AiRateLimitError("Перевищено ліміт запитів до Gemini API. Зачекайте та спробуйте знову.", 60);
+        }
+
+        if (!response.ok) {
+          const errorText = await response.text().catch(() => "");
+          throw new AiServiceError(
+            `Gemini API помилка HTTP ${response.status}: ${errorText.substring(0, 200)}`,
+            response.status >= 500 ? 502 : response.status,
+            response.status >= 500
+          );
+        }
+
+        const data = await response.json() as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) {
+          throw new AiServiceError("Gemini API повернув порожню відповідь", 502);
+        }
+
+        return text;
+      } catch (err: unknown) {
+        clearTimeout(timeoutId);
+        if (err instanceof AiServiceError) {
+          if (!err.isRetryable || attempt >= config.maxRetries) throw err;
+          lastError = err;
+        } else if (err instanceof Error && err.name === "AbortError") {
+          lastError = new AiServiceError(`Gemini API таймаут (${config.timeoutMs}ms)`, 504, true);
+          if (attempt >= config.maxRetries) throw lastError;
+        } else {
+          const msg = err instanceof Error ? err.message : "Невідома помилка";
+          lastError = new AiServiceError(`Gemini API мережева помилка: ${msg}`, 502, true);
+          if (attempt >= config.maxRetries) throw lastError;
+        }
+        const waitMs = Math.pow(2, attempt) * 1000;
+        console.warn(`[AiService/Gemini] Retry ${attempt + 1}/${config.maxRetries} after ${waitMs}ms...`);
+        await this.sleep(waitMs);
+      }
+    }
+
+    throw lastError || new AiServiceError("Gemini API: вичерпано всі спроби", 502);
   }
 
   /**
