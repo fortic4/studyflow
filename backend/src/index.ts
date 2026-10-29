@@ -6,6 +6,7 @@ import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
+import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
 
@@ -340,10 +341,14 @@ if (require.main === module) {
         isDbConnected ? "Connected successfully" : "Not connected (ensure MariaDB is running locally)"
       }`
     );
+
+    // TASK-S1-09: Start Telegram Bot (non-blocking, skips if token is placeholder)
+    await startTelegramBot();
   });
 
   const handleShutdown = async (signal: string) => {
     console.log(`\n[StudyFlow Backend] Received ${signal}. Gracefully shutting down...`);
+    await stopTelegramBot(); // TASK-S1-09: Stop Telegram Bot gracefully
     server.close(async () => {
       await closeDatabase();
       process.exit(0);
