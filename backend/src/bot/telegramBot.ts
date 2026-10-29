@@ -64,6 +64,11 @@ export const getTelegramBot = (): Bot | null => {
 };
 
 const setupBotHandlers = (bot: Bot): void => {
+  // Graceful error catcher for Telegram API events
+  bot.catch((err) => {
+    console.warn("[Telegram Bot Error Caught]", (err.error as any)?.description || err.message);
+  });
+
   // Common subject list for quick interactive selection
   const POPULAR_TOPICS = [
     { title: "🗄️ Бази даних", query: "Організація баз даних та SQL" },
@@ -185,7 +190,11 @@ const setupBotHandlers = (bot: Bot): void => {
   });
 
   bot.callbackQuery(/^gen_report_(\d+)$/, async (ctx) => {
-    await ctx.answerCallbackQuery({ text: "Генерую DOCX звіт...", show_alert: false });
+    try {
+      await ctx.answerCallbackQuery({ text: "Генерую DOCX звіт...", show_alert: false });
+    } catch {
+      // Callback might expire if server restarted
+    }
     const labNum = parseInt(ctx.match[1], 10) || 1;
     await handleReportGeneration(ctx, labNum);
   });
@@ -203,21 +212,33 @@ const setupBotHandlers = (bot: Bot): void => {
 
     try {
       const studentName = ctx.from?.first_name ? `${ctx.from.first_name} ${ctx.from.last_name || ""}`.trim() : "Студент ВНТУ";
+      const theme = `Дослідження та практичне застосування технологій курсу "${discipline}"`;
+      const goal = `Оволодіти практичними навичками розробки та закріпити теоретичні відомості на прикладі виконання лабораторної роботи №${labNumber}.`;
+
       const buffer = await buildLabReportDocxBuffer({
         discipline,
         labNumber,
-        theme: `Дослідження та практичне застосування технологій курсу "${discipline}"`,
-        goal: `Ознайомлення з базовими принципами та виконання практичних завдань лабораторної роботи №${labNumber}.`,
+        theme,
+        variant: 5,
+        goal,
         studentName,
         groupName: "1КН-22б",
-        teacherName: "Викладач кафедри ВНТУ",
+        faculty: "Факультет інтелектуальних інформаційних технологій та автоматизації",
+        department: "Кафедра АІІТ",
+        teacherTitle: "к.т.н., доц. кафедри АІІТ",
+        teacherName: "Софина О.Ю.",
         reportContent:
-          "1. Теоретичні відомості:\nОгляд архітектури, принципів та методів розв'язання поставленої задачі.\n\n" +
-          "2. Практична реалізація:\nРозроблено та протестовано програмний модуль. Отримано контрольні результати.\n\n" +
-          "3. Результати тестування:\nУсі тестові сценарії виконані успішно, результати відповідають вимогам технічного завдання.",
+          "Завдання 1.\n" +
+          "Дослідження та налаштування програмного середовища для виконання завдань лабораторної роботи. " +
+          "Створено новий модуль програми та оголошено необхідні структури даних для збереження результатів обчислень (рис. 1).\n\n" +
+          "Рисунок 1 – Результат виконання програмного коду\n\n" +
+          "Завдання 2.\n" +
+          "Реалізація практичної частини індивідуального завдання згідно з варіантом. " +
+          "Проведено верифікацію та контрольне тестування розроблених алгоритмів. " +
+          "Програма виконалася без помилок і правильно опрацювала всі вхідні тестові дані.",
         conclusion:
-          `У ході виконання лабораторної роботи №${labNumber} було успішно досягнуто поставленої мети, ` +
-          `закріплено практичні навички та сформовано звіт згідно з вимогами оформлення студентських робіт ВНТУ.`,
+          `Виконуючи дану лабораторну роботу №${labNumber}, було практично засвоєно теоретичний матеріал з дисципліни "${discipline}", ` +
+          `закріплено навички розробки, налагодження та аналізу результатів. Мету лабораторної роботи досягнуто.`,
       });
 
       const filename = `Звіт_Лаб${labNumber}_${discipline.replace(/\s+/g, "_")}.docx`;
