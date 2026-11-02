@@ -10,7 +10,7 @@ description: >-
 When a user asks you to implement or assist with a Scrum task in the **StudyFlow** project, follow this exact workflow:
 
 ## Step 1: Identify Task & Live Board Sync
-1. Open and read `docs/SPRINT_S1_TASKS.md`.
+1. Open and read the active sprint: `docs/SPRINT_S2_TASKS.md` (or `docs/SPRINT_S1_TASKS.md`).
 2. Check the **Scrum Sprint S1 Live Board** table at the top:
    - If the task is 🟡 **In Progress**, do NOT take it — it is already in progress by another teammate.
    - If the task is ⚪ **To Do**, update its status to 🟡 **In Progress**, write your name/handle, and specify the branch.

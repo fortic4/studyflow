@@ -12,4 +12,4 @@ All agents working within this repository must adhere to the rules established i
 - **Incremental Code Modification Only:** NEVER rewrite code from scratch. Only edit, extend, and append to existing implementations while preserving functionality.
 - **Git:** Work from `dev`, branch `feature/*`, PR into `dev`. Never commit directly to `main`.
 
-For complete guidelines and sprint tasks, refer to [GEMINI.md](file:///GEMINI.md) and [docs/SPRINT_S1_TASKS.md](file:///docs/SPRINT_S1_TASKS.md).
+For complete guidelines and sprint tasks, refer to [GEMINI.md](file:///GEMINI.md), [docs/SPRINT_S2_TASKS.md](file:///docs/SPRINT_S2_TASKS.md) and [docs/SPRINT_S1_TASKS.md](file:///docs/SPRINT_S1_TASKS.md).
