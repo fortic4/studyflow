@@ -1,4 +1,6 @@
 import http, { IncomingMessage, ServerResponse } from "node:http";
+import fs from "node:fs";
+import path from "node:path";
 import dotenv from "dotenv";
 import { pingDatabase, closeDatabase } from "./db/connection";
 import { JetiqClient } from "./services/jetiqClient";
@@ -15,6 +17,7 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT) || 3000;
 const jetiqClient = new JetiqClient();
+const FRONTEND_DIR = path.resolve(__dirname, "../../frontend");
 
 export const createServer = () => {
   return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -41,6 +44,33 @@ export const createServer = () => {
           timestamp: new Date().toISOString(),
         });
         return;
+      }
+
+      // Serve static frontend assets (HTML/CSS/JS) if requested and present
+      if (method === "GET" && !cleanUrl.startsWith("/api") && cleanUrl !== "/health") {
+        const relativePath = cleanUrl === "/" ? "index.html" : cleanUrl.replace(/^\/+/, "");
+        const filePath = path.join(FRONTEND_DIR, relativePath);
+        if (filePath.startsWith(FRONTEND_DIR) && fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+          const ext = path.extname(filePath).toLowerCase();
+          const mimeTypes: Record<string, string> = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".ico": "image/x-icon",
+          };
+          const content = fs.readFileSync(filePath);
+          setCorsHeaders(res);
+          res.writeHead(200, {
+            "Content-Type": mimeTypes[ext] || "application/octet-stream",
+            "Content-Length": content.length,
+          });
+          res.end(content);
+          return;
+        }
       }
 
       // Base information endpoint

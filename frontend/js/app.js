@@ -11,6 +11,9 @@ const API_BASE_URL = (() => {
   if (window.location.port === '3000') {
     return '';
   }
+  if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+    return '';
+  }
   return 'http://localhost:3000';
 })();
 

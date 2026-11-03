@@ -17,3 +17,4 @@
 - `docs/course/requirements-spec.md` — Технічне завдання (Додаток А).
 - `docs/course/report-template.md` — Шаблон пояснювальної записки за ДСТУ.
 - `docs/course/tests.md` — Тест-кейси функціональних модулів для розділу 3.5.
+- `docs/course/deployment.md` — Інфраструктура та розгортання системи для розділу 4.
