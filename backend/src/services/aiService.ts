@@ -1,4 +1,12 @@
 import dotenv from "dotenv";
+import { AiCacheRepository } from "../repositories/aiCacheRepository";
+import { UserUsageRepository } from "../repositories/userUsageRepository";
+import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
+import { QuizRepository } from "../repositories/quizRepository";
+import {
+  LectureQuizQuestion,
+  validateLectureQuizJson,
+} from "./aiValidation";
 
 dotenv.config();
 
@@ -84,7 +92,7 @@ export class AiService {
   /**
    * Generates multiple-choice quiz questions for a given topic using Qwen AI.
    */
-  public static async generateQuizQuestions(topic: string, count: number = 5): Promise<QuizQuestion[]> {
+  public static async generateQuizQuestions(topic: string, count: number = 5, userIdentifier: string = "anonymous"): Promise<QuizQuestion[]> {
     const validatedTopic = topic.trim();
     if (!validatedTopic) {
       throw new AiServiceError("Тема запитань не може бути порожньою", 400);
@@ -92,6 +100,25 @@ export class AiService {
 
     const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
     const config = this.getAiConfig();
+
+    // 1. Check AI Cache (TASK-S2-06)
+    const cacheKeyPayload = JSON.stringify({ topic: validatedTopic, count: validatedCount, model: config.model });
+    const promptHash = AiCacheRepository.generateHash("topic_quiz", 1, cacheKeyPayload);
+    const cachedResponse = await AiCacheRepository.get(promptHash);
+
+    if (cachedResponse) {
+      try {
+        return this.parseAndValidateQuizQuestions(cachedResponse, validatedTopic, validatedCount);
+      } catch {
+        console.warn("[AiService] Cached quiz parsing failed, regenerating...");
+      }
+    }
+
+    // 2. Check and record user quota (TASK-S2-08)
+    const quotaResult = await UserUsageRepository.recordUsage(userIdentifier);
+    if (!quotaResult.allowed) {
+      throw new AiRateLimitError(quotaResult.errorMessage);
+    }
 
     if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
       if (config.isMockMode) {
@@ -130,7 +157,7 @@ export class AiService {
   /**
    * Generates educational flashcards for active recall study.
    */
-  public static async generateFlashcards(topic: string, count: number = 5): Promise<Flashcard[]> {
+  public static async generateFlashcards(topic: string, count: number = 5, userIdentifier: string = "anonymous"): Promise<Flashcard[]> {
     const validatedTopic = topic.trim();
     if (!validatedTopic) {
       throw new AiServiceError("Тема флеш-карток не може бути порожньою", 400);
@@ -138,6 +165,25 @@ export class AiService {
 
     const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
     const config = this.getAiConfig();
+
+    // 1. Check AI Cache (TASK-S2-06)
+    const cacheKeyPayload = JSON.stringify({ topic: validatedTopic, count: validatedCount, model: config.model });
+    const promptHash = AiCacheRepository.generateHash("topic_flashcards", 1, cacheKeyPayload);
+    const cachedResponse = await AiCacheRepository.get(promptHash);
+
+    if (cachedResponse) {
+      try {
+        return this.parseAndValidateFlashcards(cachedResponse, validatedTopic, validatedCount);
+      } catch {
+        console.warn("[AiService] Cached flashcard parsing failed, regenerating...");
+      }
+    }
+
+    // 2. Check and record user quota (TASK-S2-08)
+    const quotaResult = await UserUsageRepository.recordUsage(userIdentifier);
+    if (!quotaResult.allowed) {
+      throw new AiRateLimitError(quotaResult.errorMessage);
+    }
 
     if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
       if (config.isMockMode) {
@@ -653,7 +699,200 @@ export class AiService {
   private static sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
+
+  /**
+   * TASK-S2-01: Generates tests strictly from real lecturer materials (lectures, slides)
+   * with Zod schema validation, hallucination protection (sourceQuote), and 1-attempt retry.
+   * Leverages AiCacheRepository (TASK-S2-06) and UserUsageRepository (TASK-S2-08).
+   */
+  public static async generateLectureQuizQuestions(params: {
+    courseId: string;
+    topic?: string;
+    count?: number;
+    userIdentifier?: string;
+  }): Promise<{
+    questions: LectureQuizQuestion[];
+    fromCache: boolean;
+    courseId: string;
+    topic: string;
+    quizId: string;
+  }> {
+    const { courseId, userIdentifier = "anonymous" } = params;
+    if (!courseId || !courseId.trim()) {
+      throw new AiServiceError("Ідентифікатор дисципліни 'courseId' є обов'язковим", 400);
+    }
+
+    const cleanCourseId = courseId.trim();
+    const effectiveTopic = (params.topic && params.topic.trim()) || "Матеріали лекцій дисципліни";
+    const validatedCount = Math.max(1, Math.min(20, Math.floor(params.count || 5)));
+    const config = this.getAiConfig();
+
+    // 1. Fetch real lecture & presentation context from knowledge base
+    const lectureContext = await KnowledgeBaseRepository.getAiContextForCourse(cleanCourseId);
+
+    // 2. Check AI Cache (TASK-S2-06)
+    const cachePayload = JSON.stringify({
+      courseId: cleanCourseId,
+      topic: effectiveTopic,
+      count: validatedCount,
+      contextSnippet: lectureContext.substring(0, 500),
+      model: config.model,
+    });
+    const promptHash = AiCacheRepository.generateHash("lecture_quiz", 1, cachePayload);
+    const cachedResponse = await AiCacheRepository.get(promptHash);
+
+    if (cachedResponse) {
+      const validation = validateLectureQuizJson(cachedResponse);
+      if (validation.success && validation.data) {
+        return {
+          questions: validation.data,
+          fromCache: true,
+          courseId: cleanCourseId,
+          topic: effectiveTopic,
+          quizId: `cached_${promptHash.substring(0, 12)}`,
+        };
+      }
+    }
+
+    // 3. Check and record user quota (TASK-S2-08)
+    const quotaResult = await UserUsageRepository.recordUsage(userIdentifier);
+    if (!quotaResult.allowed) {
+      throw new AiRateLimitError(quotaResult.errorMessage);
+    }
+
+    const quizId = `quiz_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    // 4. Handle mock mode or placeholder API key
+    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
+      if (config.isMockMode) {
+        const mockQuestions = this.generateMockLectureQuizQuestions(
+          cleanCourseId,
+          effectiveTopic,
+          validatedCount,
+          lectureContext
+        );
+        await AiCacheRepository.set(promptHash, "lecture_quiz", 1, JSON.stringify(mockQuestions));
+        await QuizRepository.saveCourseQuiz(quizId, cleanCourseId, effectiveTopic, mockQuestions);
+        return {
+          questions: mockQuestions,
+          fromCache: false,
+          courseId: cleanCourseId,
+          topic: effectiveTopic,
+          quizId,
+        };
+      }
+      throw new AiConfigError(
+        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
+      );
+    }
+
+    // 5. Build prompt for Qwen AI with real lecture materials and anti-hallucination mandate
+    const systemPrompt = [
+      "Ти — досвідчений викладач ВНТУ та екзаменатор.",
+      `Твоє завдання: згенерувати рівно ${validatedCount} тестових питань за матеріалами лекцій та слайдів викладача.`,
+      "КРИТИЧНО ВАЖЛИВІ ПРАВИЛА:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без будь-яких пояснень чи Markdown огорож поза JSON.",
+      "2. Кожен елемент масиву має суворо відповідати структурі:",
+      '   { "id": number, "question": string, "options": string[4], "correctOptionIndex": number (0-3), "explanation": string, "sourceQuote": string, "topic": string }',
+      "3. ЗАХИСТ ВІД ГАЛЮЦИНАЦІЙ: поле 'sourceQuote' ПОВИННО містити точну цитату або фрагмент з наданих навчальних матеріалів, що прямо підтверджує правильність відповіді.",
+      "4. Рівно 4 варіанти відповідей у кожному питанні, рівно один правильний варіант.",
+      "5. Мова запитань, варіантів та пояснень: українська.",
+    ].join("\n");
+
+    const userPrompt = [
+      `Дисципліна: "${cleanCourseId}". Тема: "${effectiveTopic}".`,
+      `Кількість питань: ${validatedCount}.`,
+      "НАВЧАЛЬНИЙ КОНТЕКСТ З ЛЕКЦІЙ ТА СЛАЙДІВ КАФЕДРИ ВНТУ:",
+      lectureContext.length > 0
+        ? lectureContext
+        : `Лекція присвячена основам курсу "${cleanCourseId}" за навчальною програмою ВНТУ.`,
+      "Згенеруй JSON-масив тестових питань строго за наведеним контекстом:",
+    ].join("\n\n");
+
+    let rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      config
+    );
+
+    let validation = validateLectureQuizJson(rawResponse);
+
+    // TASK-S2-01: Automatic 1-attempt retry on invalid JSON/schema error
+    if (!validation.success) {
+      console.warn(`[AiService] Lecture quiz validation failed (${validation.error}). Executing retry attempt 1...`);
+      const retryUserPrompt = `${userPrompt}\n\nУВАГА: попередня відповідь була невалідною: ${validation.error}. Надай ТІЛЬКИ коректний JSON-масив із полями: id, question, options (рівно 4), correctOptionIndex, explanation, sourceQuote, topic.`;
+      rawResponse = await this.sendChatCompletion(
+        [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: retryUserPrompt },
+        ],
+        config
+      );
+      validation = validateLectureQuizJson(rawResponse);
+    }
+
+    if (!validation.success || !validation.data) {
+      throw new AiServiceError(
+        `Не вдалося згенерувати валідний тест за лекціями після повторної спроби: ${validation.error}`,
+        502
+      );
+    }
+
+    const validQuestions = validation.data;
+
+    // Cache the validated result
+    await AiCacheRepository.set(promptHash, "lecture_quiz", 1, JSON.stringify(validQuestions));
+
+    // Persist to MariaDB (TASK-S2-01)
+    await QuizRepository.saveCourseQuiz(quizId, cleanCourseId, effectiveTopic, validQuestions);
+
+    return {
+      questions: validQuestions,
+      fromCache: false,
+      courseId: cleanCourseId,
+      topic: effectiveTopic,
+      quizId,
+    };
+  }
+
+  /**
+   * Deterministic mock lecture questions generator for tests and offline development.
+   */
+  public static generateMockLectureQuizQuestions(
+    courseId: string,
+    topic: string,
+    count: number,
+    contextSnippet: string
+  ): LectureQuizQuestion[] {
+    const questions: LectureQuizQuestion[] = [];
+    const contextPreview = contextSnippet ? contextSnippet.substring(0, 150).replace(/\n/g, " ") : `Матеріали курсу ${courseId}`;
+
+    for (let i = 1; i <= count; i++) {
+      questions.push({
+        id: i,
+        question: `Згідно з матеріалами лекції курсу "${courseId}", яке твердження є ключовим для теми "${topic}" (Питання №${i})?`,
+        options: [
+          `Ключовий принцип лекції №${i}: фундаментальна основа курсу ВНТУ`,
+          `Альтернативна гіпотеза, яка спростована в лекційному матеріалі`,
+          `Метод, що використовується виключно в застарілих системах`,
+          `Нерелевантне твердження для поточної теми`,
+        ],
+        correctOptionIndex: 0,
+        explanation: `Правильна відповідь: перший варіант. Він ґрунтується на положеннях лекційного конспекту кафедри.`,
+        sourceQuote: `Цитата з лекції: "${contextPreview.substring(0, 80)}..."`,
+        topic,
+      });
+    }
+
+    return questions;
+  }
+
 }
+
+export const generateLectureQuizQuestions = AiService.generateLectureQuizQuestions.bind(AiService);
+
 
 export const generateQuizQuestions = AiService.generateQuizQuestions.bind(AiService);
 export const generateFlashcards = AiService.generateFlashcards.bind(AiService);

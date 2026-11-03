@@ -367,7 +367,8 @@ const setupBotHandlers = (bot: Bot): void => {
   const startInteractiveCards = async (ctx: any, topic: string) => {
     await ctx.reply(`🗂️ Генерую інтерактивні картки через ШІ за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
     try {
-      const cards = await AiService.generateFlashcards(topic, 4);
+      const userIdentifier = ctx.from?.id ? `tg:${ctx.from.id}` : "anonymous";
+      const cards = await AiService.generateFlashcards(topic, 4, userIdentifier);
       if (cards.length === 0) {
         await ctx.reply("Не вдалося сформувати картки. Спробуйте іншу тему.");
         return;
@@ -515,7 +516,8 @@ const setupBotHandlers = (bot: Bot): void => {
     await ctx.reply(`🧠 Формую тест через ШІ за темою: *"${topic}"*...`, { parse_mode: "Markdown" });
 
     try {
-      const questions = await AiService.generateQuizQuestions(topic, 3);
+      const userIdentifier = ctx.from?.id ? `tg:${ctx.from.id}` : "anonymous";
+      const questions = await AiService.generateQuizQuestions(topic, 3, userIdentifier);
       if (questions.length === 0) {
         await ctx.reply("Не вдалося завантажити питання. Спробуйте пізніше.");
         return;
@@ -611,6 +613,45 @@ const setupBotHandlers = (bot: Bot): void => {
     await startQuiz(ctx, text);
   });
 
+  const startCourseQuiz = async (ctx: any, courseId: string, topicName: string) => {
+    await ctx.reply(`🧠 Формую тест за матеріалами лекцій викладача курсу *"${topicName}"*...`, { parse_mode: "Markdown" });
+
+    try {
+      const userIdentifier = ctx.from?.id ? `tg:${ctx.from.id}` : "anonymous";
+      const result = await AiService.generateLectureQuizQuestions({
+        courseId,
+        topic: topicName,
+        count: 3,
+        userIdentifier,
+      });
+
+      if (result.questions.length === 0) {
+        await ctx.reply("Не вдалося завантажити питання. Спробуйте пізніше.");
+        return;
+      }
+
+      const userId = ctx.from?.id;
+      if (userId) {
+        quizSessions.set(userId, {
+          topic: `${topicName} (з лекцій)`,
+          questions: result.questions.map((q) => ({
+            question: q.question,
+            options: q.options,
+            correctOptionIndex: q.correctOptionIndex,
+            explanation: `${q.explanation}\n\n📖 _${q.sourceQuote}_`,
+          })),
+          currentIndex: 0,
+          score: 0,
+          isAnswered: false,
+        });
+      }
+
+      await sendNextQuizQuestion(ctx, userId, false);
+    } catch (err: any) {
+      await ctx.reply(`❌ Помилка запуску тесту за лекціями: ${err.message}`);
+    }
+  };
+
   bot.callbackQuery("action_quiz", async (ctx) => {
     await ctx.answerCallbackQuery();
     await showQuizMenu(ctx);
@@ -621,7 +662,7 @@ const setupBotHandlers = (bot: Bot): void => {
     const courseId = ctx.match[1];
     const course = await JetiqRepository.getCourseById(courseId);
     const topic = course?.title || "Дисципліна ВНТУ";
-    await startQuiz(ctx, topic);
+    await startCourseQuiz(ctx, courseId, topic);
   });
 
   // Handle quiz answer selection with interactive POPUP ALERT & button feedback

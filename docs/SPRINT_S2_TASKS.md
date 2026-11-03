@@ -81,9 +81,9 @@ flowchart TD
 
 | Task ID | Задача / Опис | Потік | Оцінка | Виконавець | Статус | Гілка (Branch) |
 |---|---|---|---|---|---|---|
-| **`TASK-S2-06`** | Кеш відповідей ШІ в MariaDB (`ai_cache`) | 🟣 Ядро ШІ | M | `@fortic4` / Backend | ⚪ To Do | `feature/TASK-S2-06-ai-cache` |
-| **`TASK-S2-08`** | Добові ліміти та квоти ШІ на користувача | 🟣 Ядро ШІ | S | `@fortic4` / Backend | ⚪ To Do | `feature/TASK-S2-08-ai-rate-limits` |
-| **`TASK-S2-01`** | Тести та флеш-картки з реальних лекцій викладача | 🟣 Ядро ШІ | L | AI / Senior Backend | ⚪ To Do | `feature/TASK-S2-01-lecture-quiz-ai` |
+| **`TASK-S2-06`** | Кеш відповідей ШІ в MariaDB (`ai_cache`) | 🟣 Ядро ШІ | M | `@fortic4` / Backend | 🟢 **Done** | `feature/TASK-S2-06-ai-cache` |
+| **`TASK-S2-08`** | Добові ліміти та квоти ШІ на користувача | 🟣 Ядро ШІ | S | `@fortic4` / Backend | 🟢 **Done** | `feature/TASK-S2-08-ai-rate-limits` |
+| **`TASK-S2-01`** | Тести та флеш-картки з реальних лекцій викладача | 🟣 Ядро ШІ | L | AI / Senior Backend | 🟢 **Done** | `feature/TASK-S2-01-lecture-quiz-ai` |
 | **`TASK-S2-04`** | Автозаповнення звіту лабораторної через Qwen AI | 🟣 Ядро ШІ | L | AI / Backend | ⚪ To Do | `feature/TASK-S2-04-ai-lab-report` |
 | **`TASK-S2-05`** | Експорт згенерованого звіту у PDF поряд із DOCX | 🟣 Ядро ШІ | M | Backend | ⚪ To Do | `feature/TASK-S2-05-pdf-export` |
 | **`TASK-S2-11`** | Інтервальне повторення карток (алгоритм SM-2) *(stretch)* | 🟣 Ядро ШІ | M | Backend / AI | ⚪ To Do (Stretch) | `feature/TASK-S2-11-sm2-algorithm` |
@@ -108,12 +108,12 @@ flowchart TD
 - **Мітки:** `backend`, `db`, `ai`, `p0-foundation`
 - **Оцінка:** M
 - **Критерії приймання:**
-  - [ ] Створено міграцію SQL для таблиці `ai_cache` (`prompt_hash` VARCHAR(64) PRIMARY KEY, `skill_name` VARCHAR(50), `skill_version` INT, `response_text` LONGTEXT, `tokens_used` INT, `created_at` DATETIME, `expires_at` DATETIME).
-  - [ ] Хеш формується від суми: нормалізований контекст + тіло запиту + параметри моделі (`crypto.createHash('sha256')`).
-  - [ ] Якщо в кеші є валідний запис (`expires_at > NOW()`), AI-сервіс миттєво повертає його без виклику Qwen API.
-  - [ ] У логах фіксується статус: `[AI Cache] HIT: <hash>` або `[AI Cache] MISS: <hash>`.
-  - [ ] Наявний метод ручного очищення/інвалідації кешу за предметом/назвою дисципліни.
-  - [ ] Параметризовані SQL-запити до MariaDB.
+  - [x] Створено міграцію SQL для таблиці `ai_cache` (`prompt_hash` VARCHAR(64) PRIMARY KEY, `skill_name` VARCHAR(50), `skill_version` INT, `response_text` LONGTEXT, `tokens_used` INT, `created_at` DATETIME, `expires_at` DATETIME).
+  - [x] Хеш формується від суми: нормалізований контекст + тіло запиту + параметри моделі (`crypto.createHash('sha256')`).
+  - [x] Якщо в кеші є валідний запис (`expires_at > NOW()`), AI-сервіс миттєво повертає його без виклику Qwen API.
+  - [x] У логах фіксується статус: `[AI Cache] HIT: <hash>` або `[AI Cache] MISS: <hash>`.
+  - [x] Наявний метод ручного очищення/інвалідації кешу за предметом/назвою дисципліни (`POST /api/admin/cache/clear`).
+  - [x] Параметризовані SQL-запити до MariaDB.
 
 ---
 
@@ -122,10 +122,10 @@ flowchart TD
 - **Мітки:** `backend`, `db`, `ai`, `p0-foundation`
 - **Оцінка:** S
 - **Критерії приймання:**
-  - [ ] Створено таблицю або лічильник у MariaDB `user_ai_usage` (`user_id`, `date`, `request_count`, `last_request_at`).
-  - [ ] Ліміт налаштовується через змінну оточення `DAILY_AI_LIMIT_PER_USER` (за замовчуванням 20 запитів/день).
-  - [ ] При перевищенні квоти клієнту (веб чи бот) повертається зрозуміла відповідь українською мовою з часом до скидання ліміту (00:00 UTC): *"Ви вичерпали добовий ліміт запитів до ШІ (20/20). Ліміт відновиться опівночі."* (HTTP 429 Too Many Requests).
-  - [ ] Ліміт єдиний як для веб-інтерфейсу, так і для Telegram-бота.
+  - [x] Створено таблицю або лічильник у MariaDB `user_ai_usage` (`user_identifier`, `usage_date`, `request_count`, `last_request_at`).
+  - [x] Ліміт налаштовується через змінну оточення `DAILY_AI_LIMIT_PER_USER` (за замовчуванням 20 запитів/день).
+  - [x] При перевищенні квоти клієнту (веб чи бот) повертається зрозуміла відповідь українською мовою з часом до скидання ліміту (00:00 UTC): *"Ви вичерпали добовий ліміт запитів до ШІ (20/20). Ліміт відновиться опівночі."* (HTTP 429 Too Many Requests).
+  - [x] Ліміт єдиний як для веб-інтерфейсу, так і для Telegram-бота (`GET /api/prep/quota`).
 
 ---
 
@@ -135,12 +135,12 @@ flowchart TD
 - **Оцінка:** L
 - **Залежності:** `TASK-S2-06`, `TASK-S2-08`
 - **Критерії приймання:**
-  - [ ] Контекст для генерації береться з уніфікованої навчальної бази (`getAiContextForCourse(courseId, topicId)`), підтягуючи реальні слайди/конспекти викладача.
-  - [ ] Відповідь Qwen суворо валідується за допомогою бібліотеки `zod` (типи `QuizQuestion`: `id`, `question`, `options`, `correctIndex`, `explanation`, `sourceQuote`).
-  - [ ] Реалізовано захист від галюцинацій: кожна правильна відповідь обов'язково підтверджується цитатою з конспекту лекції (`sourceQuote`).
-  - [ ] У випадку некоректного JSON від ШІ виконується 1 автоматична повторна спроба (retry з уточненням формату). Якщо повторний запит неуспішний — повертається зрозуміла помилка.
-  - [ ] Результати генерації зберігаються в БД MariaDB.
-  - [ ] Додано мінімум 5 перевірочних прикладів (fixture input/expected output) у `docs/course/tests.md`.
+  - [x] Контекст для генерації береться з уніфікованої навчальної бази (`getAiContextForCourse(courseId, topicId)`), підтягуючи реальні слайди/конспекти викладача.
+  - [x] Відповідь Qwen суворо валідується за допомогою бібліотеки `zod` (`LectureQuizQuestionSchema`: `id`, `question`, `options`, `correctOptionIndex`, `explanation`, `sourceQuote`).
+  - [x] Реалізовано захист від галюцинацій: кожна правильна відповідь обов'язково підтверджується цитатою з конспекту лекції (`sourceQuote`).
+  - [x] У випадку некоректного JSON від ШІ виконується 1 автоматична повторна спроба (retry з уточненням формату). Якщо повторний запит неуспішний — повертається зрозуміла помилка.
+  - [x] Результати генерації зберігаються в БД MariaDB (`course_quizzes`, `quiz_questions`).
+  - [x] Додано мінімум 5 перевірочних прикладів (fixture input/expected output) у `docs/course/tests.md`.
 
 ---
 

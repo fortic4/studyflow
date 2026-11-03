@@ -28,10 +28,16 @@ export const getDbPool = (): Pool => {
  * Execute a parameterized SQL query safely against MariaDB.
  * Direct string interpolation in SQL is strictly forbidden.
  */
+let lastFailureTimestamp = 0;
+const FAILURE_BACKOFF_MS = 15000;
+
 export const query = async <T = unknown>(
   sql: string,
   params?: readonly unknown[] | unknown[]
 ): Promise<T> => {
+  if (Date.now() - lastFailureTimestamp < FAILURE_BACKOFF_MS) {
+    throw new Error("MariaDB connection temporarily unreachable (circuit breaker fast-fail)");
+  }
   const currentPool = getDbPool();
   let conn;
   try {
@@ -39,6 +45,7 @@ export const query = async <T = unknown>(
     const result = await conn.query(sql, params);
     return result as T;
   } catch (error: unknown) {
+    lastFailureTimestamp = Date.now();
     const errorMsg = error instanceof Error ? error.message : "Unknown database error";
     console.error(`[MariaDB Error] Query failed: "${sql}". Reason: ${errorMsg}`);
     throw error;

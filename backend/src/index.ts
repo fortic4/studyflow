@@ -6,6 +6,8 @@ import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
+import { UserUsageRepository } from "./repositories/userUsageRepository";
+import { AiCacheRepository } from "./repositories/aiCacheRepository";
 import { JetiqScraper } from "./services/jetiqScraper";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
@@ -324,6 +326,100 @@ export const createServer = () => {
             topic: body.topic.trim(),
             count: cards.length,
             cards,
+          });
+          return;
+        } catch (err: unknown) {
+          if (err instanceof AiRateLimitError) {
+            sendJsonResponse(res, 429, {
+              error: "Too Many Requests",
+              message: err.message,
+              retryAfterSeconds: err.retryAfterSeconds,
+            });
+            return;
+          }
+          if (err instanceof AiServiceError) {
+            sendJsonResponse(res, err.statusCode, {
+              error: "AI Service Error",
+              message: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
+      }
+
+      // TASK-S2-08: Check user AI quota endpoint
+      if (method === "GET" && cleanUrl === "/api/prep/quota") {
+        const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
+        const quota = await UserUsageRepository.checkQuota(userId);
+        sendJsonResponse(res, 200, quota);
+        return;
+      }
+
+      // TASK-S2-06: Cache clear endpoint
+      if (method === "POST" && cleanUrl === "/api/admin/cache/clear") {
+        const body = await parseJsonBody<{ skillName?: unknown }>(req);
+        const skill = typeof body.skillName === "string" ? body.skillName : undefined;
+        const cleared = await AiCacheRepository.clearCache(skill);
+        sendJsonResponse(res, 200, {
+          success: true,
+          clearedRecords: cleared,
+          skillName: skill || "all_expired",
+        });
+        return;
+      }
+
+      // TASK-S2-01: Generate quiz questions strictly from lecturer materials
+      if (method === "POST" && cleanUrl === "/api/prep/course-quiz") {
+        const body = await parseJsonBody<{
+          courseId?: unknown;
+          topic?: unknown;
+          count?: unknown;
+          userId?: unknown;
+        }>(req);
+
+        if (typeof body.courseId !== "string" || !body.courseId.trim()) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Параметр 'courseId' є обов'язковим непорожнім рядком",
+          });
+          return;
+        }
+
+        let count = 5;
+        if (body.count !== undefined) {
+          const parsedCount = Number(body.count);
+          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 20) {
+            sendJsonResponse(res, 400, {
+              error: "Bad Request",
+              message: "Параметр 'count' повинен бути числом від 1 до 20",
+            });
+            return;
+          }
+          count = Math.floor(parsedCount);
+        }
+
+        const topic = typeof body.topic === "string" ? body.topic : undefined;
+        const userId = typeof body.userId === "string" && body.userId.trim()
+          ? body.userId.trim()
+          : req.socket.remoteAddress || "anonymous";
+
+        try {
+          const result = await AiService.generateLectureQuizQuestions({
+            courseId: body.courseId.trim(),
+            topic,
+            count,
+            userIdentifier: userId,
+          });
+
+          sendJsonResponse(res, 200, {
+            success: true,
+            courseId: result.courseId,
+            topic: result.topic,
+            count: result.questions.length,
+            fromCache: result.fromCache,
+            quizId: result.quizId,
+            questions: result.questions,
           });
           return;
         } catch (err: unknown) {

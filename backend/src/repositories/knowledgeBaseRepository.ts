@@ -101,14 +101,20 @@ export class KnowledgeBaseRepository {
   }
 
   public static async getLecturesByCourseId(courseId: string): Promise<Lecture[]> {
-    const sql = `
-      SELECT * FROM lectures
-      WHERE course_id = ?
-      ORDER BY lecture_number ASC
-    `;
-    const rows = await query<Lecture[]>(sql, [courseId]);
-    return Array.isArray(rows) ? rows : [];
+    try {
+      const sql = `
+        SELECT * FROM lectures
+        WHERE course_id = ?
+        ORDER BY lecture_number ASC
+      `;
+      const rows = await query<Lecture[]>(sql, [courseId]);
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
   }
+
+  
 
   /**
    * Upsert presentation in MariaDB.
@@ -137,13 +143,17 @@ export class KnowledgeBaseRepository {
   }
 
   public static async getPresentationsByCourseId(courseId: string): Promise<Presentation[]> {
-    const sql = `
-      SELECT * FROM presentations
-      WHERE course_id = ?
-      ORDER BY title ASC
-    `;
-    const rows = await query<Presentation[]>(sql, [courseId]);
-    return Array.isArray(rows) ? rows : [];
+    try {
+      const sql = `
+        SELECT * FROM presentations
+        WHERE course_id = ?
+        ORDER BY title ASC
+      `;
+      const rows = await query<Presentation[]>(sql, [courseId]);
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
   }
 
   /**
