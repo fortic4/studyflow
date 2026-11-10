@@ -7,6 +7,9 @@ import { JetiqClient } from "./services/jetiqClient";
 import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
+import { buildLabReportPdfBuffer } from "./services/pdfService";
+import { QuestionFeedbackRepository } from "./repositories/questionFeedbackRepository";
+import { JetiqRepository } from "./repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
 import { UserUsageRepository } from "./repositories/userUsageRepository";
 import { AiCacheRepository } from "./repositories/aiCacheRepository";
@@ -266,6 +269,87 @@ export const createServer = () => {
           sendJsonResponse(res, 500, {
             error: "Internal Server Error",
             message: `Не вдалося згенерувати DOCX документ: ${errMessage}`,
+          });
+          return;
+        }
+      }
+
+      
+      // TASK-S2-05: Lab Report PDF generation endpoint
+      if (method === "POST" && cleanUrl === "/api/reports/generate-pdf") {
+        const body = await parseJsonBody<Record<string, unknown>>(req);
+
+        // Required fields validation
+        const missingFields: string[] = [];
+        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
+          missingFields.push("discipline");
+        }
+        const parsedLabNumber = Number(body.labNumber);
+        if (body.labNumber === undefined || Number.isNaN(parsedLabNumber) || parsedLabNumber < 1) {
+          missingFields.push("labNumber");
+        }
+        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
+          missingFields.push("theme");
+        }
+        if (!body.goal || typeof body.goal !== "string" || !body.goal.trim()) {
+          missingFields.push("goal");
+        }
+        if (!body.studentName || typeof body.studentName !== "string" || !body.studentName.trim()) {
+          missingFields.push("studentName");
+        }
+        if (!body.groupName || typeof body.groupName !== "string" || !body.groupName.trim()) {
+          missingFields.push("groupName");
+        }
+
+        if (missingFields.length > 0) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Помилка валідації: відсутні або некоректні обов'язкові поля",
+            missingFields,
+          });
+          return;
+        }
+
+        try {
+          const labNum = Math.floor(parsedLabNumber);
+          const buffer = await buildLabReportPdfBuffer({
+            discipline: (body.discipline as string).trim(),
+            labNumber: labNum,
+            theme: (body.theme as string).trim(),
+            goal: (body.goal as string).trim(),
+            studentName: (body.studentName as string).trim(),
+            groupName: (body.groupName as string).trim(),
+            ministry: typeof body.ministry === "string" ? body.ministry : undefined,
+            universityName: typeof body.universityName === "string" ? body.universityName : undefined,
+            faculty: typeof body.faculty === "string" ? body.faculty : undefined,
+            department: typeof body.department === "string" ? body.department : undefined,
+            variant: body.variant !== undefined ? String(body.variant) : undefined,
+            studentRole: typeof body.studentRole === "string" ? body.studentRole : undefined,
+            studentGender: body.studentGender === "female" || body.studentGender === "male" ? body.studentGender : undefined,
+            teacherTitle: typeof body.teacherTitle === "string" ? body.teacherTitle : undefined,
+            teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
+            cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
+            reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
+            conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
+            attachments: Array.isArray(body.attachments)
+              ? (body.attachments as Array<{ caption: string; dataBase64: string }>)
+              : undefined,
+          });
+
+          setCorsHeaders(res);
+          res.writeHead(200, {
+            "Content-Type": "application/pdf",
+            "Content-Disposition": 'attachment; filename="report-lab' + labNum + '.pdf"',
+            "Content-Length": buffer.length,
+          });
+          res.end(buffer);
+          return;
+        } catch (error: unknown) {
+          const errMessage = error instanceof Error ? error.message : "Unknown error";
+          console.error('[PDF Generation Error]', errMessage);
+          sendJsonResponse(res, 500, {
+            error: "Internal Server Error",
+            message: 'Не вдалося згенерувати PDF документ: ' + errMessage,
           });
           return;
         }

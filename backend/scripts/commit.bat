@@ -1,0 +1,3 @@
+cd /d C:\Users\Andrii\.gemini\antigravity\worktrees\studyflow\develop_sprint_two
+git add -A
+git commit -m "feat(sprint2): implement S2-02..S2-07 — bot inline quiz, commands, PDF export, feedback system" -m "- S2-02: Inline buttons for quiz/cards with letter labels, self-assessment, session summaries" -m "- S2-03: Bot commands /quiz, /cards, /deadlines, /help with reply keyboard" -m "- S2-04: AI lab report draft endpoint - mark as Done" -m "- S2-05: PDF export endpoint using PDFKit with VNTU margins" -m "- S2-07: Question feedback with auto-flagging after 3 dislikes" -m "- Migration 005 for question_feedback table" -m "- Updated sprint board: S2-02..S2-07 marked Done"

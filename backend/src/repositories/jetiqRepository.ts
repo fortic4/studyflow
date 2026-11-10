@@ -125,6 +125,24 @@ export class JetiqRepository {
   /**
    * Cache lab materials (e.g. guidelines from ir.lib.vntu.edu.ua).
    */
+
+  /**
+   * List all labs from MariaDB.
+   */
+  public static async listAllLabs(): Promise<Array<Lab & { deadline?: string | null }>> {
+    try {
+      const sql = `
+        SELECT id, course_id, lab_number, theme, goal, task_description, created_at, updated_at
+        FROM labs
+        ORDER BY course_id, lab_number ASC
+      `;
+      const rows = await query<any[]>(sql, []);
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+
   public static async saveMaterial(material: MaterialCache): Promise<void> {
     const sql = `
       INSERT INTO materials_cache (id, lab_id, material_type, source_url, raw_content)

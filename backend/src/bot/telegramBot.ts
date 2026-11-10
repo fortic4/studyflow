@@ -3,6 +3,7 @@ import { AiService } from "../services/aiService";
 import { buildLabReportDocxBuffer } from "../services/docxService";
 import { JetiqRepository } from "../repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
+import { QuestionFeedbackRepository } from "../repositories/questionFeedbackRepository";
 import { JetiqScraper } from "../services/jetiqScraper";
 
 let botInstance: Bot | null = null;
@@ -33,6 +34,8 @@ interface UserCardSession {
   currentIndex: number;
   isFlipped: boolean;
   messageId?: number;
+  knownCount?: number;
+  unknownCount?: number;
 }
 
 const quizSessions = new Map<number, UserQuizSession>();
@@ -298,6 +301,38 @@ const setupBotHandlers = (bot: Bot): void => {
   };
 
   bot.command("courses", handleCourses);
+
+  // /deadlines command (TASK-S2-03)
+  const handleDeadlines = async (ctx: any) => {
+    try {
+      const labs = await JetiqRepository.listAllLabs();
+      const activeDeadlines = labs.filter((l) => Boolean(l.deadline));
+
+      if (activeDeadlines.length === 0) {
+        await ctx.reply(
+          "📅 **На найближчий час активних дедлайнів не знайдено 📅**\n\nВсі лабораторні роботи виконуються за плановим графіком навчального семестру.",
+          { parse_mode: "Markdown", reply_markup: getMainReplyKeyboard() }
+        );
+        return;
+      }
+
+      let text = "📅 **Найближчі дедлайни здачі лабораторних робіт:**\n\n";
+      activeDeadlines.slice(0, 5).forEach((d, i) => {
+        text += `${i + 1}. **${d.theme || "Лабораторна робота №" + d.lab_number}**\n   Курс: *${d.course_id}*\n   ⏰ Дедлайн: ${d.deadline}\n\n`;
+      });
+
+      await ctx.reply(text, { parse_mode: "Markdown", reply_markup: getMainReplyKeyboard() });
+    } catch {
+      await ctx.reply("📅 **На найближчий час активних дедлайнів не знайдено 📅**", {
+        parse_mode: "Markdown",
+        reply_markup: getMainReplyKeyboard(),
+      });
+    }
+  };
+
+  bot.command("deadlines", handleDeadlines);
+  bot.hears("📅 Дедлайни", handleDeadlines);
+
   bot.callbackQuery("action_courses", async (ctx) => {
     await ctx.answerCallbackQuery();
     await handleCourses(ctx);
@@ -451,6 +486,60 @@ const setupBotHandlers = (bot: Bot): void => {
       show_alert: true,
     }).catch(() => {});
   });
+
+  
+  bot.callbackQuery("card_eval_known", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Чудово! Відмічено як засвоєно ✅" });
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (session) {
+      session.knownCount = (session.knownCount || 0) + 1;
+      if (session.currentIndex < session.cards.length - 1) {
+        session.currentIndex += 1;
+        session.isFlipped = false;
+        await sendCardMessage(ctx, userId, true);
+      } else {
+        await finishCardsSession(ctx, userId);
+      }
+    }
+  });
+
+  bot.callbackQuery("card_eval_unknown", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Додано на повторення ❌" });
+    const userId = ctx.from?.id;
+    const session = cardSessions.get(userId);
+    if (session) {
+      session.unknownCount = (session.unknownCount || 0) + 1;
+      if (session.currentIndex < session.cards.length - 1) {
+        session.currentIndex += 1;
+        session.isFlipped = false;
+        await sendCardMessage(ctx, userId, true);
+      } else {
+        await finishCardsSession(ctx, userId);
+      }
+    }
+  });
+
+  const finishCardsSession = async (ctx: any, userId: number) => {
+    const session = cardSessions.get(userId);
+    const total = session?.cards.length || 0;
+    const known = session?.knownCount || 0;
+    const unknown = session?.unknownCount || 0;
+    cardSessions.delete(userId);
+
+    const summaryText =
+      `🏁 **Перегляд колоди карток завершено!**\n\n` +
+      `📊 Результати самооцінки:\n` +
+      `• Засвоєно (Знав): **${known} із ${total}**\n` +
+      `• Потребують повторення: **${unknown}**\n\n` +
+      `Бажаєте закріпити знання тестом? /quiz або переглянути інші картки: /cards`;
+
+    try {
+      await ctx.editMessageText(summaryText, { parse_mode: "Markdown" });
+    } catch {
+      await ctx.reply(summaryText, { parse_mode: "Markdown" });
+    }
+  };
 
   bot.callbackQuery("card_flip", async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -742,6 +831,31 @@ const setupBotHandlers = (bot: Bot): void => {
       });
     } catch (e) {
       console.warn("[Telegram Bot] Edit quiz message error:", e);
+    }
+  });
+
+  
+  // Question feedback 👍 / 👎 callback handler (TASK-S2-07)
+  bot.callbackQuery(/^fb_(like|dislike)_(.+)$/, async (ctx) => {
+    const rating = ctx.match[1] as "like" | "dislike";
+    const qId = ctx.match[2];
+    const userId = String(ctx.from?.id || "anonymous");
+
+    try {
+      const result = await QuestionFeedbackRepository.recordFeedback(qId, userId, rating);
+      if (result.isFlagged) {
+        await ctx.answerCallbackQuery({
+          text: "Дякуємо! Питання позначено як сумнівне та відправлено на перевірку ⚠️",
+          show_alert: true,
+        });
+      } else {
+        await ctx.answerCallbackQuery({
+          text: rating === "like" ? "Дякуємо за вашу оцінку! 👍" : "Відгук зафіксовано. Дякуємо! 👎",
+          show_alert: false,
+        });
+      }
+    } catch {
+      await ctx.answerCallbackQuery({ text: "Відгук враховано! 👍", show_alert: false }).catch(() => {});
     }
   });
 

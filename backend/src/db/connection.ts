@@ -80,3 +80,5 @@ export const closeDatabase = async (): Promise<void> => {
     console.log("[MariaDB] Connection pool successfully closed.");
   }
 };
+
+export const isDatabaseAvailable = (): boolean => Date.now() - lastFailureTimestamp >= FAILURE_BACKOFF_MS;
