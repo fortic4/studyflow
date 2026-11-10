@@ -86,7 +86,74 @@ async function checkBackendHealth() {
     dot.className = 'status-dot status-offline';
     text.textContent = 'API офлайн';
     statusContainer.title = 'Сервер недоступний. Запустіть backend на порту 3000.';
+  
+
+  // Also check AI Model status and JetIQ readiness
+  checkAiStatus();
+  checkJetiqStatus();
+}
+
+async function checkAiStatus() {
+  const modelLabel = document.getElementById('ai-model-label');
+  const quotaBadge = document.getElementById('ai-quota-badge');
+  if (!modelLabel && !quotaBadge) return;
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/ai/status`, { method: 'GET' });
+    if (res.ok) {
+      const data = await res.json();
+      if (modelLabel) {
+        modelLabel.textContent = `ШІ: ${data.model} ${data.isMockMode ? '(Демо)' : ''}`;
+      }
+      if (quotaBadge && data.quota) {
+        quotaBadge.textContent = `${data.quota.remaining}/${data.quota.dailyLimit}`;
+        quotaBadge.title = `Залишок запитів ШІ: ${data.quota.remaining} з ${data.quota.dailyLimit} на добу`;
+        if (data.quota.remaining <= 3) {
+          quotaBadge.style.backgroundColor = '#ef4444';
+        }
+      }
+      const sideModel = document.getElementById('side-ai-model');
+      if (sideModel) {
+        sideModel.textContent = `${data.model} ${data.isMockMode ? '(Демо)' : ''}`;
+      }
+      const sideQuota = document.getElementById('side-ai-quota');
+      if (sideQuota && data.quota) {
+        sideQuota.textContent = `${data.quota.remaining} / ${data.quota.dailyLimit} запитів`;
+      }
+    }
+  } catch (err) {
+    if (modelLabel) modelLabel.textContent = 'ШІ: Офлайн';
   }
+}
+
+async function checkJetiqStatus() {
+  const modeLabel = document.getElementById('jetiq-mode-label');
+  const statusContainer = document.getElementById('jetiq-status');
+  if (!modeLabel) return;
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/jetiq/provider-status`, { method: 'GET' });
+    if (res.ok) {
+      const data = await res.json();
+      const modeNames = {
+        official_api: 'Офіційний API',
+        scraper_session: 'Сесія студента',
+        mock_curriculum: 'Кеш ВНТУ'
+      };
+      const modeText = modeNames[data.mode] || data.mode;
+      modeLabel.textContent = `JetIQ: ${modeText}`;
+      if (statusContainer) {
+        statusContainer.title = `JetIQ: ${data.status}. Авторизація: ${data.authType}.`;
+      }
+      const sideJetiq = document.getElementById('side-jetiq-status');
+      if (sideJetiq) {
+        sideJetiq.textContent = `${modeText} (Готовий)`;
+      }
+    }
+  } catch (err) {
+    modeLabel.textContent = 'JetIQ: Кеш';
+  }
+}
 }
 
 /* ==========================================================================
@@ -107,6 +174,136 @@ const demoReportData = {
   conclusion: "Виконуючи дану лабораторну роботу, я оволодів практичними навичками побудови таблиці статичної маршрутизації та аналізу мережевих пакетів. Мету лабораторної роботи повністю досягнуто."
 };
 
+
+/* ==========================================================================
+   2.1 Screenshot Attachments Management (VNTU Standard)
+   ========================================================================== */
+
+let uploadedScreenshots = [];
+
+function initScreenshotUploader() {
+  const dropzone = document.getElementById('screenshot-dropzone');
+  const fileInput = document.getElementById('screenshot-file-input');
+  if (!dropzone || !fileInput) return;
+
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  ['dragenter', 'dragover'].forEach(eventName => {
+    dropzone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.add('dragover');
+    });
+  });
+
+  ['dragleave', 'drop'].forEach(eventName => {
+    dropzone.addEventListener(eventName, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropzone.classList.remove('dragover');
+    });
+  });
+
+  dropzone.addEventListener('drop', (e) => {
+    const dt = e.dataTransfer;
+    const files = dt?.files;
+    if (files && files.length > 0) {
+      handleScreenshotFiles(files);
+    }
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files && fileInput.files.length > 0) {
+      handleScreenshotFiles(fileInput.files);
+      fileInput.value = '';
+    }
+  });
+}
+
+function handleScreenshotFiles(files) {
+  const validFiles = Array.from(files).filter(file => {
+    if (!file.type.startsWith('image/')) {
+      showToast(`Файл «${file.name}» не є зображенням`, 'warning');
+      return false;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(`Файл «${file.name}» перевищує ліміт 5 МБ`, 'error');
+      return false;
+    }
+    return true;
+  });
+
+  if (validFiles.length === 0) return;
+
+  let loadedCount = 0;
+  validFiles.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const dataUrl = e.target.result;
+      const base64Data = dataUrl.split(',')[1] || dataUrl;
+      const index = uploadedScreenshots.length + 1;
+      uploadedScreenshots.push({
+        id: 'img_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),
+        name: file.name,
+        caption: `Результати виконання завдання ${index}`,
+        previewUrl: dataUrl,
+        dataBase64: base64Data
+      });
+
+      loadedCount++;
+      if (loadedCount === validFiles.length) {
+        renderScreenshotsGallery();
+        showToast(`Додано ${loadedCount} скріншот(ів) для звіту`, 'success');
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderScreenshotsGallery() {
+  const gallery = document.getElementById('screenshots-gallery');
+  if (!gallery) return;
+
+  gallery.innerHTML = '';
+  if (uploadedScreenshots.length === 0) {
+    return;
+  }
+
+  uploadedScreenshots.forEach((s, idx) => {
+    const card = document.createElement('div');
+    card.className = 'screenshot-card';
+    card.innerHTML = `
+      <div class="screenshot-thumb-box">
+        <img src="${s.previewUrl}" class="screenshot-thumb" alt="Рисунок ${idx + 1}">
+        <button type="button" class="screenshot-remove-btn" title="Видалити скріншот" data-id="${s.id}">✕</button>
+      </div>
+      <label class="form-label" style="font-size: 0.8rem; margin-bottom: 0.2rem;">Підпис (Рисунок ${idx + 1}):</label>
+      <input type="text" class="screenshot-caption-input" value="${escapeHtml(s.caption)}" placeholder="Підпис до рисунка...">
+    `;
+
+    const removeBtn = card.querySelector('.screenshot-remove-btn');
+    removeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      uploadedScreenshots = uploadedScreenshots.filter(item => item.id !== s.id);
+      renderScreenshotsGallery();
+      showToast('Скріншот видалено', 'info');
+    });
+
+    const captionInput = card.querySelector('.screenshot-caption-input');
+    captionInput.addEventListener('input', (e) => {
+      s.caption = e.target.value.trim() || `Результати виконання завдання ${idx + 1}`;
+    });
+
+    gallery.appendChild(card);
+  });
+}
+
 function initReportForm() {
   const form = document.getElementById('lab-report-form');
   const fillDemoBtn = document.getElementById('fill-demo-data-btn');
@@ -116,6 +313,69 @@ function initReportForm() {
   const btnIcon = document.getElementById('btn-icon');
   const btnText = document.getElementById('btn-text');
   const alertBox = document.getElementById('form-alert-box');
+  const aiDraftBtn = document.getElementById('ai-draft-btn');
+
+  // Initialize screenshot upload dropzone
+  initScreenshotUploader();
+
+  // AI Draft Auto-fill Button
+  aiDraftBtn?.addEventListener('click', async () => {
+    const discipline = document.getElementById('discipline')?.value?.trim();
+    const labNumber = Number(document.getElementById('labNumber')?.value) || 1;
+    const theme = document.getElementById('theme')?.value?.trim();
+    const goal = document.getElementById('goal')?.value?.trim();
+    const reportContent = document.getElementById('reportContent')?.value?.trim();
+
+    if (!discipline || !theme) {
+      showToast('Вкажіть дисципліну та тему лабораторної для автозаповнення ШІ', 'warning');
+      return;
+    }
+
+    const origBtnHtml = aiDraftBtn.innerHTML;
+    aiDraftBtn.disabled = true;
+    aiDraftBtn.innerHTML = '<span class="ai-sparkle-icon">⏳</span> Генерація чернетки...';
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reports/ai-draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          discipline,
+          labNumber,
+          theme,
+          goal,
+          notes: reportContent
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || `Помилка сервера: ${res.status}`);
+      }
+
+      const data = await res.json();
+      const draft = data.draft;
+
+      if (draft.goal) {
+        document.getElementById('goal').value = draft.goal;
+      }
+      if (Array.isArray(draft.steps) && draft.steps.length > 0) {
+        document.getElementById('reportContent').value = draft.steps.join('\n\n');
+      }
+      if (draft.conclusion) {
+        document.getElementById('conclusion').value = draft.conclusion;
+      }
+
+      showToast(`Чернетку звіту згенеровано за допомогою ШІ (${draft.provider})!`, 'success');
+      checkAiStatus();
+    } catch (err) {
+      console.error('[AI Draft Error]', err);
+      showToast(`Не вдалося згенерувати чернетку: ${err.message}`, 'error');
+    } finally {
+      aiDraftBtn.disabled = false;
+      aiDraftBtn.innerHTML = origBtnHtml;
+    }
+  });
 
   if (!form) return;
 
@@ -523,6 +783,20 @@ function initPrepModule() {
   const prepSpinner = document.getElementById('prep-spinner');
   const chipButtons = document.querySelectorAll('.topic-chip');
 
+  // Source toggle (Topic vs Course)
+  const prepSourceRadios = document.querySelectorAll('input[name="prepSource"]');
+  const colTopic = document.getElementById('col-topic-input');
+  const colCourse = document.getElementById('col-course-select');
+  const courseSelect = document.getElementById('quiz-course-select');
+
+  prepSourceRadios.forEach(radio => {
+    radio.addEventListener('change', () => {
+      const isCourse = document.querySelector('input[name="prepSource"]:checked')?.value === 'course';
+      if (colTopic) colTopic.style.display = isCourse ? 'none' : 'block';
+      if (colCourse) colCourse.style.display = isCourse ? 'block' : 'none';
+    });
+  });
+
   // Tabs
   const tabBtnFlashcards = document.getElementById('tab-btn-flashcards');
   const tabBtnQuiz = document.getElementById('tab-btn-quiz');
@@ -919,7 +1193,23 @@ function shuffleArray(array) {
    8. App Initialization
    ========================================================================== */
 
+
+function initRealtimeClock() {
+  const clockEl = document.getElementById('realtime-clock');
+  if (!clockEl) return;
+  function update() {
+    const now = new Date();
+    const h = String(now.getHours()).padStart(2, '0');
+    const m = String(now.getMinutes()).padStart(2, '0');
+    const s = String(now.getSeconds()).padStart(2, '0');
+    clockEl.textContent = `${h}:${m}:${s}`;
+  }
+  update();
+  setInterval(update, 1000);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  initRealtimeClock();
   checkBackendHealth();
   initReportForm();
   initPrepModule();

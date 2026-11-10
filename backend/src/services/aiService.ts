@@ -18,6 +18,26 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+
+export interface LabReportDraftParams {
+  discipline: string;
+  labNumber: number;
+  theme: string;
+  goal?: string;
+  notes?: string;
+  userIdentifier?: string;
+}
+
+export interface LabReportDraft {
+  discipline: string;
+  labNumber: number;
+  theme: string;
+  goal: string;
+  reportContent: string;
+  conclusion: string;
+  fromCache?: boolean;
+}
+
 export interface Flashcard {
   id: number;
   front: string;
@@ -889,7 +909,178 @@ export class AiService {
     return questions;
   }
 
+
+  /**
+   * TASK-S2-04: Auto-generates structured academic lab report draft (aim, execution, conclusion)
+   * with [ВСТАВТЕ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА] placeholders, without hallucinating fake numbers.
+   */
+  public static async generateLabReportDraft(params: LabReportDraftParams): Promise<LabReportDraft> {
+    const { discipline, labNumber, theme, userIdentifier = "anonymous" } = params;
+    if (!discipline || !discipline.trim()) {
+      throw new AiServiceError("Назва дисципліни є обов'язковою", 400);
+    }
+    if (!theme || !theme.trim()) {
+      throw new AiServiceError("Тема лабораторної роботи є обов'язковою", 400);
+    }
+
+    const cleanDiscipline = discipline.trim();
+    const cleanTheme = theme.trim();
+    const labNum = Math.max(1, Math.floor(labNumber) || 1);
+    const config = this.getAiConfig();
+
+    // 1. Check AI Cache
+    const cachePayload = JSON.stringify({
+      discipline: cleanDiscipline,
+      labNum,
+      theme: cleanTheme,
+      notes: params.notes || "",
+      model: config.model,
+    });
+    const promptHash = AiCacheRepository.generateHash("report_draft", 1, cachePayload);
+    const cachedResponse = await AiCacheRepository.get(promptHash);
+
+    if (cachedResponse) {
+      try {
+        const parsed = JSON.parse(cachedResponse) as LabReportDraft;
+        parsed.fromCache = true;
+        return parsed;
+      } catch {
+        console.warn("[AiService] Cached draft parsing failed, regenerating...");
+      }
+    }
+
+    // 2. Check and record user quota (TASK-S2-08)
+    const quotaResult = await UserUsageRepository.recordUsage(userIdentifier);
+    if (!quotaResult.allowed) {
+      throw new AiRateLimitError(quotaResult.errorMessage);
+    }
+
+    // 3. Mock mode fallback
+    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
+      const mockDraft = this.generateMockLabReportDraft(params);
+      await AiCacheRepository.set(promptHash, "report_draft", 1, JSON.stringify(mockDraft));
+      return { ...mockDraft, fromCache: false };
+    }
+
+    // 4. Prompt Qwen AI with strict VNTU standards
+    const systemPrompt = [
+      "Ти — академічний керівник та викладач Вінницького національного технічного університету (ВНТУ).",
+      "Твоє завдання: скласти детальний, структурований проект звіту до лабораторної роботи відповідно до вимог ВНТУ.",
+      "КРИТИЧНІ ПРАВИЛА:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-об'єктом наступної структури:",
+      '   { "goal": string, "reportContent": string, "conclusion": string }',
+      "2. У полі 'goal': сформулюй чітку академічну мету роботи (2-3 речення).",
+      "3. У полі 'reportContent': розбий виконання на пункти (Завдання 1, Завдання 2...).",
+      "   ЗАБОРОНЕНО вигадувати заміри або специфічні числові дані студента! Якщо потрібен скріншот або персональний результат, став позначку: [ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА].",
+      "4. У полі 'conclusion': сформулюй академічний висновок (3-4 речення), який підсумовує досягнення мети та практичні навички.",
+      "5. Мова: українська.",
+    ].join("\n");
+
+    const userPrompt = [
+      `Дисципліна: "${cleanDiscipline}".`,
+      `Лабораторна робота №${labNum}.`,
+      `Тема: "${cleanTheme}".`,
+      params.goal ? `Початкова мета від студента: "${params.goal}"` : "",
+      params.notes ? `Тези та коментарі студента про хід роботи: "${params.notes}"` : "",
+      "Сформуй професійний проект звіту у форматі JSON:",
+    ].filter(Boolean).join("\n\n");
+
+    const rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      config
+    );
+
+    let parsedResult: any;
+    try {
+      const jsonStr = this.extractJsonString(rawResponse);
+      parsedResult = JSON.parse(jsonStr);
+    } catch {
+      // 1-attempt retry on invalid JSON
+      const retryResponse = await this.sendChatCompletion(
+        [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt + "\n\nУВАГА: поверни ТІЛЬКИ коректний JSON-об'єкт із ключами goal, reportContent, conclusion без зайвих слів." },
+        ],
+        config
+      );
+      const jsonStr = this.extractJsonString(retryResponse);
+      parsedResult = JSON.parse(jsonStr);
+    }
+
+    const draft: LabReportDraft = {
+      discipline: cleanDiscipline,
+      labNumber: labNum,
+      theme: cleanTheme,
+      goal: typeof parsedResult.goal === "string" ? parsedResult.goal.trim() : `Дослідити та практично засвоїти принципи за темою "${cleanTheme}".`,
+      reportContent: typeof parsedResult.reportContent === "string" ? parsedResult.reportContent.trim() : "Завдання 1.\nОзнайомлення з теоретичним матеріалом.\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]",
+      conclusion: typeof parsedResult.conclusion === "string" ? parsedResult.conclusion.trim() : `Під час виконання лабораторної роботи №${labNum} було успішно досягнуто поставленої мети за дисципліною "${cleanDiscipline}".`,
+      fromCache: false,
+    };
+
+    await AiCacheRepository.set(promptHash, "report_draft", 1, JSON.stringify(draft));
+    return draft;
+  }
+
+  /**
+   * Deterministic mock lab report draft generator for testing and offline development.
+   */
+  public static generateMockLabReportDraft(params: LabReportDraftParams): LabReportDraft {
+    const { discipline, labNumber, theme } = params;
+    return {
+      discipline,
+      labNumber,
+      theme,
+      goal: params.goal || `Отримати практичні навички та засвоїти теоретичні засади за темою "${theme}" в рамках дисципліни "${discipline}".`,
+      reportContent: [
+        "Завдання 1. Аналіз теоретичних відомостей та підготовка робочого середовища",
+        `Вивчено нормативні методичні матеріали та програмний стек відповідно до вимог лабораторної роботи №${labNumber}.`,
+        "[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]",
+        "",
+        "Завдання 2. Реалізація функціонального модуля за варіантом",
+        "Розроблено програмний код для обробки вхідних параметрів. Виконано налагодження та компіляцію програми.",
+        "Рисунок 1 – Результат виконання розробленої програми",
+        "[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]",
+        "",
+        "Завдання 3. Тестування та верифікація результатів",
+        "Проведено серію перевірочних запусків для граничних значень. Результати відповідають очікуваним показникам.",
+      ].join("\n"),
+      conclusion: [
+        `Виконуючи лабораторну роботу №${labNumber} з дисципліни "${discipline}", було детально досліджено тему "${theme}".`,
+        "Було успішно реалізовано поставлені практичні завдання, проведено тестування та зафіксовано результати виконання.",
+        "Поставлену мету роботи досягнуто в повному обсязі.",
+      ].join(" "),
+      fromCache: false,
+    };
+  }
+
+  /**
+   * Returns current AI service operational status & quota details.
+   */
+  public static async getServiceStatus(userIdentifier: string = "anonymous") {
+    const config = this.getAiConfig();
+    const quota = await UserUsageRepository.checkQuota(userIdentifier);
+    return {
+      status: "operational",
+      provider: config.provider,
+      model: config.model,
+      isMockMode: config.isMockMode || !config.apiKey || config.apiKey.includes("placeholder"),
+      quota: {
+        dailyLimit: quota.limit,
+        used: quota.currentCount,
+        remaining: quota.remainingCount,
+        resetsAt: quota.resetsAt,
+      },
+      cachedTTLHours: AiCacheRepository.DEFAULT_TTL_HOURS,
+    };
+  }
+
 }
+
+export const generateLabReportDraft = AiService.generateLabReportDraft.bind(AiService);
+
 
 export const generateLectureQuizQuestions = AiService.generateLectureQuizQuestions.bind(AiService);
 

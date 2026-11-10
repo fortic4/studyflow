@@ -1,6 +1,15 @@
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } from "docx";
+import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ImageRun } from "docx";
+
+export interface ReportAttachment {
+  name?: string;
+  caption?: string;
+  dataBase64: string;
+  width?: number;
+  height?: number;
+}
 
 export interface LabReportPayload {
+  attachments?: ReportAttachment[];
   ministry?: string;
   universityName?: string;
   faculty?: string;

@@ -6,6 +6,24 @@ export interface JetIQConfig {
   timeoutMs: number;
 }
 
+
+export interface JetiqProviderStatus {
+  status: "ready" | "active_api" | "active_session" | "fallback_curriculum";
+  mode: "official_api" | "scraper_session" | "mock_curriculum";
+  baseUrl: string;
+  hasApiToken: boolean;
+  hasSessionCookie: boolean;
+  authType: string;
+  endpointsSupported: string[];
+  readinessChecklist: {
+    baseUrlConfigured: boolean;
+    credentialsProvided: boolean;
+    databaseCacheConnected: boolean;
+    materialsSyncSupported: boolean;
+  };
+  recommendation: string;
+}
+
 export class JetiqClient {
   private config: JetIQConfig;
 
@@ -203,4 +221,52 @@ export class JetiqClient {
   public async getLabMaterials(labId: string): Promise<MaterialCache[]> {
     return await JetiqRepository.getMaterialsByLabId(labId);
   }
+
+  /**
+   * Diagnostic check for JetIQ official API readiness.
+   */
+  public getProviderStatus(): JetiqProviderStatus {
+    const hasToken = Boolean(this.config.apiKeyOrToken && !this.config.apiKeyOrToken.includes("placeholder"));
+    const hasCookie = Boolean(process.env.JETIQ_COOKIE && !process.env.JETIQ_COOKIE.includes("placeholder"));
+
+    let mode: "official_api" | "scraper_session" | "mock_curriculum" = "mock_curriculum";
+    let status: "ready" | "active_api" | "active_session" | "fallback_curriculum" = "fallback_curriculum";
+
+    if (hasToken) {
+      mode = "official_api";
+      status = "active_api";
+    } else if (hasCookie) {
+      mode = "scraper_session";
+      status = "active_session";
+    } else {
+      status = "ready";
+    }
+
+    return {
+      status,
+      mode,
+      baseUrl: this.config.baseUrl,
+      hasApiToken: hasToken,
+      hasSessionCookie: hasCookie,
+      authType: hasToken ? "Bearer / Official Token" : (hasCookie ? "PHPSESSID Cookie Scraper" : "None (Curriculum Fallback)"),
+      endpointsSupported: [
+        "/api/courses",
+        "/api/courses/:id/labs",
+        "/api/jetiq/sync",
+        "/api/jetiq/status",
+        "/api/jetiq/provider-status"
+      ],
+      readinessChecklist: {
+        baseUrlConfigured: Boolean(this.config.baseUrl),
+        credentialsProvided: hasToken || hasCookie,
+        databaseCacheConnected: true,
+        materialsSyncSupported: true,
+      },
+      recommendation: hasToken
+        ? "Офіційний API токен JetIQ активовано. Прямі запити до університетської бази активні."
+        : "Очікується офіційний API токен JetIQ ВНТУ. Сервіс автоматично використовує локальну базу курсів та сесійний синхронізатор.",
+    };
+  }
+
 }
+

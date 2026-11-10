@@ -14,6 +14,7 @@
     "test:kb": "tsx src/scripts/testKnowledgeBase.ts",
     "test:ai": "tsx src/scripts/testAiService.ts",
     "test:s2": "tsx src/scripts/testSprintTwoTasks.ts",
+    "test:features": "tsx src/scripts/testNewFeatures.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [

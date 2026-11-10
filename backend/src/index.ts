@@ -248,6 +248,7 @@ export const createServer = () => {
             cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
             reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
             conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
+            attachments: Array.isArray(body.attachments) ? (body.attachments as any) : undefined,
           });
 
           const filename = `report-lab${labNum}.docx`;
@@ -450,6 +451,88 @@ export const createServer = () => {
             fromCache: result.fromCache,
             quizId: result.quizId,
             questions: result.questions,
+          });
+          return;
+        } catch (err: unknown) {
+          if (err instanceof AiRateLimitError) {
+            sendJsonResponse(res, 429, {
+              error: "Too Many Requests",
+              message: err.message,
+              retryAfterSeconds: err.retryAfterSeconds,
+            });
+            return;
+          }
+          if (err instanceof AiServiceError) {
+            sendJsonResponse(res, err.statusCode, {
+              error: "AI Service Error",
+              message: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
+      }
+
+      // AI Service status & quota diagnostic endpoint
+      if (method === "GET" && cleanUrl === "/api/ai/status") {
+        const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
+        const status = await AiService.getServiceStatus(userId);
+        sendJsonResponse(res, 200, status);
+        return;
+      }
+
+      // JetIQ API readiness status endpoint
+      if (method === "GET" && cleanUrl === "/api/jetiq/provider-status") {
+        const status = jetiqClient.getProviderStatus();
+        sendJsonResponse(res, 200, status);
+        return;
+      }
+
+      // TASK-S2-04: Auto-fill lab report draft using AI
+      if (method === "POST" && cleanUrl === "/api/reports/ai-draft") {
+        const body = await parseJsonBody<{
+          discipline?: unknown;
+          labNumber?: unknown;
+          theme?: unknown;
+          goal?: unknown;
+          notes?: unknown;
+          userId?: unknown;
+        }>(req);
+
+        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Параметр 'discipline' є обов'язковим для генерації чернетки",
+          });
+          return;
+        }
+
+        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Параметр 'theme' є обов'язковим для генерації чернетки",
+          });
+          return;
+        }
+
+        const labNum = Number(body.labNumber) || 1;
+        const userId = typeof body.userId === "string" && body.userId.trim()
+          ? body.userId.trim()
+          : req.socket.remoteAddress || "anonymous";
+
+        try {
+          const draft = await AiService.generateLabReportDraft({
+            discipline: (body.discipline as string).trim(),
+            labNumber: labNum,
+            theme: (body.theme as string).trim(),
+            goal: typeof body.goal === "string" ? body.goal.trim() : undefined,
+            notes: typeof body.notes === "string" ? body.notes.trim() : undefined,
+            userIdentifier: userId,
+          });
+
+          sendJsonResponse(res, 200, {
+            success: true,
+            draft,
           });
           return;
         } catch (err: unknown) {
