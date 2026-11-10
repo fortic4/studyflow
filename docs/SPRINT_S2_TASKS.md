@@ -93,12 +93,12 @@ flowchart TD
 | **`TASK-S2-09`** | Експорт карток у формат Anki (CSV) | 🟢 Бот & UI | S | Backend | ⚪ To Do | `feature/TASK-S2-09-anki-csv-export` |
 | **`TASK-S2-10`** | Візуалізація результатів: графік середнього балу за темами | 🟢 Бот & UI | M | Frontend / UI | ⚪ To Do | `feature/TASK-S2-10-charts-analytics` |
 | **`TASK-S2-12`** | Оптимізація UI StudyFlow: скріншоти у звіт, автозаповнення ШІ та статус JetIQ | 🟢 Бот & UI | M | Frontend Lead | 🟢 **Done** | `feature/TASK-S2-12-ui-optimizations` |
-| **`TASK-K-01`** | Scrum-журнал: обґрунтування Scrum, Git, GitHub Projects | ⚪ Курсова | S | PM / Team | ⚪ To Do | `docs/course/scrum-journal.md` |
-| **`TASK-K-02`** | Графічна частина: Діаграма Ганта розробки | ⚪ Курсова | S | PM / Team | ⚪ To Do | `docs/course/figures/gantt.md` |
-| **`TASK-K-03`** | Схема архітектури ІС StudyFlow (C4/компонентна) | ⚪ Курсова | M | Tech Lead | ⚪ To Do | `docs/course/figures/architecture.md` |
-| **`TASK-K-04`** | ТЗ на розробку веб-сервісу (Додаток А) | ⚪ Курсова | M | Team | ⚪ To Do | `docs/course/requirements-spec.md` |
-| **`TASK-K-05`** | Шаблон пояснювальної записки курсової за ДСТУ ВНТУ | ⚪ Курсова | M | Team | ⚪ To Do | `docs/course/report-template.md` |
-| **`TASK-K-06`** | Аналіз існуючих аналогів (Anki, Quizlet, JetIQ) | ⚪ Курсова | S | Team | ⚪ To Do | `docs/course/competitor-analysis.md` |
+| **`TASK-K-01`** | Scrum-журнал: обґрунтування Scrum, Git, GitHub Projects | ⚪ Курсова | S | PM / Team | 🟢 **Done** | `docs/course/CHAPTER_2_SCRUM.md` |
+| **`TASK-K-02`** | Графічна частина: Діаграма Ганта розробки | ⚪ Курсова | S | PM / Team | 🟢 **Done** | `docs/course/CHAPTER_2_SCRUM.md` |
+| **`TASK-K-03`** | Схема архітектури ІС StudyFlow (C4/компонентна) | ⚪ Курсова | M | Tech Lead | 🟢 **Done** | `docs/course/CHAPTER_3_IMPLEMENTATION.md` |
+| **`TASK-K-04`** | ТЗ на розробку веб-сервісу (Додаток А) | ⚪ Курсова | M | Team | 🟢 **Done** | `docs/course/APPENDIX_A_TZ.md` |
+| **`TASK-K-05`** | Шаблон пояснювальної записки курсової за ДСТУ ВНТУ | ⚪ Курсова | M | Team | 🟢 **Done** | `docs/course/COURSEWORK_MASTER.md` |
+| **`TASK-K-06`** | Аналіз існуючих аналогів (Anki, Quizlet, JetIQ) | ⚪ Курсова | S | Team | 🟢 **Done** | `docs/course/CHAPTER_1_ANALYSIS.md` |
 
 ---
 

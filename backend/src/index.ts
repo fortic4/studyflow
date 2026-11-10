@@ -639,6 +639,46 @@ export const createServer = () => {
         }
       }
 
+      // TASK-S2-07: Record question feedback (thumbs up / down)
+      if (method === "POST" && cleanUrl === "/api/prep/feedback") {
+        const body = await parseJsonBody<{ questionId?: unknown; rating?: unknown; userId?: unknown }>(req);
+        if (typeof body.questionId !== "string" || !body.questionId.trim()) {
+          sendJsonResponse(res, 400, { error: "Bad Request", message: "questionId є обов'язковим" });
+          return;
+        }
+        if (body.rating !== "like" && body.rating !== "dislike") {
+          sendJsonResponse(res, 400, { error: "Bad Request", message: "rating має бути 'like' або 'dislike'" });
+          return;
+        }
+        const userId = typeof body.userId === "string" && body.userId.trim()
+          ? body.userId.trim()
+          : (req.socket.remoteAddress || "anonymous");
+        const result = await QuestionFeedbackRepository.recordFeedback(body.questionId.trim(), userId, body.rating);
+        sendJsonResponse(res, 200, { success: true, ...result });
+        return;
+      }
+
+      // TASK-S2-07: Get feedback summary for a question
+      const feedbackMatch = cleanUrl.match(/^\/api\/prep\/feedback\/([^\/]+)$/);
+      if (method === "GET" && feedbackMatch) {
+        const questionId = decodeURIComponent(feedbackMatch[1]);
+        const summary = await QuestionFeedbackRepository.getSummary(questionId);
+        sendJsonResponse(res, 200, summary);
+        return;
+      }
+
+      // TASK-S2-03: Deadlines endpoint
+      if (method === "GET" && cleanUrl === "/api/deadlines") {
+        const labs = await JetiqRepository.listAllLabs();
+        const activeDeadlines = labs.filter((l) => Boolean(l.deadline));
+        sendJsonResponse(res, 200, {
+          count: activeDeadlines.length,
+          deadlines: activeDeadlines.length > 0 ? activeDeadlines : [],
+          message: activeDeadlines.length === 0 ? "На найближчий час активних дедлайнів не знайдено 📅" : undefined,
+        });
+        return;
+      }
+
       sendJsonResponse(res, 404, {
         error: "Not Found",
         message: `Route ${method} ${url} does not exist`,
