@@ -15,7 +15,8 @@
     "test:ai": "tsx src/scripts/testAiService.ts",
     "test:s2": "tsx src/scripts/testSprintTwoTasks.ts",
     "test:features": "tsx src/scripts/testNewFeatures.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:coursework-docx": "tsx src/scripts/generateCourseworkDocx.ts"
   },
   "keywords": [
     "studyflow",
