@@ -92,7 +92,7 @@ flowchart TD
 | **`TASK-S2-07`** | Фідбек 👍/👎 на згенеровані питання в чаті | 🟢 Бот & UI | S | Bot / DB | ⚪ To Do | `feature/TASK-S2-07-question-feedback` |
 | **`TASK-S2-09`** | Експорт карток у формат Anki (CSV) | 🟢 Бот & UI | S | Backend | ⚪ To Do | `feature/TASK-S2-09-anki-csv-export` |
 | **`TASK-S2-10`** | Візуалізація результатів: графік середнього балу за темами | 🟢 Бот & UI | M | Frontend / UI | ⚪ To Do | `feature/TASK-S2-10-charts-analytics` |
-| **`TASK-S2-12`** | Оновлення UI до нового фірмового дизайну JetIQ ВНТУ (гр. 1АКІТР-26б) | 🟢 Бот & UI | L | Frontend Lead | 🟢 **Done** | `feature/TASK-S2-12-jetiq-new-design` |
+| **`TASK-S2-12`** | Оптимізація UI StudyFlow: скріншоти у звіт, автозаповнення ШІ та статус JetIQ | 🟢 Бот & UI | M | Frontend Lead | 🟢 **Done** | `feature/TASK-S2-12-ui-optimizations` |
 | **`TASK-K-01`** | Scrum-журнал: обґрунтування Scrum, Git, GitHub Projects | ⚪ Курсова | S | PM / Team | ⚪ To Do | `docs/course/scrum-journal.md` |
 | **`TASK-K-02`** | Графічна частина: Діаграма Ганта розробки | ⚪ Курсова | S | PM / Team | ⚪ To Do | `docs/course/figures/gantt.md` |
 | **`TASK-K-03`** | Схема архітектури ІС StudyFlow (C4/компонентна) | ⚪ Курсова | M | Tech Lead | ⚪ To Do | `docs/course/figures/architecture.md` |
