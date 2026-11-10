@@ -1,21 +1,22 @@
 /* ==========================================================================
-   JetIQ & StudyFlow — Official VNTU Student Design System
-   Academic Year 2026-2027 • Group 1АКІТР-26б
+   StudyFlow — VNTU Academic Web System
+   Design System: Royal Navy & Modern Academic Aesthetics
+   Group: 1АКІТР-26б • Student: Білан Андрій Дмитрович
    ========================================================================== */
 
 :root {
   --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* JetIQ Brand Navy Palette (Exact from VNTU JetIQ 2026 portal) */
-  --jetiq-navy-dark: #0a2d5e;
-  --jetiq-navy-nav: #0e3875;
-  --jetiq-navy-active: #1e56a3;
-  --jetiq-navy-hover: #154589;
-  --jetiq-blue-hero-start: #1852a4;
-  --jetiq-blue-hero-end: #2062c3;
+  /* Royal Navy Academic Palette */
+  --sf-navy-dark: #0a2d5e;
+  --sf-navy-nav: #0e3875;
+  --sf-navy-active: #1e56a3;
+  --sf-navy-hover: #154589;
+  --sf-blue-hero-start: #1852a4;
+  --sf-blue-hero-end: #2062c3;
 
-  /* UI Base Colors */
+  /* Brand Accents */
   --color-primary: #1d4ed8;
   --color-primary-hover: #1e40af;
   --color-primary-light: #eff6ff;
@@ -75,7 +76,7 @@ html {
   scroll-behavior: smooth;
 }
 
-body.jetiq-body {
+body.sf-body {
   font-family: var(--font-family);
   background-color: var(--color-bg);
   color: var(--color-text-main);
@@ -87,10 +88,10 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   1. JetIQ Topbar (Deep Navy Blue)
+   1. Topbar: Deep Royal Navy
    ========================================================================== */
-.jetiq-topbar {
-  background-color: var(--jetiq-navy-nav);
+.sf-topbar {
+  background-color: var(--sf-navy-nav);
   color: #ffffff;
   position: sticky;
   top: 0;
@@ -98,7 +99,7 @@ body.jetiq-body {
   box-shadow: 0 2px 8px rgba(10, 45, 94, 0.25);
 }
 
-.jetiq-topbar-inner {
+.sf-topbar-inner {
   max-width: 1260px;
   margin: 0 auto;
   padding: 0 1rem;
@@ -109,8 +110,8 @@ body.jetiq-body {
   gap: 0.75rem;
 }
 
-/* JetIQ Logo Brand */
-.jetiq-brand {
+/* Brand: StudyFlow */
+.sf-brand {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -119,13 +120,13 @@ body.jetiq-body {
   flex-shrink: 0;
 }
 
-.jetiq-brand-squircle {
+.sf-brand-squircle {
   width: 28px;
   height: 28px;
   background-color: #ffffff;
-  color: var(--jetiq-navy-nav);
+  color: var(--sf-navy-nav);
   font-weight: 800;
-  font-size: 15px;
+  font-size: 13px;
   line-height: 28px;
   text-align: center;
   border-radius: 6px;
@@ -133,32 +134,32 @@ body.jetiq-body {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
-.jetiq-brand-text {
+.sf-brand-text {
   display: flex;
   flex-direction: column;
   line-height: 1.1;
 }
 
-.jetiq-brand-title {
+.sf-brand-title {
   font-size: 1.05rem;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
-.jetiq-brand-sub {
+.sf-brand-sub {
   font-size: 0.65rem;
   color: #93c5fd;
   letter-spacing: 0.2px;
 }
 
 /* Navigation Links */
-.jetiq-nav-links {
+.sf-nav-links {
   display: flex;
   align-items: center;
   gap: 0.25rem;
 }
 
-.jetiq-nav-item {
+.sf-nav-item {
   color: #ffffff;
   text-decoration: none;
   font-size: 0.825rem;
@@ -169,12 +170,12 @@ body.jetiq-body {
   white-space: nowrap;
 }
 
-.jetiq-nav-item:hover {
-  background-color: var(--jetiq-navy-hover);
+.sf-nav-item:hover {
+  background-color: var(--sf-navy-hover);
 }
 
-.jetiq-nav-item.active {
-  background-color: var(--jetiq-navy-active);
+.sf-nav-item.active {
+  background-color: var(--sf-navy-active);
   font-weight: 600;
 }
 
@@ -184,19 +185,15 @@ body.jetiq-body {
   opacity: 0.85;
 }
 
-/* Right Controls */
-.jetiq-topbar-right {
+/* Topbar Right Controls */
+.sf-topbar-right {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-shrink: 0;
 }
 
-.jetiq-nav-exit {
-  color: #e2e8f0;
-}
-
-.jetiq-clock-pill {
+.sf-clock-pill {
   background-color: rgba(7, 33, 71, 0.8);
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #ffffff;
@@ -260,18 +257,17 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   2. Main Layout Container & Student Hero Card
+   2. Main Container & Student Hero Card
    ========================================================================== */
-.jetiq-main-container {
+.sf-main-container {
   max-width: 1260px;
   margin: 0 auto;
   padding: 1.25rem 1rem 2.5rem 1rem;
   width: 100%;
 }
 
-/* Student Hero Card (Exact from VNTU JetIQ screenshot) */
-.jetiq-hero-card {
-  background: linear-gradient(135deg, var(--jetiq-blue-hero-start) 0%, var(--jetiq-blue-hero-end) 100%);
+.sf-hero-card {
+  background: linear-gradient(135deg, var(--sf-blue-hero-start) 0%, var(--sf-blue-hero-end) 100%);
   border-radius: var(--radius-lg);
   padding: 1.5rem 1.75rem;
   display: flex;
@@ -293,7 +289,7 @@ body.jetiq-body {
   border: 3.5px solid #ffffff;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
   overflow: hidden;
-  background-color: var(--jetiq-navy-nav);
+  background-color: var(--sf-navy-nav);
 }
 
 .student-avatar-img {
@@ -359,16 +355,16 @@ body.jetiq-body {
 /* ==========================================================================
    3. Quick Access Grid (6 Cards)
    ========================================================================== */
-.jetiq-section-header {
+.sf-section-header {
   font-size: 0.95rem;
   font-weight: 800;
-  color: var(--jetiq-navy-dark);
+  color: var(--sf-navy-dark);
   text-transform: uppercase;
   letter-spacing: 0.8px;
   margin-bottom: 0.875rem;
 }
 
-.jetiq-quick-grid {
+.sf-quick-grid {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 0.875rem;
@@ -387,6 +383,7 @@ body.jetiq-body {
   min-height: 145px;
   box-shadow: var(--shadow-sm);
   transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+  cursor: pointer;
 }
 
 .quick-card:hover {
@@ -436,16 +433,16 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   4. Dashboard Two-Column Grid
+   4. Dashboard Layout: Main vs Side
    ========================================================================== */
-.jetiq-dashboard-layout {
+.sf-dashboard-layout {
   display: grid;
   grid-template-columns: 1fr 340px;
   gap: 1.25rem;
   align-items: start;
 }
 
-.jetiq-panel-card {
+.sf-panel-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -454,7 +451,7 @@ body.jetiq-body {
   margin-bottom: 1.25rem;
 }
 
-.jetiq-panel-header {
+.sf-panel-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -464,10 +461,10 @@ body.jetiq-body {
   border-bottom: 1px solid #f1f5f9;
 }
 
-.jetiq-panel-title {
+.sf-panel-title {
   font-size: 1.15rem;
   font-weight: 800;
-  color: var(--jetiq-navy-dark);
+  color: var(--sf-navy-dark);
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -481,15 +478,6 @@ body.jetiq-body {
   font-size: 0.85rem;
   color: var(--color-text-muted);
   margin-top: 0.25rem;
-}
-
-.panel-meta-badge {
-  font-size: 0.725rem;
-  font-weight: 600;
-  background-color: #f1f5f9;
-  color: #475569;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-full);
 }
 
 .card-badge {
@@ -507,89 +495,7 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   5. Announcements / Feed Component
-   ========================================================================== */
-.jetiq-feed-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-}
-
-.feed-item {
-  padding-bottom: 0.875rem;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.feed-item:last-of-type {
-  border-bottom: none;
-}
-
-.feed-meta {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  margin-bottom: 0.25rem;
-}
-
-.feed-date {
-  font-size: 0.75rem;
-  color: var(--color-text-subtle);
-  font-family: var(--font-mono);
-}
-
-.feed-author {
-  font-size: 0.875rem;
-  color: #1e3a8a;
-  font-weight: 700;
-}
-
-.feed-body {
-  font-size: 0.85rem;
-  color: #334155;
-  line-height: 1.5;
-}
-
-.feed-alert-box {
-  background-color: #fff7ed;
-  border: 1px solid #fed7aa;
-  border-left: 4px solid #f97316;
-  border-radius: var(--radius-sm);
-  padding: 0.85rem 1rem;
-  margin-top: 0.5rem;
-}
-
-.feed-alert-title {
-  font-size: 0.825rem;
-  font-weight: 700;
-  color: #9a3412;
-  margin-bottom: 0.45rem;
-  line-height: 1.45;
-}
-
-.feed-schedule-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.8rem;
-}
-
-.schedule-label {
-  font-weight: 700;
-  color: #7c2d12;
-}
-
-.schedule-pill {
-  background-color: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1e40af;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.8rem;
-}
-
-/* ==========================================================================
-   6. Lab Report Form & Screenshot Uploads (VNTU Standard)
+   5. Priority 1: Lab Report Form & Screenshot Uploads
    ========================================================================== */
 .report-form {
   display: flex;
@@ -614,7 +520,7 @@ body.jetiq-body {
 .fieldset-legend {
   font-size: 0.925rem;
   font-weight: 700;
-  color: var(--jetiq-navy-dark);
+  color: var(--sf-navy-dark);
   padding: 0 0.5rem;
 }
 
@@ -954,7 +860,7 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   7. Priority 2: Prep, 3D Flashcards & Quiz Module
+   6. Priority 2: Prep, 3D Flashcards & Quiz Module
    ========================================================================== */
 .topic-control-card {
   background-color: #f8fafc;
@@ -1330,7 +1236,7 @@ body.jetiq-body {
 .summary-title {
   font-size: 1.35rem;
   font-weight: 800;
-  color: var(--jetiq-navy-dark);
+  color: var(--sf-navy-dark);
   margin-bottom: 0.5rem;
 }
 
@@ -1356,71 +1262,8 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   8. Right Sidebar: JetIQ Awards, System Status & Telegram Bot
-   ========================================================================= */
-.awards-header {
-  border-bottom: 1px solid #f1f5f9;
-  padding-bottom: 0.65rem;
-  margin-bottom: 0.875rem;
-}
-
-.awards-columns-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.5rem;
-}
-
-.awards-col-title {
-  font-size: 0.725rem;
-  font-weight: 800;
-  color: var(--jetiq-navy-dark);
-  text-align: center;
-  margin-bottom: 0.5rem;
-  letter-spacing: 0.5px;
-}
-
-.award-pill {
-  background-color: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 0.22rem 0.35rem;
-  font-size: 0.725rem;
-  color: #334155;
-  text-align: center;
-  margin-bottom: 0.35rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-}
-
-.dot {
-  font-size: 0.75rem;
-  margin-right: 0.15rem;
-}
-.dot-blue    { color: #3b82f6; }
-.dot-amber   { color: #f59e0b; }
-.dot-cyan    { color: #06b6d4; }
-.dot-emerald { color: #10b981; }
-
-.awards-footer-link {
-  text-align: center;
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid #f1f5f9;
-}
-
-.awards-registry-link {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-primary);
-  text-decoration: none;
-}
-.awards-registry-link:hover {
-  text-decoration: underline;
-}
-
-/* System Status List */
+   7. Right Sidebar: System Status, JetIQ & Telegram Bot
+   ========================================================================== */
 .status-summary-list {
   list-style: none;
   display: flex;
@@ -1465,7 +1308,7 @@ body.jetiq-body {
 .curriculum-mini-title {
   font-size: 0.75rem;
   font-weight: 700;
-  color: var(--jetiq-navy-dark);
+  color: var(--sf-navy-dark);
   margin-bottom: 0.45rem;
 }
 
@@ -1482,6 +1325,33 @@ body.jetiq-body {
   font-size: 0.725rem;
   padding: 0.15rem 0.45rem;
   border-radius: 4px;
+}
+
+/* JetIQ Sync Box */
+.jetiq-sync-box {
+  background-color: #f8fafc;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem;
+}
+
+.jetiq-sync-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.825rem;
+  margin-bottom: 0.45rem;
+}
+
+.sync-dot {
+  font-size: 0.75rem;
+}
+.dot-emerald { color: #10b981; }
+
+.jetiq-sync-note {
+  font-size: 0.775rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
 }
 
 /* Mobile App / Bot Card */
@@ -1508,16 +1378,16 @@ body.jetiq-body {
 }
 
 /* ==========================================================================
-   9. Footer & Toast Notifications
+   8. Footer & Toast Notifications
    ========================================================================== */
-.jetiq-footer {
+.sf-footer {
   background-color: #ffffff;
   border-top: 1px solid var(--color-border);
   padding: 1.75rem 1rem;
   margin-top: auto;
 }
 
-.jetiq-footer-inner {
+.sf-footer-inner {
   max-width: 1260px;
   margin: 0 auto;
   display: flex;
@@ -1575,30 +1445,30 @@ body.jetiq-body {
 .toast-warning { border-left-color: var(--color-warning); }
 
 /* ==========================================================================
-   10. Responsive Design Breakpoints (360px, 768px, 1200px)
+   9. Responsive Design Breakpoints
    ========================================================================== */
 @media (max-width: 1100px) {
-  .jetiq-quick-grid {
+  .sf-quick-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .jetiq-dashboard-layout {
+  .sf-dashboard-layout {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 768px) {
-  .jetiq-topbar-inner {
+  .sf-topbar-inner {
     height: auto;
     padding: 0.65rem 1rem;
     flex-wrap: wrap;
   }
-  .jetiq-nav-links {
+  .sf-nav-links {
     order: 3;
     width: 100%;
     overflow-x: auto;
     padding-top: 0.4rem;
   }
-  .jetiq-hero-card {
+  .sf-hero-card {
     flex-direction: column;
     text-align: center;
     padding: 1.25rem;
@@ -1606,7 +1476,7 @@ body.jetiq-body {
   .student-badges-row {
     justify-content: center;
   }
-  .jetiq-quick-grid {
+  .sf-quick-grid {
     grid-template-columns: repeat(2, 1fr);
   }
   .form-grid-2 {
@@ -1618,7 +1488,7 @@ body.jetiq-body {
 }
 
 @media (max-width: 480px) {
-  .jetiq-quick-grid {
+  .sf-quick-grid {
     grid-template-columns: 1fr;
   }
   .student-name-last {
