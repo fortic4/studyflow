@@ -14,8 +14,6 @@ import {
   Footer,
   PageNumber,
   NumberFormat,
-  convertInchesToTwip,
-  convertMillimetersToTwip,
   PageBreak,
 } from "docx";
 import * as fs from "fs";
@@ -24,7 +22,7 @@ import * as path from "path";
 const FONT_NAME = "Times New Roman";
 const CODE_FONT = "Consolas";
 
-// Standard VNTU Margins (ДСТУ 3008-2015)
+// Standard VNTU Margins (ДСТУ 3008-2015):
 // Ліве — 30 мм (1701 twip), Праве — 15 мм (850 twip), Верхнє — 20 мм (1134 twip), Нижнє — 20 мм (1134 twip)
 const VNTU_PAGE_MARGINS = {
   top: 1134,
@@ -135,13 +133,77 @@ function caption(text: string): Paragraph {
 function codeBlock(code: string): Paragraph {
   return new Paragraph({
     alignment: AlignmentType.LEFT,
-    spacing: { before: 80, after: 80, line: 240 },
-    indent: { left: 708 },
+    spacing: { before: 40, after: 40, line: 240 },
+    indent: { left: 500 },
     children: [
       new TextRun({
         text: code,
         font: CODE_FONT,
-        size: 20, // 10pt
+        size: 19, // 9.5pt
+      }),
+    ],
+  });
+}
+
+function createDiagramBox(diagramLines: string[]): Table {
+  const cleanLines = diagramLines
+    .filter(l => !l.startsWith("```"))
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && !l.startsWith("subgraph") && l !== "end");
+
+  const paragraphs = cleanLines.slice(0, 15).map(line => {
+    // format diagram arrows and labels
+    const displayLine = line
+      .replace(/-->/g, " ──▶ ")
+      .replace(/-\.->/g, " ╌╌▶ ")
+      .replace(/\|([^|]+)\|/g, " [$1] ")
+      .replace(/\["/g, " [ ")
+      .replace(/"\]/g, " ] ")
+      .replace(/<br\/>/g, " ");
+
+    return new Paragraph({
+      alignment: AlignmentType.LEFT,
+      spacing: { before: 30, after: 30, line: 240 },
+      children: [
+        new TextRun({
+          text: displayLine,
+          font: CODE_FONT,
+          size: 18,
+          color: "1E293B",
+        }),
+      ],
+    });
+  });
+
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            shading: { fill: "F8FAFC" },
+            borders: {
+              top: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
+              bottom: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
+              left: { style: BorderStyle.SINGLE, size: 12, color: "0284C7" }, // Blue accent border
+              right: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
+            },
+            children: paragraphs.length > 0 ? paragraphs : [
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                  new TextRun({
+                    text: "[Схематична діаграма архітектури / процесів]",
+                    font: FONT_NAME,
+                    size: 22,
+                    italics: true,
+                  }),
+                ],
+              }),
+            ],
+          }),
+        ],
       }),
     ],
   });
@@ -167,7 +229,6 @@ function createTableFromMarkdown(markdownLines: string[]): Table {
   parsedRows.forEach((row, rowIndex) => {
     const isHeader = rowIndex === 0;
     const cells = row.map((cellText) => {
-      // Clean bold markdown markers
       const cleanText = cellText.replace(/\*\*/g, "").replace(/`/g, "");
       return new TableCell({
         width: { size: colWidthPct, type: WidthType.PERCENTAGE },
@@ -226,30 +287,40 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   const conclText = readSection("CONCLUSIONS_AND_REFERENCES.md");
   const appAText = readSection("APPENDIX_A_TZ.md");
   const appBText = readSection("APPENDIX_B_API.md");
+  const appCText = readSection("APPENDIX_C_CODE.md");
+  const appDText = readSection("APPENDIX_D_TESTS.md");
 
   // Helper to parse markdown section into Paragraphs & Tables
   const parseMarkdownContent = (md: string): (Paragraph | Table)[] => {
     const elements: (Paragraph | Table)[] = [];
     const lines = md.split(/\r?\n/);
     let tableBuffer: string[] = [];
+    let diagramBuffer: string[] = [];
     let inCodeBlock = false;
     let inMermaid = false;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
 
-      // Code blocks and mermaid
+      // Mermaid diagrams
       if (line.startsWith("```mermaid")) {
         inMermaid = true;
+        diagramBuffer = [];
         continue;
       }
       if (inMermaid) {
         if (line.startsWith("```")) {
           inMermaid = false;
+          elements.push(createDiagramBox(diagramBuffer));
+          elements.push(new Paragraph({ spacing: { after: 80 } }));
+          diagramBuffer = [];
+        } else {
+          diagramBuffer.push(line);
         }
         continue;
       }
 
+      // Code blocks
       if (line.startsWith("```")) {
         inCodeBlock = !inCodeBlock;
         continue;
@@ -304,8 +375,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-        // List item
-        const itemText = trimmed.substring(2).replace(/\*\*/g, "");
+        const itemText = trimmed.substring(2).replace(/\*\*/g, "").replace(/`/g, "");
         elements.push(
           new Paragraph({
             indent: { left: 708, firstLine: 0 },
@@ -320,8 +390,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else if (/^\d+\.\s/.test(trimmed)) {
-        // Numbered list item
-        const itemText = trimmed.replace(/\*\*/g, "");
+        const itemText = trimmed.replace(/\*\*/g, "").replace(/`/g, "");
         elements.push(
           new Paragraph({
             indent: { left: 708, firstLine: 0 },
@@ -336,7 +405,6 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else {
-        // Regular paragraph
         const cleanText = trimmed.replace(/\*\*/g, "").replace(/`/g, "");
         elements.push(p(cleanText));
       }
@@ -424,7 +492,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 600, line: 320 },
+      spacing: { before: 0, after: 500, line: 320 },
       children: [
         new TextRun({
           text: "на тему: «Розробка веб-сервісу автоматизації підготовки навчальних звітів та контролю знань студентів StudyFlow»",
@@ -435,30 +503,54 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       ],
     }),
 
-    // Блок виконавця та керівника
+    // Блок виконавців (студенти групи 1АКІТР-26б)
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 0, after: 40, line: 260 },
       children: [
         new TextRun({
-          text: "Виконав: студент групи 1АКІТР-26б",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 180, line: 260 },
-      children: [
-        new TextRun({
-          text: "Білан Андрій Дмитрович",
+          text: "Виконали: студенти групи 1АКІТР-26б",
           font: FONT_NAME,
           size: 28,
           bold: true,
         }),
       ],
     }),
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 0, after: 30, line: 240 },
+      children: [
+        new TextRun({
+          text: "Білан Андрій Дмитрович",
+          font: FONT_NAME,
+          size: 28,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 0, after: 30, line: 240 },
+      children: [
+        new TextRun({
+          text: "Івашин Костянтин",
+          font: FONT_NAME,
+          size: 28,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 0, after: 140, line: 240 },
+      children: [
+        new TextRun({
+          text: "Гулішевський Олексій Романович",
+          font: FONT_NAME,
+          size: 28,
+        }),
+      ],
+    }),
+
+    // Керівник
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 0, after: 40, line: 260 },
@@ -472,7 +564,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     }),
     new Paragraph({
       alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 300, line: 260 },
+      spacing: { before: 0, after: 200, line: 260 },
       children: [
         new TextRun({
           text: "Паламарчук Євгеній Анатолійович",
@@ -496,7 +588,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     }),
     new Paragraph({
       alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 600, line: 260 },
+      spacing: { before: 0, after: 500, line: 260 },
       children: [
         new TextRun({
           text: "Члени комісії: __________ (підпис)",
@@ -509,7 +601,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     // Низ титулки
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 200, after: 0, line: 260 },
+      spacing: { before: 100, after: 0, line: 260 },
       children: [
         new TextRun({
           text: "м. Вінниця — 2026 р.",
@@ -552,6 +644,10 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   bodyChildren.push(...parseMarkdownContent(appAText));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
   bodyChildren.push(...parseMarkdownContent(appBText));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  bodyChildren.push(...parseMarkdownContent(appCText));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  bodyChildren.push(...parseMarkdownContent(appDText));
 
   // Build the complete Word Document
   const doc = new Document({
@@ -566,7 +662,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       },
     },
     sections: [
-      // Секція 1: Титульна сторінка (без колонтитулів та нумерації)
+      // Секція 1: Титульна сторінка (без номерів)
       {
         properties: {
           page: {
@@ -575,7 +671,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
         },
         children: titlePageChildren,
       },
-      // Секція 2: Основний зміст курсової роботи (з нумерацією сторінок)
+      // Секція 2: Основний зміст курсової роботи (з нумерацією з 2-ї сторінки)
       {
         properties: {
           page: {
@@ -614,7 +710,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
 if (require.main === module) {
   (async () => {
     try {
-      console.log("📄 Починаю генерацію пояснювальної записки до курсової роботи у форматі DOCX...");
+      console.log("📄 Генерація розширеної пояснювальної записки до курсової роботи (67+ сторінок)...");
       const buffer = await generateCourseworkDocx();
       const outputDir = path.join(__dirname, "..", "..", "..", "docs", "course");
       const outputPath = path.join(outputDir, "Пояснювальна_записка_StudyFlow_Білан.docx");
