@@ -809,6 +809,7 @@ function initPrepModule() {
   const fcPrevBtn = document.getElementById('fc-prev-btn');
   const fcNextBtn = document.getElementById('fc-next-btn');
   const fcShuffleBtn = document.getElementById('fc-shuffle-btn');
+  const fcExportAnkiBtn = document.getElementById('fc-export-anki-btn');
 
   // Quiz Elements
   const quizNextBtn = document.getElementById('quiz-next-btn');
@@ -897,6 +898,50 @@ function initPrepModule() {
     currentCardIndex = 0;
     renderCurrentFlashcard();
     showToast('Картки успішно перемішано', 'info');
+  });
+
+  // TASK-S2-09: Export current flashcards deck to Anki CSV file
+  fcExportAnkiBtn?.addEventListener('click', async () => {
+    if (!flashcardsList || flashcardsList.length === 0) {
+      showToast('Спочатку згенеруйте або оберіть тему карток для експорту', 'warning');
+      return;
+    }
+
+    const currentTopic = topicInput?.value?.trim() || 'flashcards';
+    showToast('Формування файлу Anki CSV...', 'info');
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/prep/cards/export-anki-csv`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cards: flashcardsList,
+          topic: currentTopic,
+          courseId: 'vntu-studyflow',
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Помилка експорту (${response.status})`);
+      }
+
+      const blob = await response.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      const sanitizedFilename = currentTopic.toLowerCase().replace(/[^a-z0-9_\-\u0400-\u04FF]+/gi, '_');
+      a.download = `anki_cards_${sanitizedFilename}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(downloadUrl);
+
+      showToast('Картки успішно експортовано у формат Anki (CSV)!', 'success');
+    } catch (err) {
+      console.warn('[Anki Export] Direct post failed, trying GET fallback...', err);
+      const safeCourse = encodeURIComponent(currentTopic);
+      window.location.href = `${API_BASE_URL}/api/prep/cards/${safeCourse}/export-anki-csv?topic=${safeCourse}`;
+    }
   });
 
   // Quiz Next & Restart
