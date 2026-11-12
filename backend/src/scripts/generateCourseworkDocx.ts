@@ -532,7 +532,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       spacing: { before: 0, after: 30, line: 240 },
       children: [
         new TextRun({
-          text: "Івашин Костянтин",
+          text: "Івашин Костянтин (хз как его отчество)",
           font: FONT_NAME,
           size: 28,
         }),
