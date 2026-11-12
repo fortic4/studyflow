@@ -3,6 +3,7 @@ import { AiCacheRepository } from "../repositories/aiCacheRepository";
 import { UserUsageRepository } from "../repositories/userUsageRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
 import { QuizRepository } from "../repositories/quizRepository";
+import { JetiqRepository } from "../repositories/jetiqRepository";
 import {
   LectureQuizQuestion,
   validateLectureQuizJson,
@@ -1059,6 +1060,135 @@ export class AiService {
   /**
    * Returns current AI service operational status & quota details.
    */
+  /**
+   * Retrieves or generates flashcards for a specific course or topic,
+   * taking into account course lectures and presentations when available.
+   * Leverages AiCacheRepository (TASK-S2-06) and UserUsageRepository (TASK-S2-08).
+   */
+  public static async getOrGenerateCourseFlashcards(params: {
+    courseId: string;
+    topic?: string;
+    count?: number;
+    userIdentifier?: string;
+  }): Promise<{
+    cards: Flashcard[];
+    courseId: string;
+    courseTitle: string;
+    topic: string;
+    fromCache: boolean;
+  }> {
+    const { courseId, userIdentifier = "anonymous" } = params;
+    const cleanCourseId = (courseId || "default_course").trim();
+    const validatedCount = Math.max(1, Math.min(30, Math.floor(params.count || 5)));
+
+    // 1. Resolve course title from MariaDB or fallback
+    let courseTitle = cleanCourseId;
+    try {
+      const courseRecord = await JetiqRepository.getCourseById(cleanCourseId);
+      if (courseRecord && courseRecord.title) {
+        courseTitle = courseRecord.title;
+      }
+    } catch {
+      // MariaDB fallback
+    }
+
+    const effectiveTopic = (params.topic && params.topic.trim()) || courseTitle || "Основи дисципліни";
+    const config = this.getAiConfig();
+
+    // 2. Fetch real lecture context if course exists in KnowledgeBase
+    let lectureContext = "";
+    try {
+      lectureContext = await KnowledgeBaseRepository.getAiContextForCourse(cleanCourseId);
+    } catch {
+      // Fallback
+    }
+
+    // 3. Check AI Cache (TASK-S2-06)
+    const cacheKeyPayload = JSON.stringify({
+      courseId: cleanCourseId,
+      topic: effectiveTopic,
+      count: validatedCount,
+      hasContext: lectureContext.length > 0,
+      model: config.model,
+    });
+    const promptHash = AiCacheRepository.generateHash("course_flashcards", 1, cacheKeyPayload);
+    const cachedResponse = await AiCacheRepository.get(promptHash);
+
+    if (cachedResponse) {
+      try {
+        const cards = this.parseAndValidateFlashcards(cachedResponse, effectiveTopic, validatedCount);
+        return {
+          cards,
+          courseId: cleanCourseId,
+          courseTitle,
+          topic: effectiveTopic,
+          fromCache: true,
+        };
+      } catch {
+        console.warn("[AiService] Failed to parse cached course flashcards, regenerating...");
+      }
+    }
+
+    // 4. Check user quota (TASK-S2-08)
+    const quotaResult = await UserUsageRepository.recordUsage(userIdentifier);
+    if (!quotaResult.allowed) {
+      throw new AiRateLimitError(quotaResult.errorMessage);
+    }
+
+    // 5. Handle mock mode or placeholder API key
+    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
+      if (config.isMockMode) {
+        const mockCards = this.generateMockFlashcards(effectiveTopic, validatedCount);
+        await AiCacheRepository.set(promptHash, "course_flashcards", 1, JSON.stringify(mockCards));
+        return {
+          cards: mockCards,
+          courseId: cleanCourseId,
+          courseTitle,
+          topic: effectiveTopic,
+          fromCache: false,
+        };
+      }
+      throw new AiConfigError(
+        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
+      );
+    }
+
+    // 6. Prompt AI with lecture context if available
+    const systemPrompt = [
+      "Ти — академічний асистент та викладач ВНТУ.",
+      `Твоє завдання: створити рівно ${validatedCount} навчальних флеш-карток для повторення та підготовки до іспиту/колоквіуму за матеріалами курсу "${courseTitle}".`,
+      lectureContext ? `\nМатеріали курсу:\n${lectureContext.substring(0, 3000)}\n` : "",
+      "Правила:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без будь-яких зайвих слів.",
+      "2. Кожен елемент масиву має структуру:",
+      '   { "id": number, "front": string, "back": string, "topic": string }',
+      "3. Поле 'front' — ключове поняття, термін, формула або чітке запитання.",
+      "4. Поле 'back' — точне, стисле формулювання відповіді чи визначення суті.",
+      "5. Мова: українська.",
+    ].join("\n");
+
+    const userPrompt = `Курс: "${courseTitle}". Тема: "${effectiveTopic}". Згенеруй ${validatedCount} флеш-карток у форматі JSON.`;
+
+    const rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      config
+    );
+
+    const cards = this.parseAndValidateFlashcards(rawResponse, effectiveTopic, validatedCount);
+    await AiCacheRepository.set(promptHash, "course_flashcards", 1, JSON.stringify(cards));
+
+    return {
+      cards,
+      courseId: cleanCourseId,
+      courseTitle,
+      topic: effectiveTopic,
+      fromCache: false,
+    };
+  }
+
   public static async getServiceStatus(userIdentifier: string = "anonymous") {
     const config = this.getAiConfig();
     const quota = await UserUsageRepository.checkQuota(userIdentifier);
@@ -1087,3 +1217,4 @@ export const generateLectureQuizQuestions = AiService.generateLectureQuizQuestio
 
 export const generateQuizQuestions = AiService.generateQuizQuestions.bind(AiService);
 export const generateFlashcards = AiService.generateFlashcards.bind(AiService);
+export const getOrGenerateCourseFlashcards = AiService.getOrGenerateCourseFlashcards.bind(AiService);

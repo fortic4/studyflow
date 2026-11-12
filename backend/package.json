@@ -15,6 +15,7 @@
     "test:ai": "tsx src/scripts/testAiService.ts",
     "test:s2": "tsx src/scripts/testSprintTwoTasks.ts",
     "test:features": "tsx src/scripts/testNewFeatures.ts",
+    "test:anki": "tsx src/scripts/testAnkiExport.ts",
     "typecheck": "tsc --noEmit",
     "build:coursework-docx": "tsx src/scripts/generateCourseworkDocx.ts"
   },

@@ -8,6 +8,7 @@ import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
 import { buildLabReportPdfBuffer } from "./services/pdfService";
+import { AnkiService } from "./services/ankiService";
 import { QuestionFeedbackRepository } from "./repositories/questionFeedbackRepository";
 import { JetiqRepository } from "./repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
@@ -92,6 +93,8 @@ export const createServer = () => {
             "POST /api/reports/generate-docx",
             "POST /api/prep/quiz",
             "POST /api/prep/flashcards",
+            "GET  /api/prep/cards/:courseId/export-anki-csv",
+            "POST /api/prep/cards/export-anki-csv",
           ],
         });
         return;
@@ -461,6 +464,133 @@ export const createServer = () => {
           }
           throw err;
         }
+      }
+
+      // TASK-S2-09: Export flashcards to Anki CSV format (GET /api/prep/cards/:courseId/export-anki-csv)
+      const ankiGetMatch = cleanUrl.match(/^\/api\/prep\/cards\/([^/]+)\/export-anki-csv$/);
+      if (method === "GET" && ankiGetMatch) {
+        const rawCourseId = decodeURIComponent(ankiGetMatch[1]);
+        const topicParam = reqUrl.searchParams.get("topic") || undefined;
+        const countParam = Number(reqUrl.searchParams.get("count")) || 5;
+        const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
+
+        try {
+          const result = await AiService.getOrGenerateCourseFlashcards({
+            courseId: rawCourseId,
+            topic: topicParam,
+            count: countParam,
+            userIdentifier: userId,
+          });
+
+          const csvBuffer = AnkiService.exportToAnkiCsvBuffer(result.cards, {
+            courseId: rawCourseId,
+            courseTitle: result.courseTitle,
+            defaultTags: ["StudyFlow", "ВНТУ", rawCourseId],
+          });
+
+          const filename = AnkiService.getSafeFilename(rawCourseId);
+
+          setCorsHeaders(res);
+          res.setHeader("Content-Type", "text/csv; charset=utf-8");
+          res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+          res.setHeader("Content-Length", Buffer.byteLength(csvBuffer));
+          res.writeHead(200);
+          res.end(csvBuffer);
+          return;
+        } catch (err: unknown) {
+          if (err instanceof AiRateLimitError) {
+            sendJsonResponse(res, 429, {
+              error: "Too Many Requests",
+              message: err.message,
+              retryAfterSeconds: err.retryAfterSeconds,
+            });
+            return;
+          }
+          if (err instanceof AiServiceError) {
+            sendJsonResponse(res, err.statusCode, {
+              error: "AI Service Error",
+              message: err.message,
+            });
+            return;
+          }
+          throw err;
+        }
+      }
+
+      // TASK-S2-09: Direct POST export of in-memory flashcards to Anki CSV
+      if (method === "POST" && cleanUrl === "/api/prep/cards/export-anki-csv") {
+        const body = await parseJsonBody<{
+          cards?: unknown;
+          courseId?: unknown;
+          courseTitle?: unknown;
+          topic?: unknown;
+        }>(req);
+
+        let cardsToExport: Array<{ front: string; back: string; topic?: string }> = [];
+
+        if (Array.isArray(body.cards) && body.cards.length > 0) {
+          cardsToExport = body.cards
+            .filter(
+              (c) =>
+                typeof c === "object" &&
+                c !== null &&
+                typeof (c as any).front === "string" &&
+                typeof (c as any).back === "string"
+            )
+            .map((c) => ({
+              front: String((c as any).front),
+              back: String((c as any).back),
+              topic:
+                typeof (c as any).topic === "string"
+                  ? String((c as any).topic)
+                  : typeof body.topic === "string"
+                  ? body.topic
+                  : undefined,
+            }));
+        }
+
+        const courseIdStr =
+          typeof body.courseId === "string" && body.courseId.trim()
+            ? body.courseId.trim()
+            : "flashcards";
+        const courseTitleStr = typeof body.courseTitle === "string" ? body.courseTitle : undefined;
+
+        if (cardsToExport.length === 0) {
+          try {
+            const topicStr = typeof body.topic === "string" ? body.topic : undefined;
+            const result = await AiService.getOrGenerateCourseFlashcards({
+              courseId: courseIdStr,
+              topic: topicStr,
+              count: 5,
+            });
+            cardsToExport = result.cards;
+          } catch (err: unknown) {
+            if (err instanceof AiServiceError) {
+              sendJsonResponse(res, err.statusCode, {
+                error: "AI Service Error",
+                message: err.message,
+              });
+              return;
+            }
+            throw err;
+          }
+        }
+
+        const csvBuffer = AnkiService.exportToAnkiCsvBuffer(cardsToExport, {
+          courseId: courseIdStr,
+          courseTitle: courseTitleStr,
+          defaultTags: ["StudyFlow", "ВНТУ", courseIdStr],
+        });
+
+        const filename = AnkiService.getSafeFilename(courseIdStr);
+
+        setCorsHeaders(res);
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Length", Buffer.byteLength(csvBuffer));
+        res.writeHead(200);
+        res.end(csvBuffer);
+        return;
       }
 
       // TASK-S2-08: Check user AI quota endpoint

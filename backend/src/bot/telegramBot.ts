@@ -5,6 +5,7 @@ import { JetiqRepository } from "../repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
 import { QuestionFeedbackRepository } from "../repositories/questionFeedbackRepository";
 import { JetiqScraper } from "../services/jetiqScraper";
+import { AnkiService } from "../services/ankiService";
 
 let botInstance: Bot | null = null;
 let isBotRunning = false;
@@ -129,6 +130,7 @@ const setupBotHandlers = (bot: Bot): void => {
       `• 📝 **Звіти до лаб:** натисніть «Створити звіт (.docx)» або введіть \`/report [номер] [предмет]\` — бот сформує титулку та звіт за стандартами ВНТУ.\n` +
       `• 🧠 **Тести з випливаючими відповідями:** \`/quiz [тема]\` — при натисканні відповіді з'явиться спливаюче вікно з поясненням і правильним варіантом.\n` +
       `• 🗂️ **Інтерактивні картки:** \`/cards [тема]\` — переглядайте картки з випливаючими відповідями та перегортанням.\n` +
+      `• 📥 **Експорт у Anki (CSV):** \`/anki [тема]\` — отримайте файл CSV із картками для імпорту в додаток Anki.\n` +
       `• 📚 **Дисципліни ВНТУ:** \`/courses\` — курси викладачів із бази JetIQ.\n\n` +
       `📌 *Швидкий доступ:* використовуйте постійне меню внизу чату!`;
 
@@ -457,7 +459,7 @@ const setupBotHandlers = (bot: Bot): void => {
       kb.text("Вперед ➡️", "card_next");
     }
 
-    kb.row().text("🏁 Завершити перегляд", "card_finish");
+    kb.row().text("🏁 Завершити", "card_finish").text("📥 Anki (.csv)", "card_export_anki");
 
     if (editMode) {
       try {
@@ -583,6 +585,64 @@ const setupBotHandlers = (bot: Bot): void => {
       });
     } catch {
       await ctx.reply("🏁 Перегляд завершено.");
+    }
+  });
+
+  // TASK-S2-09: Export current flashcards deck to Anki CSV format
+  bot.callbackQuery("card_export_anki", async (ctx) => {
+    const userId = ctx.from?.id;
+    const session = userId ? cardSessions.get(userId) : undefined;
+    if (!session || !session.cards || session.cards.length === 0) {
+      await ctx.answerCallbackQuery({ text: "Немає активних карток для експорту." });
+      return;
+    }
+
+    try {
+      await ctx.answerCallbackQuery({ text: "Формуємо файл Anki CSV..." });
+      const csvBuffer = AnkiService.exportToAnkiCsvBuffer(session.cards, {
+        courseTitle: session.topic,
+        defaultTags: ["StudyFlow", "ВНТУ", "TelegramBot"],
+      });
+      const filename = AnkiService.getSafeFilename(session.topic);
+      await ctx.replyWithDocument(new InputFile(csvBuffer, filename), {
+        caption:
+          `📥 **Флеш-картки для Anki (CSV)**\n` +
+          `📌 Тема: *${session.topic}*\n` +
+          `Кількість карток: ${session.cards.length}\n\n` +
+          `💡 _Формат: UTF-8 з BOM, розділювач крапка з комою (;). Імпортуйте в Anki без будь-яких ручних правок!_`,
+        parse_mode: "Markdown",
+      });
+    } catch (err: any) {
+      await ctx.reply(`❌ Помилка експорту в Anki: ${err.message}`);
+    }
+  });
+
+  // TASK-S2-09: Direct /anki command to generate and download cards for Anki
+  bot.command("anki", async (ctx) => {
+    const text = ctx.message?.text?.replace(/^\/anki\s*/, "").trim();
+    const userId = ctx.from?.id || 0;
+    const userIdentifier = `tg_${userId}`;
+    const topic = text || "Комп'ютерні мережі";
+
+    try {
+      await ctx.reply(`⏳ Генерую картки та формую файл Anki CSV за темою: *"${topic}"*...`, {
+        parse_mode: "Markdown",
+      });
+      const cards = await AiService.generateFlashcards(topic, 5, userIdentifier);
+      const csvBuffer = AnkiService.exportToAnkiCsvBuffer(cards, {
+        courseTitle: topic,
+        defaultTags: ["StudyFlow", "ВНТУ", "Anki"],
+      });
+      const filename = AnkiService.getSafeFilename(topic);
+      await ctx.replyWithDocument(new InputFile(csvBuffer, filename), {
+        caption:
+          `📥 **Флеш-картки Anki (CSV)** за темою: *${topic}*\n` +
+          `Кількість карток: ${cards.length}\n\n` +
+          `💡 _Сумісно з офіційним додатком Anki (Desktop, AnkiDroid, AnkiMobile) та Excel._`,
+        parse_mode: "Markdown",
+      });
+    } catch (err: any) {
+      await ctx.reply(`❌ Помилка формування Anki CSV: ${err.message}`);
     }
   });
 

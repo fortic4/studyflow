@@ -90,7 +90,7 @@ flowchart TD
 | **`TASK-S2-02`** | Картки й тести в Telegram-боті з Inline-кнопками | 🟢 Бот & UI | M | Bot Dev / `@fortic4` | 🟢 **Done** | `feature/TASK-S2-02-bot-inline-quiz` |
 | **`TASK-S2-03`** | Команди бота `/quiz`, `/cards`, `/deadlines`, `/help` | 🟢 Бот & UI | S | Bot Dev | 🟢 **Done** | `feature/TASK-S2-03-bot-commands` |
 | **`TASK-S2-07`** | Фідбек 👍/👎 на згенеровані питання в чаті | 🟢 Бот & UI | S | Bot / DB | 🟢 **Done** | `feature/TASK-S2-07-question-feedback` |
-| **`TASK-S2-09`** | Експорт карток у формат Anki (CSV) | 🟢 Бот & UI | S | Backend | ⚪ To Do | `feature/TASK-S2-09-anki-csv-export` |
+| **`TASK-S2-09`** | Експорт карток у формат Anki (CSV) | 🟢 Бот & UI | S | Backend (@antigravity) | 🟢 **Done** | `feature/TASK-S2-09-anki-csv-export` |
 | **`TASK-S2-10`** | Візуалізація результатів: графік середнього балу за темами | 🟢 Бот & UI | M | Frontend / UI | ⚪ To Do | `feature/TASK-S2-10-charts-analytics` |
 | **`TASK-S2-12`** | Оптимізація UI StudyFlow: скріншоти у звіт, автозаповнення ШІ та статус JetIQ | 🟢 Бот & UI | M | Frontend Lead | 🟢 **Done** | `feature/TASK-S2-12-ui-optimizations` |
 | **`TASK-K-01`** | Scrum-журнал: обґрунтування Scrum, Git, GitHub Projects | ⚪ Курсова | S | PM / Team | 🟢 **Done** | `docs/course/CHAPTER_2_SCRUM.md` |
@@ -234,9 +234,9 @@ flowchart TD
 - **Оцінка:** S
 - **Залежності:** `TASK-S2-01`
 - **Критерії приймання:**
-  - [ ] Реалізовано роут `GET /api/prep/cards/:courseId/export-anki-csv` та відповідну кнопку/команду в інтерфейсі.
-  - [ ] Формат CSV: `Лицьова сторона;Зворотна сторона;Теги` з розділювачем крапка з комою або табуляція, екрануванням HTML-сутностей та кодуванням UTF-8 з BOM (для сумісності з Excel та Anki).
-  - [ ] Файл успішно імпортується в офіційний клієнт Anki без будь-яких ручних правок.
+  - [x] Реалізовано роут `GET /api/prep/cards/:courseId/export-anki-csv` та відповідну кнопку/команду в інтерфейсі.
+  - [x] Формат CSV: `Лицьова сторона;Зворотна сторона;Теги` з розділювачем крапка з комою або табуляція, екрануванням HTML-сутностей та кодуванням UTF-8 з BOM (для сумісності з Excel та Anki).
+  - [x] Файл успішно імпортується в офіційний клієнт Anki без будь-яких ручних правок.
 
 ---
 
