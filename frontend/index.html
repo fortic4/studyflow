@@ -19,6 +19,7 @@
       <nav class="nav" aria-label="Основна навігація">
         <a href="#reports" class="nav-link">Звіти до лаб (DOCX)</a>
         <a href="#prep" class="nav-link">Підготовка до тестів</a>
+        <a href="#analytics" class="nav-link">Мої результати 📊</a>
         <div id="backend-status" class="status-indicator" title="Стан підключення до API">
           <span class="status-dot status-unknown"></span>
           <span class="status-text">Перевірка API...</span>
@@ -39,6 +40,7 @@
       <div class="hero-actions">
         <a href="#reports" class="btn btn-primary">Створити звіт DOCX</a>
         <a href="#prep" class="btn btn-outline">Розпочати тестування</a>
+        <a href="#analytics" class="btn btn-secondary">Моя успішність 📊</a>
       </div>
     </section>
 
@@ -380,13 +382,11 @@
             <button type="button" id="fc-next-btn" class="btn btn-primary btn-sm" aria-label="Наступна картка">
               Наступна ➡
             </button>
-            <button type="button" id="fc-shuffle-btn" class="btn btn-secondary btn-sm" title="Перемішати картки">
-              🔀 Перемішати
+            <button type="button" id="fc-shuffle-btn" class="btn btn-secondary btn-sm" title="Перемішати картки">🔀 Перемішати
+
             </button>
             <button type="button" id="fc-export-anki-btn" class="btn btn-outline btn-sm" title="Експортувати картки у формат Anki (CSV)">
               📥 Експорт Anki (.csv)
-            </button>
-              🔀 Перемішати
             </button>
           </div>
         </div>
@@ -451,6 +451,121 @@
           </div>
         </article>
       </div>
+    </section>
+    <!-- Priority 2 / Coursework: Results Visualization & Analytics (TASK-S2-10) -->
+    <section id="analytics" class="feature-section" aria-labelledby="analytics-heading">
+      <div class="section-badge-wrapper">
+        <span class="card-badge">Аналітика успішності • Візуалізація результатів</span>
+      </div>
+      <div class="section-header-row">
+        <div>
+          <h2 id="analytics-heading" class="section-title">Графік середнього балу за темами дисциплін</h2>
+          <p class="section-desc">
+            Наочна діаграма результатів тестування за темами. Допомагає виявити прогалини у знаннях та відстежувати навчальний прогрес перед колоквіумом чи екзаменом.
+          </p>
+        </div>
+        <div class="section-quick-actions">
+          <button type="button" id="analytics-load-demo-btn" class="btn btn-secondary btn-sm" title="Завантажити зразкові результати ВНТУ">
+            ✨ Демо-результати
+          </button>
+          <button type="button" id="analytics-clear-btn" class="btn btn-outline btn-sm" title="Очистити історію тестувань">
+            Очистити дані
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Metrics Summary (4 cards) -->
+      <div class="analytics-metrics-grid" id="analytics-metrics-grid">
+        <div class="metric-card">
+          <div class="metric-icon">📊</div>
+          <div class="metric-content">
+            <span class="metric-label">Пройдено тестувань</span>
+            <span class="metric-value" id="metric-total-attempts">0</span>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon">🎯</div>
+          <div class="metric-content">
+            <span class="metric-label">Середній бал</span>
+            <span class="metric-value" id="metric-avg-score">—</span>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon">🏆</div>
+          <div class="metric-content">
+            <span class="metric-label">Найкраща тема</span>
+            <span class="metric-value metric-value-sm" id="metric-best-topic">—</span>
+          </div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-icon">💡</div>
+          <div class="metric-content">
+            <span class="metric-label">Тема для повторення</span>
+            <span class="metric-value metric-value-sm" id="metric-needs-practice">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Analytics Main Container Card -->
+      <article class="card analytics-card">
+        <!-- Filter bar -->
+        <div class="analytics-filter-row">
+          <div class="filter-item">
+            <label for="analytics-discipline-select" class="form-label">Дисципліна:</label>
+            <select id="analytics-discipline-select" class="form-select form-select-sm">
+              <option value="all" selected>Всі дисципліни</option>
+              <option value="networks">Комп'ютерні мережі</option>
+              <option value="databases">Бази даних</option>
+              <option value="os">Операційні системи</option>
+              <option value="architecture">Архітектура ПК</option>
+            </select>
+          </div>
+          <div class="chart-legend-box" aria-hidden="true">
+            <span class="legend-chip legend-high"><span class="legend-dot"></span> ≥ 80% Відмінно</span>
+            <span class="legend-chip legend-mid"><span class="legend-dot"></span> 60–79% Добре</span>
+            <span class="legend-chip legend-low"><span class="legend-dot"></span> &lt; 60% Повторити</span>
+          </div>
+        </div>
+
+        <!-- Empty State (Shown when no tests taken) -->
+        <div id="analytics-empty-state" class="analytics-empty-state">
+          <div class="empty-state-icon">📈</div>
+          <h3 class="empty-state-title">Ще немає збережених результатів</h3>
+          <p class="empty-state-text">
+            Пройдіть перший тест, щоб побачити статистику успішності та графік середнього балу за темами!
+          </p>
+          <div class="empty-state-actions">
+            <a href="#prep" class="btn btn-primary btn-sm">
+              🚀 Перейти до тестування
+            </a>
+            <button type="button" id="analytics-empty-demo-btn" class="btn btn-secondary btn-sm">
+              ✨ Завантажити демо-дані для прикладу
+            </button>
+          </div>
+        </div>
+
+        <!-- Active Chart View -->
+        <div id="analytics-active-view" class="analytics-active-view" style="display: none;">
+          <!-- SVG Bar Chart -->
+          <div class="chart-wrapper">
+            <div class="chart-title-bar">
+              <span class="chart-title">Стовпчикова діаграма середнього балу (%)</span>
+              <span class="chart-subtitle">Наведіть на стовпчик для перегляду деталей</span>
+            </div>
+            <div id="analytics-svg-container" class="svg-container">
+              <!-- Dynamically populated native SVG -->
+            </div>
+          </div>
+
+          <!-- Detailed Topic Breakdown Cards -->
+          <div class="topics-breakdown-wrapper">
+            <h4 class="breakdown-heading">Деталізація успішності за темами</h4>
+            <div class="topics-breakdown-list" id="analytics-topics-list">
+              <!-- Dynamically populated breakdown rows -->
+            </div>
+          </div>
+        </div>
+      </article>
     </section>
   </main>
 

@@ -14,6 +14,7 @@ import { JetiqRepository } from "./repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
 import { UserUsageRepository } from "./repositories/userUsageRepository";
 import { AiCacheRepository } from "./repositories/aiCacheRepository";
+import { QuizResultsRepository } from "./repositories/quizResultsRepository";
 import { JetiqScraper } from "./services/jetiqScraper";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
@@ -95,6 +96,8 @@ export const createServer = () => {
             "POST /api/prep/flashcards",
             "GET  /api/prep/cards/:courseId/export-anki-csv",
             "POST /api/prep/cards/export-anki-csv",
+            "POST /api/prep/quiz-results",
+            "GET  /api/prep/quiz-results/analytics",
           ],
         });
         return;
@@ -805,6 +808,62 @@ export const createServer = () => {
           count: activeDeadlines.length,
           deadlines: activeDeadlines.length > 0 ? activeDeadlines : [],
           message: activeDeadlines.length === 0 ? "На найближчий час активних дедлайнів не знайдено 📅" : undefined,
+        });
+        return;
+      }
+
+      // TASK-S2-10: Record quiz attempt result
+      if (method === "POST" && cleanUrl === "/api/prep/quiz-results") {
+        const body = await parseJsonBody<{
+          userId?: string;
+          discipline?: string;
+          topic?: unknown;
+          score?: unknown;
+          totalQuestions?: unknown;
+        }>(req);
+
+        if (typeof body.topic !== "string" || !body.topic.trim()) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Параметр 'topic' є обов'язковим",
+          });
+          return;
+        }
+
+        const score = typeof body.score === "number" ? body.score : Number(body.score || 0);
+        const total = typeof body.totalQuestions === "number" ? body.totalQuestions : Number(body.totalQuestions || 1);
+
+        const record = await QuizResultsRepository.recordAttempt({
+          userId: typeof body.userId === "string" ? body.userId : undefined,
+          discipline: typeof body.discipline === "string" ? body.discipline : undefined,
+          topic: body.topic.trim(),
+          score,
+          totalQuestions: total,
+        });
+
+        sendJsonResponse(res, 201, {
+          success: true,
+          message: "Результат тесту успішно збережено",
+          result: record,
+        });
+        return;
+      }
+
+      // TASK-S2-10: Get aggregated quiz analytics and average score per topic
+      if (method === "GET" && cleanUrl === "/api/prep/quiz-results/analytics") {
+        const userId = reqUrl.searchParams.get("userId") || "student_demo";
+        const analytics = await QuizResultsRepository.getAnalyticsForUser(userId);
+        sendJsonResponse(res, 200, analytics);
+        return;
+      }
+
+      // TASK-S2-10: Clear quiz results
+      if (method === "DELETE" && cleanUrl === "/api/prep/quiz-results") {
+        const userId = reqUrl.searchParams.get("userId") || "student_demo";
+        await QuizResultsRepository.clearUserResults(userId);
+        sendJsonResponse(res, 200, {
+          success: true,
+          message: "Результати тестування успішно очищено",
         });
         return;
       }

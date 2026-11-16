@@ -1211,6 +1211,9 @@ function showQuizSummary() {
   const total = quizList.length;
   const percentage = Math.round((quizScore / total) * 100);
 
+  // TASK-S2-10: Record attempt for performance analytics
+  recordQuizAttempt(currentTopic, quizScore, total);
+
   if (scoreText) {
     scoreText.textContent = `${quizScore} / ${total} (${percentage}%)`;
   }
@@ -1258,4 +1261,459 @@ document.addEventListener('DOMContentLoaded', () => {
   checkBackendHealth();
   initReportForm();
   initPrepModule();
+  initAnalyticsModule();
 });
+
+
+/* ==========================================================================
+   9. TASK-S2-10: Results Analytics & SVG Chart Visualizer
+   ========================================================================== */
+
+const STORAGE_KEY_QUIZ_RESULTS = 'studyflow_quiz_results_v1';
+
+// Default realistic sample topics from VNTU curriculum
+const vntuDemoResults = [
+  { topic: "Комп'ютерні мережі: Модель OSI та протокол TCP", discipline: "networks", score: 5, totalQuestions: 5, percentage: 100 },
+  { topic: "Комп'ютерні мережі: Модель OSI та протокол TCP", discipline: "networks", score: 4, totalQuestions: 5, percentage: 80 },
+  { topic: "Бази даних: Нормалізація, 1NF, 2NF, 3NF та SQL", discipline: "databases", score: 4, totalQuestions: 5, percentage: 80 },
+  { topic: "Бази даних: Нормалізація, 1NF, 2NF, 3NF та SQL", discipline: "databases", score: 3, totalQuestions: 5, percentage: 60 },
+  { topic: "Операційні системи: Процеси, потоки та віртуальна пам'ять", discipline: "os", score: 5, totalQuestions: 5, percentage: 100 },
+  { topic: "Операційні системи: Процеси, потоки та віртуальна пам'ять", discipline: "os", score: 4, totalQuestions: 5, percentage: 80 },
+  { topic: "Архітектура комп'ютерів: Конвеєризація та кеш-пам'ять", discipline: "architecture", score: 2, totalQuestions: 5, percentage: 40 },
+  { topic: "Архітектура комп'ютерів: Конвеєризація та кеш-пам'ять", discipline: "architecture", score: 3, totalQuestions: 5, percentage: 60 }
+];
+
+function recordQuizAttempt(topic, score, totalQuestions) {
+  if (!topic || totalQuestions <= 0) return;
+  const percentage = Math.round((score / totalQuestions) * 100);
+
+  // Map topic to discipline
+  let discipline = "networks";
+  const lower = topic.toLowerCase();
+  if (lower.includes("баз") || lower.includes("sql") || lower.includes("нормаліз")) {
+    discipline = "databases";
+  } else if (lower.includes("операційн") || lower.includes("процес") || lower.includes("пам'ять")) {
+    discipline = "os";
+  } else if (lower.includes("архітектур") || lower.includes("кеш") || lower.includes("конвеєр")) {
+    discipline = "architecture";
+  }
+
+  const record = {
+    topic,
+    discipline,
+    score,
+    totalQuestions,
+    percentage,
+    createdAt: new Date().toISOString()
+  };
+
+  // 1. Local Storage persistence
+  try {
+    const list = JSON.parse(localStorage.getItem(STORAGE_KEY_QUIZ_RESULTS) || '[]');
+    list.push(record);
+    localStorage.setItem(STORAGE_KEY_QUIZ_RESULTS, JSON.stringify(list));
+  } catch (err) {
+    console.warn('[Analytics] Failed to save to localStorage:', err);
+  }
+
+  // 2. Server API persistence
+  fetch(`${API_BASE_URL}/api/prep/quiz-results`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      topic,
+      discipline,
+      score,
+      totalQuestions
+    })
+  })
+    .then((res) => {
+      if (res.ok) {
+        showToast("📊 Результат тесту враховано в аналітиці успішності!", "success");
+      }
+    })
+    .catch((err) => {
+      console.info('[Analytics] Backend offline, result saved in localStorage.');
+    })
+    .finally(() => {
+      refreshAnalyticsUI();
+    });
+}
+
+function initAnalyticsModule() {
+  const loadDemoBtn = document.getElementById('analytics-load-demo-btn');
+  const emptyDemoBtn = document.getElementById('analytics-empty-demo-btn');
+  const clearBtn = document.getElementById('analytics-clear-btn');
+  const disciplineSelect = document.getElementById('analytics-discipline-select');
+
+  loadDemoBtn?.addEventListener('click', loadDemoAnalytics);
+  emptyDemoBtn?.addEventListener('click', loadDemoAnalytics);
+
+  clearBtn?.addEventListener('click', clearAnalyticsData);
+
+  disciplineSelect?.addEventListener('change', () => {
+    refreshAnalyticsUI();
+  });
+
+  // Initial load
+  refreshAnalyticsUI();
+}
+
+function loadDemoAnalytics() {
+  try {
+    const existing = JSON.parse(localStorage.getItem(STORAGE_KEY_QUIZ_RESULTS) || '[]');
+    const merged = [...existing, ...vntuDemoResults];
+    localStorage.setItem(STORAGE_KEY_QUIZ_RESULTS, JSON.stringify(merged));
+  } catch (err) {
+    console.warn('[Analytics] localStorage error:', err);
+  }
+
+  // Also seed backend asynchronously
+  Promise.allSettled(
+    vntuDemoResults.map((r) =>
+      fetch(`${API_BASE_URL}/api/prep/quiz-results`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(r)
+      })
+    )
+  ).finally(() => {
+    refreshAnalyticsUI();
+    showToast("✨ Завантажено демонстраційні результати ВНТУ!", "success");
+  });
+}
+
+function clearAnalyticsData() {
+  if (!confirm("Очистити історію всіх результатів тестувань?")) return;
+
+  localStorage.removeItem(STORAGE_KEY_QUIZ_RESULTS);
+
+  fetch(`${API_BASE_URL}/api/prep/quiz-results`, {
+    method: 'DELETE'
+  })
+    .catch((err) => console.warn('[Analytics] Server clear error:', err))
+    .finally(() => {
+      refreshAnalyticsUI();
+      showToast("Історію тестувань очищено", "info");
+    });
+}
+
+async function refreshAnalyticsUI() {
+  const emptyView = document.getElementById('analytics-empty-state');
+  const activeView = document.getElementById('analytics-active-view');
+  const disciplineSelect = document.getElementById('analytics-discipline-select');
+  const selectedDiscipline = disciplineSelect?.value || 'all';
+
+  let analyticsData = null;
+
+  // Try to load from backend first
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/prep/quiz-results/analytics`);
+    if (res.ok) {
+      analyticsData = await res.json();
+    }
+  } catch (err) {
+    // Backend offline, fallback to localStorage
+  }
+
+  // Fallback / merge with localStorage
+  if (!analyticsData || !analyticsData.topics || analyticsData.topics.length === 0) {
+    analyticsData = computeLocalStorageAnalytics();
+  }
+
+  if (!analyticsData || analyticsData.totalAttempts === 0 || analyticsData.topics.length === 0) {
+    if (emptyView) emptyView.style.display = 'block';
+    if (activeView) activeView.style.display = 'none';
+
+    updateMetricText('metric-total-attempts', '0');
+    updateMetricText('metric-avg-score', '—');
+    updateMetricText('metric-best-topic', '—');
+    updateMetricText('metric-needs-practice', '—');
+    return;
+  }
+
+  if (emptyView) emptyView.style.display = 'none';
+  if (activeView) activeView.style.display = 'block';
+
+  // Filter topics by discipline if selected
+  let filteredTopics = analyticsData.topics;
+  if (selectedDiscipline !== 'all') {
+    filteredTopics = analyticsData.topics.filter((t) => {
+      if (t.discipline === selectedDiscipline) return true;
+      const lower = t.topic.toLowerCase();
+      if (selectedDiscipline === 'networks') return lower.includes('мереж') || lower.includes('osi') || lower.includes('tcp');
+      if (selectedDiscipline === 'databases') return lower.includes('баз') || lower.includes('sql') || lower.includes('нормаліз');
+      if (selectedDiscipline === 'os') return lower.includes('операційн') || lower.includes('процес') || lower.includes('пам\'ять');
+      if (selectedDiscipline === 'architecture') return lower.includes('архітектур') || lower.includes('кеш');
+      return false;
+    });
+  }
+
+  // Update top metrics
+  updateMetricText('metric-total-attempts', `${analyticsData.totalAttempts}`);
+  updateMetricText('metric-avg-score', `${analyticsData.overallAverage}%`);
+  updateMetricText('metric-best-topic', analyticsData.bestTopic || '—');
+  updateMetricText('metric-needs-practice', analyticsData.needsPracticeTopic || '—');
+
+  // Render SVG Chart and detailed breakdown list
+  renderSvgBarChart(filteredTopics);
+  renderDetailedBreakdown(filteredTopics);
+}
+
+function updateMetricText(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function computeLocalStorageAnalytics() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORAGE_KEY_QUIZ_RESULTS) || '[]');
+    if (!Array.isArray(list) || list.length === 0) {
+      return { totalAttempts: 0, overallAverage: 0, bestTopic: null, needsPracticeTopic: null, topics: [] };
+    }
+
+    const topicMap = new Map();
+    for (const item of list) {
+      const t = item.topic || 'Загальна тема';
+      const arr = topicMap.get(t) || [];
+      arr.push(item);
+      topicMap.set(t, arr);
+    }
+
+    const topics = [];
+    for (const [topic, items] of topicMap.entries()) {
+      const count = items.length;
+      const sum = items.reduce((acc, it) => acc + (Number(it.percentage) || 0), 0);
+      const avg = Math.round(sum / count);
+      const max = Math.max(...items.map((it) => Number(it.percentage) || 0));
+      const latest = items[items.length - 1];
+
+      topics.push({
+        topic,
+        discipline: latest.discipline || null,
+        attemptsCount: count,
+        averageScore: avg,
+        highestScore: max,
+        latestScore: latest.percentage,
+        lastAttemptAt: latest.createdAt || new Date().toISOString()
+      });
+    }
+
+    topics.sort((a, b) => b.averageScore - a.averageScore);
+
+    const totalAttempts = list.length;
+    const overallAverage = Math.round(list.reduce((acc, it) => acc + (Number(it.percentage) || 0), 0) / totalAttempts);
+    const bestTopic = topics[0]?.topic || null;
+    const needsPracticeTopic = topics[topics.length - 1]?.topic || null;
+
+    return {
+      totalAttempts,
+      overallAverage,
+      bestTopic,
+      needsPracticeTopic,
+      topics
+    };
+  } catch (err) {
+    return { totalAttempts: 0, overallAverage: 0, bestTopic: null, needsPracticeTopic: null, topics: [] };
+  }
+}
+
+function renderSvgBarChart(topics) {
+  const container = document.getElementById('analytics-svg-container');
+  if (!container) return;
+
+  if (!topics || topics.length === 0) {
+    container.innerHTML = `
+      <div style="text-align: center; padding: 2.5rem; color: var(--color-text-muted);">
+        Не знайдено результатів для обраної дисципліни.
+      </div>
+    `;
+    return;
+  }
+
+  const svgWidth = 800;
+  const svgHeight = 320;
+  const paddingLeft = 55;
+  const paddingRight = 30;
+  const paddingTop = 25;
+  const paddingBottom = 75;
+
+  const chartWidth = svgWidth - paddingLeft - paddingRight;
+  const chartHeight = svgHeight - paddingTop - paddingBottom;
+
+  // Grid lines: 0%, 25%, 50%, 75%, 100%
+  const levels = [0, 25, 50, 75, 100];
+  let gridLinesSvg = '';
+
+  for (const lvl of levels) {
+    const y = paddingTop + chartHeight - (lvl / 100) * chartHeight;
+    gridLinesSvg += `
+      <line x1="${paddingLeft}" y1="${y}" x2="${svgWidth - paddingRight}" y2="${y}" class="chart-grid-line" />
+      <text x="${paddingLeft - 10}" y="${y + 4}" class="chart-axis-text" text-anchor="end">${lvl}%</text>
+    `;
+  }
+
+  // Draw Bars
+  const numTopics = topics.length;
+  const slotWidth = chartWidth / numTopics;
+  const maxBarWidth = 65;
+  const barWidth = Math.min(maxBarWidth, Math.max(28, slotWidth * 0.62));
+
+  let barsSvg = '';
+
+  topics.forEach((t, index) => {
+    const score = Math.max(0, Math.min(100, t.averageScore));
+    const barHeight = Math.max(4, (score / 100) * chartHeight);
+    const x = paddingLeft + index * slotWidth + (slotWidth - barWidth) / 2;
+    const y = paddingTop + chartHeight - barHeight;
+
+    let barColor = '#16a34a'; // Green >= 80%
+    if (score < 60) {
+      barColor = '#dc2626'; // Red < 60%
+    } else if (score < 80) {
+      barColor = '#d97706'; // Amber 60-79%
+    }
+
+    // Clean label truncation
+    let shortLabel = t.topic;
+    if (shortLabel.includes(':')) {
+      const parts = shortLabel.split(':');
+      shortLabel = parts[parts.length - 1].trim();
+    }
+    if (shortLabel.length > 18) {
+      shortLabel = shortLabel.substring(0, 16) + '…';
+    }
+
+    barsSvg += `
+      <g class="chart-bar-group" tabindex="0" role="graphics-symbol" aria-label="${escapeHtml(t.topic)}: ${score}%">
+        <title>${escapeHtml(t.topic)}&#10;Середній бал: ${score}%&#10;Спроб: ${t.attemptsCount}&#10;Остання оцінка: ${t.latestScore}%</title>
+        <!-- Bar rectangle -->
+        <rect
+          x="${x}"
+          y="${y}"
+          width="${barWidth}"
+          height="${barHeight}"
+          rx="5"
+          ry="5"
+          fill="${barColor}"
+          class="chart-bar-rect"
+        />
+        <!-- Value text above bar -->
+        <text
+          x="${x + barWidth / 2}"
+          y="${y - 8}"
+          class="chart-bar-score"
+        >${score}%</text>
+        <!-- X-axis Label -->
+        <text
+          x="${x + barWidth / 2}"
+          y="${paddingTop + chartHeight + 22}"
+          class="chart-bar-label"
+          title="${escapeHtml(t.topic)}"
+        >${escapeHtml(shortLabel)}</text>
+        <text
+          x="${x + barWidth / 2}"
+          y="${paddingTop + chartHeight + 38}"
+          class="chart-axis-text"
+          text-anchor="middle"
+        >(${t.attemptsCount} спр.)</text>
+      </g>
+    `;
+  });
+
+  container.innerHTML = `
+    <svg
+      viewBox="0 0 ${svgWidth} ${svgHeight}"
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label="Стовпчикова діаграма середнього балу по темах"
+    >
+      ${gridLinesSvg}
+      ${barsSvg}
+      <!-- Baseline -->
+      <line
+        x1="${paddingLeft}"
+        y1="${paddingTop + chartHeight}"
+        x2="${svgWidth - paddingRight}"
+        y2="${paddingTop + chartHeight}"
+        stroke="#94a3b8"
+        stroke-width="1.5"
+      />
+    </svg>
+  `;
+}
+
+function renderDetailedBreakdown(topics) {
+  const container = document.getElementById('analytics-topics-list');
+  if (!container) return;
+
+  if (!topics || topics.length === 0) {
+    container.innerHTML = '';
+    return;
+  }
+
+  container.innerHTML = topics
+    .map((t) => {
+      const score = t.averageScore;
+      let badgeClass = 'badge-success';
+      let progressColor = 'var(--color-success)';
+      let statusText = 'Відмінно';
+
+      if (score < 60) {
+        badgeClass = 'badge-error';
+        progressColor = 'var(--color-error)';
+        statusText = 'Потребує повторення';
+      } else if (score < 80) {
+        badgeClass = 'badge-warning';
+        progressColor = 'var(--color-warning)';
+        statusText = 'Добре';
+      }
+
+      return `
+        <div class="topic-breakdown-row">
+          <div class="row-main-info">
+            <div class="row-title-bar">
+              <span class="row-topic-title">${escapeHtml(t.topic)}</span>
+              <span class="card-badge-mini ${badgeClass}">${statusText}</span>
+            </div>
+            <div class="row-meta">
+              Спроб тестування: <strong>${t.attemptsCount}</strong> • Найвищий бал: <strong>${t.highestScore}%</strong> • Останній результат: <strong>${t.latestScore}%</strong>
+            </div>
+          </div>
+          <div class="row-progress-container">
+            <div class="row-progress-bar-bg" aria-hidden="true">
+              <div class="row-progress-bar-fill" style="width: ${score}%; background-color: ${progressColor};"></div>
+            </div>
+            <span class="row-score-badge" style="color: ${progressColor};">${score}%</span>
+          </div>
+          <div class="row-actions">
+            <button
+              type="button"
+              class="btn btn-outline btn-sm row-train-btn"
+              data-topic="${escapeHtml(t.topic)}"
+              title="Розпочати тестування за цією темою"
+            >
+              Тренувати ➡
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  // Attach quick-train buttons
+  container.querySelectorAll('.row-train-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const topic = btn.getAttribute('data-topic');
+      const topicInput = document.getElementById('quiz-topic-input');
+      const loadPrepBtn = document.getElementById('load-prep-btn');
+      const prepSection = document.getElementById('prep');
+
+      if (topic && topicInput) {
+        topicInput.value = topic;
+        prepSection?.scrollIntoView({ behavior: 'smooth' });
+        loadPrepBtn?.click();
+      }
+    });
+  });
+}
