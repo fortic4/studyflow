@@ -495,7 +495,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       spacing: { before: 0, after: 500, line: 320 },
       children: [
         new TextRun({
-          text: "на тему: «Розробка веб-сервісу автоматизації підготовки навчальних звітів та контролю знань студентів StudyFlow»",
+          text: "на тему: «Розробка системи тестування студентів StudyFlow»",
           font: FONT_NAME,
           size: 28,
           bold: true,

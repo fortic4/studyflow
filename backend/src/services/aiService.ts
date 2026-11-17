@@ -141,13 +141,9 @@ export class AiService {
       throw new AiRateLimitError(quotaResult.errorMessage);
     }
 
-    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
-      if (config.isMockMode) {
-        return this.generateMockQuizQuestions(validatedTopic, validatedCount);
-      }
-      throw new AiConfigError(
-        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
-      );
+    if (config.isMockMode || !config.apiKey || config.apiKey === "your_ai_api_key_placeholder") {
+      console.log(`[AiService] Generating mock quiz questions for topic: "${validatedTopic}"`);
+      return this.generateMockQuizQuestions(validatedTopic, validatedCount);
     }
 
     const systemPrompt = [
@@ -206,13 +202,9 @@ export class AiService {
       throw new AiRateLimitError(quotaResult.errorMessage);
     }
 
-    if (config.isMockMode || (!config.apiKey || config.apiKey === "your_ai_api_key_placeholder")) {
-      if (config.isMockMode) {
-        return this.generateMockFlashcards(validatedTopic, validatedCount);
-      }
-      throw new AiConfigError(
-        "AI_API_KEY не налаштовано або містить плейсхолдер. Задайте дійсний API ключ у файлі .env або увімкніть AI_MOCK_MODE=true для локального тестування."
-      );
+    if (config.isMockMode || !config.apiKey || config.apiKey === "your_ai_api_key_placeholder") {
+      console.log(`[AiService] Generating mock flashcards for topic: "${validatedTopic}"`);
+      return this.generateMockFlashcards(validatedTopic, validatedCount);
     }
 
     const systemPrompt = [

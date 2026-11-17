@@ -14,6 +14,12 @@ import { JetiqRepository } from "./repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository";
 import { UserUsageRepository } from "./repositories/userUsageRepository";
 import { AiCacheRepository } from "./repositories/aiCacheRepository";
+import { JetiqAuthService } from "./services/jetiqAuthService";
+import { QuizBankService } from "./services/quizBankService";
+import { GamificationService } from "./services/gamificationService";
+import { QuizAttemptRepository } from "./repositories/quizAttemptRepository";
+import { Sm2Service } from "./services/sm2Service";
+import { Sm2Repository } from "./repositories/sm2Repository";
 import { JetiqScraper } from "./services/jetiqScraper";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
@@ -22,6 +28,53 @@ dotenv.config();
 const PORT = Number(process.env.PORT) || 3000;
 const jetiqClient = new JetiqClient();
 const FRONTEND_DIR = path.resolve(__dirname, "../../frontend");
+
+export interface StudentResultRecord {
+  id: string;
+  date: string;
+  subjectTitle: string;
+  quizTitle: string;
+  score: number;
+  total: number;
+  percentage: number;
+  xpEarned: number;
+  status: "passed" | "needs_work";
+}
+
+const studentGameState = {
+  totalXp: 180,
+  streakDays: 3,
+  lastActiveDate: "2026-11-16",
+  todayXpEarned: 0,
+  completedQuizzesCount: 2,
+  badges: ["first_step", "streak_3"],
+  level: 2,
+};
+
+const studentResultsHistory: StudentResultRecord[] = [
+  {
+    id: "att_101",
+    date: "2026-11-16 14:32",
+    subjectTitle: "Веб-технології та веб-дизайн",
+    quizTitle: "Швидкий квіз: Основи HTTP",
+    score: 5,
+    total: 5,
+    percentage: 100,
+    xpEarned: 50,
+    status: "passed",
+  },
+  {
+    id: "att_102",
+    date: "2026-11-17 09:15",
+    subjectTitle: "Комп'ютерні мережі та телекомунікації",
+    quizTitle: "Фокус: Маршрутизація IPv4",
+    score: 7,
+    total: 10,
+    percentage: 70,
+    xpEarned: 45,
+    status: "passed",
+  },
+];
 
 export const createServer = () => {
   return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -805,6 +858,224 @@ export const createServer = () => {
           count: activeDeadlines.length,
           deadlines: activeDeadlines.length > 0 ? activeDeadlines : [],
           message: activeDeadlines.length === 0 ? "На найближчий час активних дедлайнів не знайдено 📅" : undefined,
+        });
+        return;
+      }
+
+      /* ==========================================================================
+         QUIZ SYSTEM PIVOT (SPRINT 4): Auth, Subjects, Bank, Quiz Runner, Gamification
+         ========================================================================== */
+
+      // TASK-Q-01 / Q-02: Authenticated student profile
+      if (method === "GET" && cleanUrl === "/api/auth/me") {
+        const profile = JetiqAuthService.getStudentProfile();
+        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        sendJsonResponse(res, 200, {
+          authenticated: true,
+          student: profile,
+          game: {
+            ...studentGameState,
+            levelInfo,
+          },
+        });
+        return;
+      }
+
+      // TASK-Q-01: JetIQ Login simulation
+      if (method === "POST" && cleanUrl === "/api/auth/jetiq") {
+        const body = await parseJsonBody<{ studentId?: string }>(req);
+        const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
+        const profile = JetiqAuthService.getStudentProfile(studentId);
+        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        sendJsonResponse(res, 200, {
+          success: true,
+          student: profile,
+          game: {
+            ...studentGameState,
+            levelInfo,
+          },
+        });
+        return;
+      }
+
+      // TASK-Q-06: Get subjects sorted from lowest score first (weakest first!)
+      if (method === "GET" && cleanUrl === "/api/subjects") {
+        const profile = JetiqAuthService.getStudentProfile();
+        sendJsonResponse(res, 200, {
+          semester: profile.semester,
+          groupName: profile.groupName,
+          totalCount: profile.disciplines.length,
+          weakCount: profile.disciplines.filter((d) => d.isWeak).length,
+          subjects: profile.disciplines,
+        });
+        return;
+      }
+
+      // TASK-Q-07: Prepare pair of quizzes (Quick 5 + Focus 10) using Shared Quiz Bank
+      const prepareMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/prepare$/);
+      if (method === "POST" && prepareMatch) {
+        const disciplineId = decodeURIComponent(prepareMatch[1]);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+
+        if (!disc) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Дисципліну '${disciplineId}' не знайдено`,
+          });
+          return;
+        }
+
+        const profile = JetiqAuthService.getStudentProfile();
+
+        // 1. Prepare Quick Quiz (5 questions, mixed)
+        const quickQuiz = await QuizBankService.prepareQuiz({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          kind: "quick",
+          count: 5,
+          userId: profile.id,
+        });
+
+        // 2. Prepare Focus Quiz (10 questions on weak topics)
+        const focusQuiz = await QuizBankService.prepareQuiz({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          kind: "focus",
+          count: 10,
+          userId: profile.id,
+          weakTopics: disc.weakTopics,
+        });
+
+        sendJsonResponse(res, 200, {
+          discipline: disc,
+          quizzes: {
+            quick: {
+              ...quickQuiz,
+              kindTitle: "Швидкий квіз",
+              description: "5 питань · змішані теми · ~3 хвилини",
+            },
+            focus: {
+              ...focusQuiz,
+              kindTitle: "Фокус-квіз",
+              description: "10 питань · слабкі теми студента · ~7 хвилин",
+            },
+          },
+        });
+        return;
+      }
+
+      // TASK-Q-08 / TASK-Q-09: Quiz Submission, Scoring & XP Gamification
+      if (method === "POST" && cleanUrl === "/api/quiz/submit") {
+        const body = await parseJsonBody<{
+          disciplineId?: string;
+          quizId?: string;
+          quizKind?: "quick" | "focus";
+          answers?: Array<{ questionId: number; selectedOptionIndex: number; isCorrect: boolean }>;
+          durationSeconds?: number;
+        }>(req);
+
+        const disciplineId = body.disciplineId || "disc_networks";
+        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const answers = Array.isArray(body.answers) ? body.answers : [];
+        const total = Math.max(1, answers.length);
+        const score = answers.filter((a) => Boolean(a.isCorrect)).length;
+        const percentage = Math.round((score / total) * 100);
+
+        // Calculate XP
+        const profile = JetiqAuthService.getStudentProfile();
+        const streakResult = GamificationService.computeStreak(
+          studentGameState.lastActiveDate,
+          new Date().toISOString().split("T")[0],
+          studentGameState.streakDays
+        );
+
+        const isWeakSubject = disc ? disc.isWeak : false;
+        const xpBreakdown = GamificationService.calculateQuizXp({
+          percentage,
+          isFirstQuizToday: streakResult.isFirstQuizToday,
+          streakDays: streakResult.newStreak,
+          isWeakSubject,
+          isImprovement: percentage >= 75,
+          isRepeatAttempt: false,
+          todayXpEarned: studentGameState.todayXpEarned,
+        });
+
+        // Update student game profile
+        studentGameState.totalXp += xpBreakdown.finalAwardedXp;
+        studentGameState.todayXpEarned += xpBreakdown.finalAwardedXp;
+        studentGameState.streakDays = streakResult.newStreak;
+        studentGameState.lastActiveDate = new Date().toISOString().split("T")[0];
+        studentGameState.completedQuizzesCount += 1;
+
+        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        studentGameState.level = newLevelInfo.level;
+
+        // Check new badges
+        const awardedBadges: string[] = [];
+        if (percentage === 100 && !studentGameState.badges.includes("flawless")) {
+          studentGameState.badges.push("flawless");
+          awardedBadges.push("flawless");
+        }
+        if (isWeakSubject && percentage >= 70 && !studentGameState.badges.includes("weak_boost")) {
+          studentGameState.badges.push("weak_boost");
+          awardedBadges.push("weak_boost");
+        }
+
+        // Update discipline score dynamically
+        if (disc) {
+          JetiqAuthService.updateDisciplineScore(disc.id, percentage);
+        }
+
+        // Record in results table
+        const resultRecord: StudentResultRecord = {
+          id: `att_${Date.now()}`,
+          date: new Date().toISOString().replace("T", " ").substring(0, 16),
+          subjectTitle: disc ? disc.title : "Навчальна дисципліна",
+          quizTitle: body.quizKind === "focus" ? "Фокус-квіз" : "Швидкий квіз",
+          score,
+          total,
+          percentage,
+          xpEarned: xpBreakdown.finalAwardedXp,
+          status: percentage >= 60 ? "passed" : "needs_work",
+        };
+        studentResultsHistory.unshift(resultRecord);
+
+        // Mark completed in QuizBank
+        if (body.quizId) {
+          QuizBankService.recordCompletion(profile.id, body.quizId);
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          score,
+          total,
+          percentage,
+          xpBreakdown,
+          game: {
+            ...studentGameState,
+            levelInfo: newLevelInfo,
+          },
+          awardedBadges,
+          resultRecord,
+        });
+        return;
+      }
+
+      // TASK-Q-10: "Мої результати" table endpoint
+      if (method === "GET" && cleanUrl === "/api/student/results") {
+        sendJsonResponse(res, 200, {
+          count: studentResultsHistory.length,
+          results: studentResultsHistory,
+        });
+        return;
+      }
+
+      // Student Game Profile
+      if (method === "GET" && cleanUrl === "/api/student/game-profile") {
+        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        sendJsonResponse(res, 200, {
+          ...studentGameState,
+          levelInfo,
         });
         return;
       }
