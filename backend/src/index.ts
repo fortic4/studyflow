@@ -909,11 +909,19 @@ export const createServer = () => {
             },
           });
         } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : "Невідома помилка автентифікації";
+          const rawMsg = error instanceof Error ? error.message : "Невідома помилка автентифікації";
+          const loginVal = body.login?.trim() || "";
+          let userFriendlyMsg = rawMsg;
+
+          if (rawMsg.includes("Невірний логін або пароль") || rawMsg.includes("wrong")) {
+            userFriendlyMsg = `Вхід у JetIQ для заліковки "${loginVal}" прив'язаний до Google-акаунта ВНТУ. Будь ласка, скористайтеся кнопкою «Увійти через Google (@vntu.edu.ua)» вище!`;
+          }
+
           sendJsonResponse(res, 401, {
             success: false,
             error: "AUTH_FAILED",
-            message: msg,
+            message: userFriendlyMsg,
+            suggestGoogle: true,
           });
         }
         return;

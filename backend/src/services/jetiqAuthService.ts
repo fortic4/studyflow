@@ -305,7 +305,7 @@ export class JetiqAuthService {
   private static readonly STUDENTS_DB: Record<string, Omit<StudentProfile, "disciplines">> = {
     "1akit_bilan": {
       id: "usr_bilan_01",
-      jetiqUserId: "1akit_bilan",
+      jetiqUserId: "01-26-061",
       displayName: "Білан Андрій Дмитрович",
       groupName: "1АКІТР-26б",
       courseNumber: 3,
@@ -314,6 +314,18 @@ export class JetiqAuthService {
       photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
       isRealAuth: false,
       authMethod: "mock",
+    },
+    "01-26-061": {
+      id: "usr_bilan_01",
+      jetiqUserId: "01-26-061",
+      displayName: "Білан Андрій Дмитрович",
+      groupName: "1АКІТР-26б",
+      courseNumber: 3,
+      semester: "Осінній 2026/2027",
+      email: "bilan.a.d@vntu.edu.ua",
+      photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
+      isRealAuth: true,
+      authMethod: "google",
     },
     "1akit_ivashyn": {
       id: "usr_ivashyn_02",
