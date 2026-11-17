@@ -102,16 +102,16 @@ flowchart TD
 | Task ID | Задача / Опис | Потік | Оцінка | Виконавець | Статус | Гілка (Branch) |
 |---|---|---|---|---|---|---|
 | **`TASK-Q-00`** | Рефокус: прибрати генерацію звітів, оновити навігацію на сайт квізів | ⚙️ Фундамент | S (0.5d) | Team | 🟢 **Ready** | `feature/TASK-Q-00-refocus` |
-| **`TASK-Q-01`** | Вхід через JetIQ (OAuth / Token / Mock-провайдер) | 🔐 Auth & JetIQ | L (1.5d) | Backend Lead | ⚪ To Do | `feature/TASK-Q-01-jetiq-auth` |
+| **`TASK-Q-01`** | Вхід через JetIQ (OAuth / Token / Реальний API / Mock-провайдер) | 🔐 Auth & JetIQ | L (1.5d) | Backend Lead | 🟢 **Ready** | `feature/TASK-Q-01-jetiq-auth` |
 | **`TASK-Q-02`** | Сесії в `httpOnly` cookie, ролі, доступ виключно до власних результатів | 🔐 Auth & JetIQ | M (1.0d) | Backend | ⚪ To Do | `feature/TASK-Q-02-sessions-rbac` |
-| **`TASK-Q-03`** | Синхронізація предметів та семестру студента (`disciplines`, `user_disciplines`) | 🔐 Auth & JetIQ | M (1.0d) | Backend / DB | ⚪ To Do | `feature/TASK-Q-03-disciplines-sync` |
-| **`TASK-Q-05`** | Облік балу студента: значення JetIQ або фолбек середнього наших квізів (`quiz_avg`) | 🔐 Auth & JetIQ | M (0.5d) | Backend | ⚪ To Do | `feature/TASK-Q-05-student-scores` |
+| **`TASK-Q-03`** | Синхронізація предметів та семестру студента (`disciplines`, `user_disciplines`) | 🔐 Auth & JetIQ | M (1.0d) | Backend / DB | 🟢 **Ready** | `feature/TASK-Q-03-disciplines-sync` |
+| **`TASK-Q-05`** | Облік балу студента: значення JetIQ або фолбек середнього наших квізів (`quiz_avg`) | 🔐 Auth & JetIQ | M (0.5d) | Backend | 🟢 **Ready** | `feature/TASK-Q-05-student-scores` |
 | **`TASK-Q-04`** | Контекст матеріалів лекцій для генератора ШІ через адаптер JetIQ | 🟣 Ядро ШІ | M (1.0d) | AI Backend | ⚪ To Do | `feature/TASK-Q-04-lecture-context` |
-| **`TASK-Q-06`** | Головний екран «Мої предмети» (сортування від найнижчого балу, виділення слабкого) | 🎨 Web UI | M (1.0d) | Frontend Lead | ⚪ To Do | `feature/TASK-Q-06-subjects-screen` |
-| **`TASK-Q-07`** | Алгоритм «Підготуватися»: перевірка банку, захист від дублів, пара «Швидкий» + «Фокус» | 🟣 Ядро ШІ | L (1.5d) | Backend + AI | ⚪ To Do | `feature/TASK-Q-07-prepare-bank` |
-| **`TASK-Q-08`** | Інтерфейс проходження квізу: покрокові питання, таймер, збереження спроби | 🎨 Web UI | M (1.0d) | Fullstack | ⚪ To Do | `feature/TASK-Q-08-quiz-flow` |
-| **`TASK-Q-09`** | Движок XP та екран підсумку: нарахування досвіду, розрахунок рівня, розбір тем | 🎮 Гейміфікація | M (1.0d) | Fullstack | ⚪ To Do | `feature/TASK-Q-09-xp-summary` |
-| **`TASK-Q-10`** | Екран «Мої результати» (представлення `v_student_results`, фільтрація за сесією) | 🎨 Web UI | S (0.5d) | Frontend | ⚪ To Do | `feature/TASK-Q-10-student-results` |
+| **`TASK-Q-06`** | Головний екран «Мої предмети» (сортування від найнижчого балу, виділення слабкого) | 🎨 Web UI | M (1.0d) | Frontend Lead | 🟢 **Ready** | `feature/TASK-Q-06-subjects-screen` |
+| **`TASK-Q-07`** | Алгоритм «Підготуватися»: банк, захист від дублів, пара «Швидкий» + «Фокус» + «20+ Марафон» | 🟣 Ядро ШІ | L (1.5d) | Backend + AI | 🟢 **Ready** | `feature/TASK-Q-07-prepare-bank` |
+| **`TASK-Q-08`** | Інтерфейс проходження квізу: покрокові питання, таймер, збереження спроби | 🎨 Web UI | M (1.0d) | Fullstack | 🟢 **Ready** | `feature/TASK-Q-08-quiz-flow` |
+| **`TASK-Q-09`** | Движок XP та екран підсумку: нарахування досвіду, розрахунок рівня, розбір тем | 🎮 Гейміфікація | M (1.0d) | Fullstack | 🟢 **Ready** | `feature/TASK-Q-09-xp-summary` |
+| **`TASK-Q-10`** | Екран «Мої результати» (представлення `v_student_results`, фільтрація за сесією) | 🎨 Web UI | S (0.5d) | Frontend | 🟢 **Ready** | `feature/TASK-Q-10-student-results` |
 | **`TASK-K-09`** | Оновлення теми та постановки задачі курсової: «Система тестування студентів» | ⚪ Курсова | S (0.5d) | Білан А. Д. | ⚪ To Do | `docs/course/TITLE_AND_INTRO.md` |
 | **`TASK-K-06`** | Порівняльний аналіз аналогів: Kahoot, Quizlet, Moodle, Duolingo | ⚪ Курсова | S (0.5d) | Гулішевський О. | ⚪ To Do | `docs/course/CHAPTER_1_ANALYSIS.md` |
 | **`TASK-K-01/02`**| Актуалізація журналу Scrum та діаграми Ганта на Спринт 4 | ⚪ Курсова | S (0.5d) | Team | ⚪ To Do | `docs/course/CHAPTER_2_SCRUM.md` |

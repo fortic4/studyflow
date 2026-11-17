@@ -119,7 +119,7 @@ export class AiService {
       throw new AiServiceError("Тема запитань не може бути порожньою", 400);
     }
 
-    const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
+    const validatedCount = Math.max(1, Math.min(50, Math.floor(count) || 5));
     const config = this.getAiConfig();
 
     // 1. Check AI Cache (TASK-S2-06)
@@ -180,7 +180,7 @@ export class AiService {
       throw new AiServiceError("Тема флеш-карток не може бути порожньою", 400);
     }
 
-    const validatedCount = Math.max(1, Math.min(20, Math.floor(count) || 5));
+    const validatedCount = Math.max(1, Math.min(50, Math.floor(count) || 5));
     const config = this.getAiConfig();
 
     // 1. Check AI Cache (TASK-S2-06)
@@ -737,7 +737,7 @@ export class AiService {
 
     const cleanCourseId = courseId.trim();
     const effectiveTopic = (params.topic && params.topic.trim()) || "Матеріали лекцій дисципліни";
-    const validatedCount = Math.max(1, Math.min(20, Math.floor(params.count || 5)));
+    const validatedCount = Math.max(1, Math.min(50, Math.floor(params.count || 5)));
     const config = this.getAiConfig();
 
     // 1. Fetch real lecture & presentation context from knowledge base

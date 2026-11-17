@@ -71,6 +71,24 @@ const runTests = () => {
   });
   assert(res4.finalAwardedXp === Math.round(50 * 0.25), "Repeat attempt receives 25% XP (13 XP)");
 
+  // 4b. Marathon / 20+ Questions Quiz Mode
+  const resMarathon = GamificationService.calculateQuizXp({
+    percentage: 100,
+    questionCount: 20,
+    isFirstQuizToday: true, // +10
+    streakDays: 7, // +14
+    isWeakSubject: true, // +15
+    isImprovement: true, // +25
+    isRepeatAttempt: false,
+    todayXpEarned: 0,
+  });
+  // 40 (base) + 30 (marathon) + 40 (100% accuracy) + 10 + 14 + 15 + 25 = 174 XP
+  assert(resMarathon.baseXp === 40, "20+ question quiz gives 40 base XP");
+  assert(resMarathon.marathonBonus === 30, "20+ question quiz gives 30 marathon bonus");
+  assert(resMarathon.accuracyXp === 40, "100% accuracy on 20+ questions gives 40 XP");
+  assert(resMarathon.rawTotal === 174, "20+ questions total calculation is 174 XP");
+  assert(resMarathon.finalAwardedXp === 174, "20+ questions awards 174 XP within 250 daily cap");
+
   // 5. Level Progress Calculation
   const lvl1 = GamificationService.getLevelInfo(0);
   assert(lvl1.level === 1, "0 XP is Level 1");

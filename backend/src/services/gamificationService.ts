@@ -6,6 +6,7 @@
 
 export interface XpCalculationInput {
   percentage: number; // 0..100
+  questionCount?: number; // total questions (5, 10, 20+)
   isFirstQuizToday: boolean;
   streakDays: number;
   isWeakSubject: boolean;
@@ -17,6 +18,7 @@ export interface XpCalculationInput {
 export interface XpBreakdown {
   baseXp: number;
   accuracyXp: number;
+  marathonBonus: number; // Bonus for 20+ question quizzes
   firstDailyBonus: number;
   streakBonus: number;
   weakSubjectBonus: number;
@@ -37,16 +39,29 @@ export interface LevelInfo {
 
 export class GamificationService {
   public static readonly DAILY_XP_CAP = 150;
+  public static readonly MARATHON_DAILY_XP_CAP = 250;
 
   /**
-   * Calculates XP earned for completing a quiz according to Section 6.1.
+   * Calculates XP earned for completing a quiz according to Section 6.1 and 20+ question marathon scaling.
    */
   public static calculateQuizXp(input: XpCalculationInput): XpBreakdown {
-    const baseXp = 20;
+    const qCount = input.questionCount || 5;
 
-    // Accuracy bonus: 0..30 XP (30% of percentage)
+    // Base XP: 20 for standard (5-9), 25 for focus (10-19), 40 for 20+ marathon/exam
+    let baseXp = 20;
+    if (qCount >= 20) {
+      baseXp = 40;
+    } else if (qCount >= 10) {
+      baseXp = 25;
+    }
+
+    // Marathon Bonus: +30 XP for completing a full 20+ question test
+    const marathonBonus = qCount >= 20 ? 30 : 0;
+
+    // Accuracy bonus: 0..30 XP (standard) or up to 40 XP (for 20+ questions)
     const accuracyPercent = Math.max(0, Math.min(100, input.percentage));
-    const accuracyXp = Math.round((accuracyPercent / 100) * 30);
+    const maxAccuracyXp = qCount >= 20 ? 40 : 30;
+    const accuracyXp = Math.round((accuracyPercent / 100) * maxAccuracyXp);
 
     const firstDailyBonus = input.isFirstQuizToday ? 10 : 0;
 
@@ -62,6 +77,7 @@ export class GamificationService {
 
     const rawTotal =
       baseXp +
+      marathonBonus +
       accuracyXp +
       firstDailyBonus +
       streakBonus +
@@ -72,14 +88,16 @@ export class GamificationService {
     const repeatDiscountFactor = input.isRepeatAttempt ? 0.25 : 1.0;
     const discountedTotal = Math.round(rawTotal * repeatDiscountFactor);
 
-    // Apply daily cap (150 XP max / day)
-    const remainingCap = Math.max(0, this.DAILY_XP_CAP - input.todayXpEarned);
+    // Apply daily cap (150 XP standard, expanded to 250 XP for 20+ question marathon)
+    const effectiveCap = qCount >= 20 ? this.MARATHON_DAILY_XP_CAP : this.DAILY_XP_CAP;
+    const remainingCap = Math.max(0, effectiveCap - input.todayXpEarned);
     const finalAwardedXp = Math.min(discountedTotal, remainingCap);
-    const dailyCapReached = finalAwardedXp < discountedTotal || input.todayXpEarned >= this.DAILY_XP_CAP;
+    const dailyCapReached = finalAwardedXp < discountedTotal || input.todayXpEarned >= effectiveCap;
 
     return {
       baseXp,
       accuracyXp,
+      marathonBonus,
       firstDailyBonus,
       streakBonus,
       weakSubjectBonus,

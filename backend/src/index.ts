@@ -881,20 +881,48 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-01: JetIQ Login simulation
+      // TASK-Q-01: JetIQ Login — real API or mock fallback
       if (method === "POST" && cleanUrl === "/api/auth/jetiq") {
-        const body = await parseJsonBody<{ studentId?: string }>(req);
-        const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
-        const profile = JetiqAuthService.getStudentProfile(studentId);
-        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        sendJsonResponse(res, 200, {
-          success: true,
-          student: profile,
-          game: {
-            ...studentGameState,
-            levelInfo,
-          },
-        });
+        const body = await parseJsonBody<{ login?: string; password?: string; studentId?: string }>(req);
+
+        try {
+          let profile;
+
+          // If login + password provided, attempt real JetIQ API auth
+          if (typeof body.login === "string" && typeof body.password === "string" &&
+              body.login.trim() && body.password.trim()) {
+            console.log("[Auth] Attempting real JetIQ API login...");
+            profile = await JetiqAuthService.loginWithJetIQ(body.login.trim(), body.password.trim());
+          } else {
+            // Mock fallback for development
+            const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
+            profile = JetiqAuthService.getStudentProfile(studentId);
+          }
+
+          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          sendJsonResponse(res, 200, {
+            success: true,
+            student: profile,
+            game: {
+              ...studentGameState,
+              levelInfo,
+            },
+          });
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : "Невідома помилка автентифікації";
+          sendJsonResponse(res, 401, {
+            success: false,
+            error: "AUTH_FAILED",
+            message: msg,
+          });
+        }
+        return;
+      }
+
+      // TASK-Q-01: Logout
+      if (method === "POST" && cleanUrl === "/api/auth/logout") {
+        JetiqAuthService.logout();
+        sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" });
         return;
       }
 
@@ -946,6 +974,16 @@ export const createServer = () => {
           weakTopics: disc.weakTopics,
         });
 
+        // 3. Prepare Exam Quiz (20+ questions, comprehensive course assessment)
+        const examQuiz = await QuizBankService.prepareQuiz({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          kind: "focus",
+          count: 20,
+          userId: profile.id,
+          weakTopics: disc.weakTopics,
+        });
+
         sendJsonResponse(res, 200, {
           discipline: disc,
           quizzes: {
@@ -959,6 +997,11 @@ export const createServer = () => {
               kindTitle: "Фокус-квіз",
               description: "10 питань · слабкі теми студента · ~7 хвилин",
             },
+            exam: {
+              ...examQuiz,
+              kindTitle: "Модульний / Екзамен (20+ питань)",
+              description: "20 питань · повний зріз знань · ~15-20 хвилин · до +120 XP",
+            },
           },
         });
         return;
@@ -969,7 +1012,7 @@ export const createServer = () => {
         const body = await parseJsonBody<{
           disciplineId?: string;
           quizId?: string;
-          quizKind?: "quick" | "focus";
+          quizKind?: "quick" | "focus" | "exam";
           answers?: Array<{ questionId: number; selectedOptionIndex: number; isCorrect: boolean }>;
           durationSeconds?: number;
         }>(req);
@@ -981,7 +1024,7 @@ export const createServer = () => {
         const score = answers.filter((a) => Boolean(a.isCorrect)).length;
         const percentage = Math.round((score / total) * 100);
 
-        // Calculate XP
+        // Calculate XP with 20+ question marathon scaling
         const profile = JetiqAuthService.getStudentProfile();
         const streakResult = GamificationService.computeStreak(
           studentGameState.lastActiveDate,
@@ -992,6 +1035,7 @@ export const createServer = () => {
         const isWeakSubject = disc ? disc.isWeak : false;
         const xpBreakdown = GamificationService.calculateQuizXp({
           percentage,
+          questionCount: total,
           isFirstQuizToday: streakResult.isFirstQuizToday,
           streakDays: streakResult.newStreak,
           isWeakSubject,
@@ -1020,6 +1064,10 @@ export const createServer = () => {
           studentGameState.badges.push("weak_boost");
           awardedBadges.push("weak_boost");
         }
+        if (total >= 20 && percentage >= 60 && !studentGameState.badges.includes("marathon_20")) {
+          studentGameState.badges.push("marathon_20");
+          awardedBadges.push("marathon_20");
+        }
 
         // Update discipline score dynamically
         if (disc) {
@@ -1027,11 +1075,16 @@ export const createServer = () => {
         }
 
         // Record in results table
+        const quizTitleMap: Record<string, string> = {
+          quick: "Швидкий квіз",
+          focus: "Фокус-квіз",
+          exam: "Модульний екзамен (20+)",
+        };
         const resultRecord: StudentResultRecord = {
           id: `att_${Date.now()}`,
           date: new Date().toISOString().replace("T", " ").substring(0, 16),
           subjectTitle: disc ? disc.title : "Навчальна дисципліна",
-          quizTitle: body.quizKind === "focus" ? "Фокус-квіз" : "Швидкий квіз",
+          quizTitle: quizTitleMap[body.quizKind || "quick"] || (total >= 20 ? "Модульний екзамен (20+)" : "Тренувальний квіз"),
           score,
           total,
           percentage,
