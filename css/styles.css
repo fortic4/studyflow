@@ -1062,6 +1062,14 @@ body {
   flex-shrink: 0;
 }
 
+.google-badge-hint {
+  margin-top: 0.5rem;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  text-align: center;
+  line-height: 1.4;
+}
+
 /* Auth Divider */
 .auth-divider {
   display: flex;
