@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>StudyFlow — Помічник студента ВНТУ</title>
-  <meta name="description" content="Автоматизоване формування звітів до лабораторних робіт у DOCX та підготовка до тестів і колоквіумів для студентів ВНТУ.">
+  <title>StudyFlow — Система інтелектуального тестування студентів ВНТУ</title>
+  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз слабких тем з лекцій викладача, ігрова мотивація з нарахуванням XP і бейджів.">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -14,11 +14,22 @@
       <div class="logo">
         <span class="logo-icon" aria-hidden="true">🎓</span>
         <span class="logo-accent">Study</span>Flow
-        <span class="logo-badge">ВНТУ</span>
+        <span class="logo-badge">Quiz Bank</span>
       </div>
       <nav class="nav" aria-label="Основна навігація">
-        <a href="#reports" class="nav-link">Звіти до лаб (DOCX)</a>
-        <a href="#prep" class="nav-link">Підготовка до тестів</a>
+        <a href="#subjects" class="nav-link active">📚 Мої предмети</a>
+        <a href="#prep" class="nav-link">🧠 Тести та картки</a>
+        <a href="#results" class="nav-link">📊 Мої результати</a>
+        
+        <!-- Student Gamification Pill Widget -->
+        <div class="student-pill" id="student-pill" title="Ваш профіль JetIQ та ігровий рівень">
+          <span class="student-avatar" aria-hidden="true">🎓</span>
+          <span class="student-name" id="student-name">Білан А. Д.</span>
+          <span class="badge-tag" id="student-group">1АКІТР-26б</span>
+          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP · Рівень 2</span>
+          <span class="streak-badge" id="student-streak-badge">🔥 3 дні</span>
+        </div>
+
         <div id="backend-status" class="status-indicator" title="Стан підключення до API">
           <span class="status-dot status-unknown"></span>
           <span class="status-text">Перевірка API...</span>
@@ -31,312 +42,248 @@
   <main class="container main-content">
     <!-- Hero Section -->
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-tag">Офіційний стандарт оформлення робіт ВНТУ</div>
-      <h1 id="hero-title" class="hero-title">Автоматизована допомога в навчанні</h1>
+      <div class="hero-tag">Офіційний стандарт тестування ВНТУ • Спільний банк квізів</div>
+      <h1 id="hero-title" class="hero-title">Інтелектуальне тестування та контроль знань</h1>
       <p class="hero-subtitle">
-        Формування нормативних звітів до лабораторних робіт у форматі <strong>DOCX</strong> та інтелектуальна самоперевірка до колоквіумів і контрольних.
+        Персоналізовані квізи з конспектів лекцій викладачів, автоматичне виявлення слабких тем, спільний банк без дублювання запитів та ігрова мотивація з нарахуванням XP.
       </p>
       <div class="hero-actions">
-        <a href="#reports" class="btn btn-primary">Створити звіт DOCX</a>
-        <a href="#prep" class="btn btn-outline">Розпочати тестування</a>
+        <a href="#subjects" class="btn btn-primary">📚 Мої предмети та оцінки</a>
+        <a href="#prep" class="btn btn-outline">⚡ Швидкий тренувальний тест</a>
       </div>
     </section>
 
-    <!-- Priority 1: Lab Reports (DOCX) -->
-    <section id="reports" class="feature-section" aria-labelledby="reports-heading">
+    <!-- SECTION 1: «Мої предмети» (TASK-Q-06) -->
+    <section id="subjects" class="feature-section" aria-labelledby="subjects-heading">
       <div class="section-badge-wrapper">
-        <span class="card-badge">Пріоритет 1 • Стандарт ВНТУ</span>
+        <span class="card-badge">Дані JetIQ • Осінній семестр 2026/2027</span>
       </div>
       <div class="section-header-row">
         <div>
-          <h2 id="reports-heading" class="section-title">Формування та завантаження звітів DOCX</h2>
+          <h2 id="subjects-heading" class="section-title">Мої дисципліни (від найнижчого балу)</h2>
           <p class="section-desc">
-            Введіть дані лабораторної роботи та отримайте готовий структурований документ з титульною сторінкою та полями під зшивання (30 мм / 15 мм).
+            Предмети автоматично відсортовані від найслабшого. Оберіть дисципліну та натисніть <strong>«Підготуватися»</strong> для запуску пари персональних квізів.
           </p>
         </div>
-        <div class="section-quick-actions">
-          <button type="button" id="fill-demo-data-btn" class="btn btn-secondary btn-sm" title="Заповнити форму даними типової лаби ВНТУ">
-            ✨ Заповнити демо-даними
-          </button>
-          <button type="button" id="reset-form-btn" class="btn btn-outline btn-sm">
-            Очистити
-          </button>
+      </div>
+
+      <!-- Warning Callout for Weak Subjects -->
+      <div class="alert-box alert-warning-custom" id="weak-subjects-alert" role="alert">
+        <span class="alert-icon">⚠️</span>
+        <div>
+          <strong>Увага: 2 предмети потребують термінового підтягування балів!</strong>
+          <p class="alert-subtext">Почніть підготовку з предметів «Комп'ютерні мережі» (58 балів) та «Бази даних» (64 бали), щоб підняти поточний рейтинг.</p>
         </div>
       </div>
 
-      <!-- Lab Report Form Article -->
-      <article class="card form-card">
-        <form id="lab-report-form" class="report-form" novalidate>
-          <!-- Alert Box for Form Feedback -->
-          <div id="form-alert-box" class="alert-box" style="display: none;" role="alert"></div>
-
-          <!-- Section: Basic Info -->
-          <fieldset class="form-fieldset">
-            <legend class="fieldset-legend">1. Навчальна дисципліна та тема роботи</legend>
-            <div class="form-grid form-grid-2">
-              <div class="form-group">
-                <label for="discipline" class="form-label">
-                  Назва дисципліни <span class="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  id="discipline"
-                  name="discipline"
-                  class="form-input"
-                  placeholder="напр. Комп'ютерні мережі"
-                  required
-                >
-                <span class="field-error-msg" id="error-discipline"></span>
-              </div>
-
-              <div class="form-group form-group-sm">
-                <div class="input-inline-grid">
-                  <div>
-                    <label for="labNumber" class="form-label">
-                      Номер лаби <span class="required">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      id="labNumber"
-                      name="labNumber"
-                      class="form-input"
-                      placeholder="1"
-                      min="1"
-                      max="30"
-                      value="1"
-                      required
-                    >
-                    <span class="field-error-msg" id="error-labNumber"></span>
-                  </div>
-                  <div>
-                    <label for="variant" class="form-label">
-                      Варіант (якщо є)
-                    </label>
-                    <input
-                      type="text"
-                      id="variant"
-                      name="variant"
-                      class="form-input"
-                      placeholder="напр. 7"
-                    >
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="theme" class="form-label">
-                Тема лабораторної роботи <span class="required">*</span>
-              </label>
-              <input
-                type="text"
-                id="theme"
-                name="theme"
-                class="form-input"
-                placeholder="напр. Дослідження та конфігурація статичної маршрутизації в мережах IPv4"
-                required
-              >
-              <span class="field-error-msg" id="error-theme"></span>
-            </div>
-
-            <div class="form-group">
-              <label for="goal" class="form-label">
-                Мета роботи <span class="required">*</span>
-              </label>
-              <textarea
-                id="goal"
-                name="goal"
-                class="form-textarea"
-                rows="3"
-                placeholder="напр. Отримати практичні навички конфігурації таблиці маршрутизації в ОС Linux та мережевих маршрутизаторах Cisco."
-                required
-              ></textarea>
-              <span class="field-error-msg" id="error-goal"></span>
-            </div>
-          </fieldset>
-
-          <!-- Section: Student & Teacher -->
-          <fieldset class="form-fieldset">
-            <legend class="fieldset-legend">2. Виконавець та викладач (Титульна сторінка)</legend>
-            <div class="form-grid form-grid-2">
-              <div class="form-group">
-                <label for="studentName" class="form-label">
-                  ПІБ студента <span class="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  id="studentName"
-                  name="studentName"
-                  class="form-input"
-                  placeholder="напр. Іваненко І. І."
-                  required
-                >
-                <span class="field-error-msg" id="error-studentName"></span>
-              </div>
-
-              <div class="form-group">
-                <label for="groupName" class="form-label">
-                  Академічна група <span class="required">*</span>
-                </label>
-                <input
-                  type="text"
-                  id="groupName"
-                  name="groupName"
-                  class="form-input"
-                  placeholder="напр. 1КН-22б"
-                  required
-                >
-                <span class="field-error-msg" id="error-groupName"></span>
-              </div>
-
-              <div class="form-group">
-                <label class="form-label">Стать для титулки</label>
-                <div class="gender-radio-group">
-                  <label class="radio-label">
-                    <input type="radio" name="studentGender" value="male" checked>
-                    <span>Виконав (студент)</span>
-                  </label>
-                  <label class="radio-label">
-                    <input type="radio" name="studentGender" value="female">
-                    <span>Виконала (студентка)</span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="form-group">
-                <label for="teacherName" class="form-label">
-                  ПІБ викладача
-                </label>
-                <input
-                  type="text"
-                  id="teacherName"
-                  name="teacherName"
-                  class="form-input"
-                  placeholder="напр. доц. Петренко П. П."
-                >
-              </div>
-            </div>
-          </fieldset>
-
-          <!-- Section: Content & Conclusion -->
-          <fieldset class="form-fieldset">
-            <legend class="fieldset-legend">3. Хід роботи та висновок</legend>
-            <div class="form-group">
-              <label for="reportContent" class="form-label">
-                Хід роботи / Опис виконання
-              </label>
-              <textarea
-                id="reportContent"
-                name="reportContent"
-                class="form-textarea"
-                rows="4"
-                placeholder="Опишіть завдання або вставте хід виконання лабораторної роботи..."
-              ></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="conclusion" class="form-label">
-                Висновок
-              </label>
-              <textarea
-                id="conclusion"
-                name="conclusion"
-                class="form-textarea"
-                rows="3"
-                placeholder="Виконуючи дану лабораторну роботу, я оволодів(ла) навичками..."
-              ></textarea>
-            </div>
-          </fieldset>
-
-          <!-- Form Action Footer -->
-          <div class="form-submit-row">
-            <button type="submit" id="submit-doc-btn" class="btn btn-primary btn-large">
-              <span class="btn-spinner" id="btn-spinner" aria-hidden="true" style="display: none;"></span>
-              <span class="btn-icon" id="btn-icon" aria-hidden="true">📄</span>
-              <span id="btn-text">Сформувати та завантажити DOCX</span>
-            </button>
-            <div class="form-submit-hint">
-              Файл генерується згідно з регламентом ВНТУ у форматі .docx та одразу зберігається на пристрій.
-            </div>
+      <!-- Subjects Grid -->
+      <div class="subjects-grid" id="subjects-grid">
+        <!-- Rendered dynamically via app.js -->
+        <div class="subject-card is-weak" data-subject-id="disc_networks">
+          <div class="subject-card-header">
+            <span class="subject-badge badge-weak">Слабкий предмет ⚠️</span>
+            <span class="subject-score">58 / 100</span>
           </div>
-        </form>
-      </article>
+          <h3 class="subject-title">Комп'ютерні мережі та телекомунікації</h3>
+          <p class="subject-teacher">👨‍🏫 доц. Паламарчук Є. А. · Кафедра АІІТ</p>
+          <div class="subject-progress-bg">
+            <div class="subject-progress-fill fill-weak" style="width: 58%;"></div>
+          </div>
+          <div class="subject-meta-row">
+            <span>Слабкі теми: IPv4, TCP/UDP, OSI</span>
+            <span class="bank-tag">3 квізи в банку</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-block btn-prepare-trigger" data-subject-id="disc_networks" data-subject-title="Комп'ютерні мережі та телекомунікації">
+            ⚡ Підготуватися
+          </button>
+        </div>
+
+        <div class="subject-card is-weak" data-subject-id="disc_db">
+          <div class="subject-card-header">
+            <span class="subject-badge badge-weak">Слабкий предмет ⚠️</span>
+            <span class="subject-score">64 / 100</span>
+          </div>
+          <h3 class="subject-title">Бази даних та інформаційні системи</h3>
+          <p class="subject-teacher">👨‍🏫 доц. Петренко П. П. · Кафедра АІІТ</p>
+          <div class="subject-progress-bg">
+            <div class="subject-progress-fill fill-weak" style="width: 64%;"></div>
+          </div>
+          <div class="subject-meta-row">
+            <span>Слабкі теми: Нормалізація 3NF, B-Tree</span>
+            <span class="bank-tag">2 квізи в банку</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-block btn-prepare-trigger" data-subject-id="disc_db" data-subject-title="Бази даних та інформаційні системи">
+            ⚡ Підготуватися
+          </button>
+        </div>
+
+        <div class="subject-card" data-subject-id="disc_os">
+          <div class="subject-card-header">
+            <span class="subject-badge badge-good">Стабільний рівень</span>
+            <span class="subject-score">76 / 100</span>
+          </div>
+          <h3 class="subject-title">Операційні системи та системне ПЗ</h3>
+          <p class="subject-teacher">👨‍🏫 проф. Сидоренко С. С. · Кафедра АІІТ</p>
+          <div class="subject-progress-bg">
+            <div class="subject-progress-fill fill-good" style="width: 76%;"></div>
+          </div>
+          <div class="subject-meta-row">
+            <span>Слабкі теми: Віртуальна пам'ять</span>
+            <span class="bank-tag">4 квізи в банку</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-block btn-prepare-trigger" data-subject-id="disc_os" data-subject-title="Операційні системи та системне ПЗ">
+            ⚡ Підготуватися
+          </button>
+        </div>
+
+        <div class="subject-card" data-subject-id="disc_web">
+          <div class="subject-card-header">
+            <span class="subject-badge badge-good">Високий бал ✨</span>
+            <span class="subject-score">88 / 100</span>
+          </div>
+          <h3 class="subject-title">Веб-технології та веб-дизайн</h3>
+          <p class="subject-teacher">👨‍🏫 доц. Паламарчук Є. А. · Кафедра АІІТ</p>
+          <div class="subject-progress-bg">
+            <div class="subject-progress-fill fill-good" style="width: 88%;"></div>
+          </div>
+          <div class="subject-meta-row">
+            <span>Теми: Асинхронний JS, REST API</span>
+            <span class="bank-tag">5 квізів в банку</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-block btn-prepare-trigger" data-subject-id="disc_web" data-subject-title="Веб-технології та веб-дизайн">
+            ⚡ Підготуватися
+          </button>
+        </div>
+      </div>
     </section>
 
-    <!-- Priority 2: Exam / Quiz Prep -->
+    <!-- SECTION 2: Quiz & Test Prep (TASK-Q-07 / TASK-Q-08) -->
     <section id="prep" class="feature-section" aria-labelledby="prep-heading">
       <div class="section-badge-wrapper">
-        <span class="card-badge">Пріоритет 2 • Самоперевірка та екзамени</span>
+        <span class="card-badge">Спільний банк • 0 витрат квоти на повтори</span>
       </div>
-      <h2 id="prep-heading" class="section-title">Підготовка до екзаменів, колоквіумів та тестів</h2>
-      <p class="section-desc">
-        Тренуйтеся перед контролем: перегортайте інтерактивні 3D флеш-картки або проходьте тести з миттєвим поясненням правильної відповіді.
+      <h2 id="prep-heading" class="section-title">Підготовка до тестування (Пара квізів)</h2>
+      <p class="section-desc" id="prep-section-desc">
+        Оберіть тип квізу: <strong>«Швидкий»</strong> для закріплення базових знань або <strong>«Фокус»</strong> для опрацювання слабких тем перед колоквіумом.
       </p>
 
-      <!-- Topic Control Bar -->
-      <article class="card topic-control-card">
-        <div class="topic-form-row">
-          <div class="topic-input-col">
-            <label for="quiz-topic-input" class="form-label">Тема для підготовки</label>
-            <input
-              type="text"
-              id="quiz-topic-input"
-              class="form-input"
-              placeholder="Введіть тему, напр. Модель OSI та протоколи TCP/IP"
-              value="Комп'ютерні мережі: Модель OSI та протокол TCP"
-            >
-          </div>
-          <div class="topic-count-col">
-            <label for="quiz-count-select" class="form-label">Кількість</label>
-            <select id="quiz-count-select" class="form-select">
-              <option value="5" selected>5 питань / карток</option>
-              <option value="10">10 питань / карток</option>
-            </select>
-          </div>
-          <div class="topic-btn-col">
-            <button type="button" id="load-prep-btn" class="btn btn-primary">
-              <span class="prep-spinner" id="prep-spinner" style="display: none;"></span>
-              <span>Оновити через AI</span>
-            </button>
-          </div>
+      <!-- Prepared Quiz Mode Picker (Quick vs Focus) -->
+      <div class="quiz-modes-container" id="quiz-modes-picker">
+        <div class="quiz-mode-card active" id="mode-quick-card">
+          <div class="mode-badge">Швидкий квіз</div>
+          <h3 class="mode-title">5 змішаних питань</h3>
+          <p class="mode-desc">Охоплює всі базові теми лекцій. Час проходження: ~3 хвилини. Нагорода: до <strong>+50 XP</strong>.</p>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-start-quick-quiz">
+            🚀 Розпочати «Швидкий»
+          </button>
         </div>
 
-        <!-- Quick Topic Chips -->
-        <div class="quick-topics">
-          <span class="quick-topics-label">Швидкі теми ВНТУ:</span>
-          <button type="button" class="topic-chip active" data-topic="Комп'ютерні мережі: Модель OSI та протокол TCP">Мережі: OSI & TCP</button>
-          <button type="button" class="topic-chip" data-topic="Бази даних: Нормалізація, 1NF, 2NF, 3NF та SQL">Бази даних: Нормалізація</button>
-          <button type="button" class="topic-chip" data-topic="Операційні системи: Процеси, потоки та віртуальна пам'ять">ОС: Процеси та пам'ять</button>
-          <button type="button" class="topic-chip" data-topic="Архітектура комп'ютерів: Конвеєризація та кеш-пам'ять">Архітектура ПК: Кеш</button>
+        <div class="quiz-mode-card" id="mode-focus-card">
+          <div class="mode-badge badge-accent">Фокус на слабких темах</div>
+          <h3 class="mode-title">10 цільових питань</h3>
+          <p class="mode-desc">Збирається зі спільного банку за темами, де у вас були помилки. Нагорода: до <strong>+90 XP</strong>.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-start-focus-quiz">
+            🎯 Розпочати «Фокус»
+          </button>
         </div>
-      </article>
+      </div>
 
       <!-- Prep Mode Tabs -->
       <div class="prep-tabs-nav" role="tablist">
         <button
           type="button"
           class="prep-tab-btn active"
-          id="tab-btn-flashcards"
+          id="tab-btn-quiz"
           role="tab"
           aria-selected="true"
-          aria-controls="panel-flashcards"
+          aria-controls="panel-quiz"
         >
-          🃏 Флеш-картки (3D Flip)
+          📝 Інтерактивне тестування
         </button>
         <button
           type="button"
           class="prep-tab-btn"
-          id="tab-btn-quiz"
+          id="tab-btn-flashcards"
           role="tab"
           aria-selected="false"
-          aria-controls="panel-quiz"
+          aria-controls="panel-flashcards"
         >
-          📝 Тренувальне тестування
+          🃏 3D Флеш-картки (SM-2)
         </button>
       </div>
 
-      <!-- Tab Panel 1: Flashcards -->
-      <div id="panel-flashcards" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-flashcards">
+      <!-- Tab Panel 1: Interactive Quiz Runner -->
+      <div id="panel-quiz" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-quiz">
+        <article class="card quiz-card">
+          <!-- Quiz Active View -->
+          <div id="quiz-active-view">
+            <!-- Progress Bar -->
+            <div class="quiz-progress-bar-bg" aria-hidden="true">
+              <div class="quiz-progress-bar-fill" id="quiz-progress-fill" style="width: 20%;"></div>
+            </div>
+
+            <!-- Quiz Header Meta -->
+            <div class="quiz-meta-row">
+              <span class="quiz-question-num" id="quiz-question-counter">Питання 1 з 5</span>
+              <span class="quiz-bank-indicator" id="quiz-bank-source-indicator">⚡ Зі спільного банку (без витрати квоти)</span>
+              <span class="quiz-score-badge" id="quiz-current-score">Рахунок: 0 / 0</span>
+            </div>
+
+            <!-- Question Text -->
+            <h3 class="quiz-question-title" id="quiz-question-text">
+              Завантаження тексту запитання...
+            </h3>
+
+            <!-- 4 Options Grid -->
+            <div class="quiz-options-list" id="quiz-options-container" role="radiogroup" aria-label="Варіанти відповідей">
+              <!-- Dynamically rendered via JS -->
+            </div>
+
+            <!-- Explanation Box (Appears after answer) -->
+            <div id="quiz-explanation-box" class="quiz-explanation" style="display: none;" role="status">
+              <div class="explanation-title" id="explanation-title">💡 Пояснення першоджерела (Конспект ВНТУ):</div>
+              <p class="explanation-text" id="quiz-explanation-text"></p>
+            </div>
+
+            <!-- Next Question Row -->
+            <div class="quiz-action-row">
+              <button type="button" id="quiz-next-btn" class="btn btn-primary" style="display: none;">
+                Наступне питання ➡
+              </button>
+            </div>
+          </div>
+
+          <!-- Quiz Completed View (Summary with XP) -->
+          <div id="quiz-summary-view" style="display: none;" class="quiz-summary">
+            <div class="summary-icon" id="summary-icon">🏆</div>
+            <h3 class="summary-title" id="summary-title">Тест успішно завершено!</h3>
+            <div class="summary-score" id="summary-score-text">4 / 5 (80%)</div>
+            
+            <!-- XP Earned Widget -->
+            <div class="xp-earned-container" id="xp-earned-container">
+              <div class="xp-earned-title">🎉 Нараховано +<span id="xp-awarded-num">45</span> XP!</div>
+              <div class="xp-breakdown-details" id="xp-breakdown-details">
+                <span>База: +20 XP</span> · <span>Точність: +24 XP</span> · <span>Слабкий предмет: +15 XP</span>
+              </div>
+            </div>
+
+            <p class="summary-subtitle" id="summary-subtitle">
+              Результат оновлено в JetIQ. Ваш рейтинг зріс на +12%!
+            </p>
+            <div class="summary-actions">
+              <button type="button" id="quiz-restart-btn" class="btn btn-primary">
+                🔄 Пройти ще один квіз
+              </button>
+              <a href="#results" class="btn btn-outline" id="view-results-btn">
+                📊 Переглянути результати
+              </a>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Tab Panel 2: Flashcards (SM-2 Spaced Repetition) -->
+      <div id="panel-flashcards" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-flashcards" style="display: none;">
         <div class="flashcards-wrapper">
           <!-- 3D Flip Card -->
           <div class="flashcard-container" id="flashcard-box" tabindex="0" role="button" aria-label="Флеш-картка. Натисніть для перевороту">
@@ -364,8 +311,18 @@
                   <div class="flashcard-answer-heading">Правильна відповідь:</div>
                   <p class="flashcard-answer-text" id="fc-answer">Завантаження відповіді...</p>
                 </div>
-                <div class="flashcard-hint">
-                  <span class="hint-icon">↩</span> Натисніть, щоб повернутися до запитання
+                
+                <!-- SM-2 Spaced Repetition Controls on Back -->
+                <div class="sm2-buttons-row">
+                  <button type="button" class="btn-sm2 btn-sm2-again" data-quality="1" title="Повторити через 1 день">
+                    ❌ Не знав (1 дн)
+                  </button>
+                  <button type="button" class="btn-sm2 btn-sm2-hard" data-quality="3" title="Повторити через 3 дні">
+                    🤔 Важко (3 дн)
+                  </button>
+                  <button type="button" class="btn-sm2 btn-sm2-easy" data-quality="5" title="Повторити через 6+ днів">
+                    ⚡ Легко (6+ дн)
+                  </button>
                 </div>
               </div>
             </div>
@@ -373,84 +330,72 @@
 
           <!-- Flashcard Navigation Controls -->
           <div class="flashcard-controls">
-            <button type="button" id="fc-prev-btn" class="btn btn-outline btn-sm" aria-label="Попередня картка">
+            <button type="button" id="fc-prev-btn" class="btn btn-outline btn-sm">
               ⬅ Попередня
             </button>
             <span class="fc-page-indicator" id="fc-nav-indicator">1 / 5</span>
-            <button type="button" id="fc-next-btn" class="btn btn-primary btn-sm" aria-label="Наступна картка">
+            <button type="button" id="fc-next-btn" class="btn btn-primary btn-sm">
               Наступна ➡
-            </button>
-            <button type="button" id="fc-shuffle-btn" class="btn btn-secondary btn-sm" title="Перемішати картки">
-              🔀 Перемішати
             </button>
             <button type="button" id="fc-export-anki-btn" class="btn btn-outline btn-sm" title="Експортувати картки у формат Anki (CSV)">
               📥 Експорт Anki (.csv)
             </button>
-              🔀 Перемішати
-            </button>
           </div>
         </div>
       </div>
+    </section>
 
-      <!-- Tab Panel 2: Interactive Quiz -->
-      <div id="panel-quiz" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-quiz" style="display: none;">
-        <article class="card quiz-card">
-          <!-- Quiz Active View -->
-          <div id="quiz-active-view">
-            <!-- Progress Bar -->
-            <div class="quiz-progress-bar-bg" aria-hidden="true">
-              <div class="quiz-progress-bar-fill" id="quiz-progress-fill" style="width: 20%;"></div>
-            </div>
-
-            <!-- Quiz Header Meta -->
-            <div class="quiz-meta-row">
-              <span class="quiz-question-num" id="quiz-question-counter">Питання 1 з 5</span>
-              <span class="quiz-score-badge" id="quiz-current-score">Рахунок: 0 / 0</span>
-            </div>
-
-            <!-- Question Text -->
-            <h3 class="quiz-question-title" id="quiz-question-text">
-              Завантаження тексту запитання...
-            </h3>
-
-            <!-- 4 Options Grid -->
-            <div class="quiz-options-list" id="quiz-options-container" role="radiogroup" aria-label="Варіанти відповідей">
-              <!-- Dynamically rendered via JS -->
-            </div>
-
-            <!-- Explanation Box (Appears after answer) -->
-            <div id="quiz-explanation-box" class="quiz-explanation" style="display: none;" role="status">
-              <div class="explanation-title" id="explanation-title">💡 Пояснення:</div>
-              <p class="explanation-text" id="quiz-explanation-text"></p>
-            </div>
-
-            <!-- Next Question Row -->
-            <div class="quiz-action-row">
-              <button type="button" id="quiz-next-btn" class="btn btn-primary" style="display: none;">
-                Наступне питання ➡
-              </button>
-            </div>
-          </div>
-
-          <!-- Quiz Completed View (Summary) -->
-          <div id="quiz-summary-view" style="display: none;" class="quiz-summary">
-            <div class="summary-icon" id="summary-icon">🏆</div>
-            <h3 class="summary-title" id="summary-title">Тест успішно завершено!</h3>
-            <div class="summary-score" id="summary-score-text">8 / 10</div>
-            <p class="summary-subtitle" id="summary-subtitle">
-              Чудовий результат! Матеріал засвоєно на високому рівні.
-            </p>
-            <div class="summary-actions">
-              <button type="button" id="quiz-restart-btn" class="btn btn-primary">
-                🔄 Пройти тест ще раз
-              </button>
-              <button type="button" id="quiz-change-topic-btn" class="btn btn-outline">
-                Обрати іншу тему
-              </button>
-            </div>
-          </div>
-        </article>
+    <!-- SECTION 3: «Мої результати» Table (TASK-Q-10) -->
+    <section id="results" class="feature-section" aria-labelledby="results-heading">
+      <div class="section-badge-wrapper">
+        <span class="card-badge">Історія спроб • Захист сесії</span>
       </div>
+      <div class="section-header-row">
+        <div>
+          <h2 id="results-heading" class="section-title">Мої результати тестувань</h2>
+          <p class="section-desc">
+            Журнал завершених квізів з деталізацією балів та зароблених очок досвіду XP.
+          </p>
+        </div>
+      </div>
+
+      <article class="card results-card">
+        <div class="table-responsive">
+          <table class="results-table" id="results-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Дата й час</th>
+                <th>Дисципліна</th>
+                <th>Тип квізу</th>
+                <th>Результат</th>
+                <th>Нараховано XP</th>
+                <th>Статус</th>
+              </tr>
+            </thead>
+            <tbody id="results-table-body">
+              <tr>
+                <td><code>att_101</code></td>
+                <td>2026-11-16 14:32</td>
+                <td>Веб-технології та веб-дизайн</td>
+                <td>Швидкий квіз</td>
+                <td><strong>5 / 5 (100%)</strong></td>
+                <td><span class="xp-gain">+50 XP</span></td>
+                <td><span class="status-badge-success">Складено ✅</span></td>
+              </tr>
+              <tr>
+                <td><code>att_102</code></td>
+                <td>2026-11-17 09:15</td>
+                <td>Комп'ютерні мережі та телекомунікації</td>
+                <td>Фокус-квіз</td>
+                <td><strong>7 / 10 (70%)</strong></td>
+                <td><span class="xp-gain">+45 XP</span></td>
+                <td><span class="status-badge-success">Складено ✅</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
     </section>
   </main>
 
@@ -461,8 +406,8 @@
   <footer class="footer">
     <div class="container footer-container">
       <div class="footer-info">
-        <p><strong>StudyFlow</strong> — Інтелектуальна підтримка навчання студентів Вінницького національного технічного університету.</p>
-        <p class="footer-meta">Стандарти DOCX згідно з вимогами кафедр ВНТУ (Times New Roman 14pt, ДСТУ). Генерація тестових карток на базі Qwen AI.</p>
+        <p><strong>StudyFlow</strong> — Система інтелектуального тестування студентів Вінницького національного технічного університету.</p>
+        <p class="footer-meta">Автоматизація контролю знань, адаптивне повторення SM-2 та спільний банк тестових питань за матеріалами кафедр ВНТУ.</p>
       </div>
       <div class="footer-copy">
         &copy; 2026 StudyFlow. Всі права захищено.
