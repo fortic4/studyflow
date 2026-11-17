@@ -18,8 +18,8 @@
       </div>
       <nav class="nav" aria-label="Основна навігація">
         <a href="#subjects" class="nav-link active">📚 Мої предмети</a>
-        <a href="#prep" class="nav-link">🧠 Тести та картки</a>
-        <a href="#results" class="nav-link">📊 Мої результати</a>
+        <a href="#prep" class="nav-link">🃏 Флеш-картки SM-2</a>
+        <a href="#results" class="nav-link">📊 Журнал повторень</a>
         
         <!-- Student Gamification Pill Widget -->
         <div class="student-pill" id="student-pill" title="Ваш профіль JetIQ та ігровий рівень">
@@ -226,213 +226,227 @@
       </div>
     </section>
 
-    <!-- SECTION 2: Quiz & Test Prep (TASK-Q-07 / TASK-Q-08) -->
+    <!-- SECTION 2: Flashcards SM-2 Arena (TASK-Q-07 / TASK-Q-08) -->
     <section id="prep" class="feature-section" aria-labelledby="prep-heading">
       <div class="section-badge-wrapper">
-        <span class="card-badge">Спільний банк • 0 витрат квоти на повтори</span>
+        <span class="card-badge">✨ Наукове інтервальне повторення • Алгоритм SM-2 • База знань ВНТУ</span>
       </div>
-      <h2 id="prep-heading" class="section-title">Підготовка до тестування (Пара квізів)</h2>
+      <h2 id="prep-heading" class="section-title">Інтелектуальні флеш-картки</h2>
       <p class="section-desc" id="prep-section-desc">
-        Оберіть тип квізу: <strong>«Швидкий»</strong> для закріплення базових знань або <strong>«Фокус»</strong> для опрацювання слабких тем перед колоквіумом.
+        Картки автоматично згенеровані за матеріалами та конспектами кафедр ВНТУ. Алгоритм SuperMemo-2 (SM-2) оптимізує інтервали повторення відповідно до вашого рівня запам'ятовування.
       </p>
 
-      <!-- Prepared Quiz Mode Picker (Quick vs Focus vs Exam 20+) -->
-      <div class="quiz-modes-container" id="quiz-modes-picker">
-        <div class="quiz-mode-card active" id="mode-quick-card">
-          <div class="mode-badge">Швидкий квіз</div>
-          <h3 class="mode-title">5 змішаних питань</h3>
-          <p class="mode-desc">Охоплює базові теми лекцій. Час: ~3 хв. Нагорода: до <strong>+50 XP</strong>.</p>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-start-quick-quiz">
-            🚀 Розпочати «Швидкий»
+      <!-- Interactive Discipline Selector & Real Score Banner -->
+      <div class="prep-discipline-selector-box" id="prep-discipline-selector-box">
+        <div class="prep-selector-header">
+          <label for="prep-subject-dropdown" class="prep-selector-label">
+            <strong>🎯 Дисципліна для вивчення:</strong>
+          </label>
+          <span class="prep-live-score-pill" id="prep-selected-score-pill">Поточний бал: 58 / 100 б. (ECTS: E)</span>
+        </div>
+        <div class="prep-selector-controls">
+          <select id="prep-subject-dropdown" class="form-input prep-select">
+            <!-- Dynamically populated via JS -->
+          </select>
+          <button type="button" class="btn btn-primary" id="btn-prep-generate-now">
+            ⚡ Завантажити картки дисципліни
           </button>
         </div>
-
-        <div class="quiz-mode-card" id="mode-focus-card">
-          <div class="mode-badge badge-accent">Фокус на слабких темах</div>
-          <h3 class="mode-title">10 цільових питань</h3>
-          <p class="mode-desc">Опрацювання тем із найбільшою кількістю помилок. Нагорода: до <strong>+75 XP</strong>.</p>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-start-focus-quiz">
-            🎯 Розпочати «Фокус»
-          </button>
-        </div>
-
-        <div class="quiz-mode-card" id="mode-exam-card">
-          <div class="mode-badge badge-marathon">Екзамен / Модуль (20+ питань)</div>
-          <h3 class="mode-title">20 питань (Повний курс)</h3>
-          <p class="mode-desc">Комплексна перевірка за всіма модулями семестру ВНТУ. Нагорода: до <strong>+120 XP</strong>.</p>
-          <button type="button" class="btn btn-outline btn-sm" id="btn-start-exam-quiz">
-            🏆 Розпочати «20+ питань»
-          </button>
+        <div class="prep-discipline-details" id="prep-discipline-details">
+          <span>👨‍🏫 Викладач: <strong id="prep-detail-teacher">доц. Паламарчук Є. А.</strong></span> ·
+          <span>📊 Модуль 1: <strong id="prep-detail-mod1">28 / 45 б.</strong></span> ·
+          <span>📊 Модуль 2: <strong id="prep-detail-mod2">30 / 55 б.</strong></span> ·
+          <span>📋 Форма: <strong id="prep-detail-control">Модулі / Колоквіум</strong></span>
         </div>
       </div>
 
-      <!-- Prep Mode Tabs -->
-      <div class="prep-tabs-nav" role="tablist">
-        <button
-          type="button"
-          class="prep-tab-btn active"
-          id="tab-btn-quiz"
-          role="tab"
-          aria-selected="true"
-          aria-controls="panel-quiz"
-        >
-          📝 Інтерактивне тестування
-        </button>
-        <button
-          type="button"
-          class="prep-tab-btn"
-          id="tab-btn-flashcards"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-flashcards"
-        >
-          🃏 3D Флеш-картки (SM-2)
-        </button>
-      </div>
-
-      <!-- Tab Panel 1: Interactive Quiz Runner -->
-      <div id="panel-quiz" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-quiz">
-        <article class="card quiz-card">
-          <!-- Quiz Active View -->
-          <div id="quiz-active-view">
-            <!-- Progress Bar -->
-            <div class="quiz-progress-bar-bg" aria-hidden="true">
-              <div class="quiz-progress-bar-fill" id="quiz-progress-fill" style="width: 20%;"></div>
-            </div>
-
-            <!-- Quiz Header Meta -->
-            <div class="quiz-meta-row">
-              <span class="quiz-question-num" id="quiz-question-counter">Питання 1 з 5</span>
-              <span class="quiz-bank-indicator" id="quiz-bank-source-indicator">⚡ Зі спільного банку (без витрати квоти)</span>
-              <span class="quiz-score-badge" id="quiz-current-score">Рахунок: 0 / 0</span>
-            </div>
-
-            <!-- Question Text -->
-            <h3 class="quiz-question-title" id="quiz-question-text">
-              Завантаження тексту запитання...
-            </h3>
-
-            <!-- 4 Options Grid -->
-            <div class="quiz-options-list" id="quiz-options-container" role="radiogroup" aria-label="Варіанти відповідей">
-              <!-- Dynamically rendered via JS -->
-            </div>
-
-            <!-- Explanation Box (Appears after answer) -->
-            <div id="quiz-explanation-box" class="quiz-explanation" style="display: none;" role="status">
-              <div class="explanation-title" id="explanation-title">💡 Пояснення першоджерела (Конспект ВНТУ):</div>
-              <p class="explanation-text" id="quiz-explanation-text"></p>
-            </div>
-
-            <!-- Next Question Row -->
-            <div class="quiz-action-row">
-              <button type="button" id="quiz-next-btn" class="btn btn-primary" style="display: none;">
-                Наступне питання ➡
-              </button>
+      <!-- Live Flashcard Arena -->
+      <div class="flashcards-wrapper">
+        <!-- Interactive Progress Header -->
+        <div class="fc-stats-header">
+          <div class="fc-stats-left">
+            <span class="fc-index-badge" id="fc-counter-badge">Картка 1 з 12</span>
+            <span class="fc-retention-pill" id="fc-retention-pill">🎯 Засвоєно: 0 / 12</span>
+          </div>
+          <div class="fc-stats-center">
+            <div class="fc-progress-bar-bg" aria-label="Прогрес колоди">
+              <div class="fc-progress-bar-fill" id="fc-progress-fill" style="width: 8%;"></div>
             </div>
           </div>
+          <div class="fc-stats-right">
+            <span class="fc-session-xp-badge" id="fc-session-xp">⭐ +0 XP</span>
+            <button type="button" class="btn-sound-toggle" id="btn-sound-toggle" title="Перемкнути звуковий супровід дій">
+              🔊 Звук
+            </button>
+          </div>
+        </div>
 
-          <!-- Quiz Completed View (Summary with XP) -->
-          <div id="quiz-summary-view" style="display: none;" class="quiz-summary">
-            <div class="summary-icon" id="summary-icon">🏆</div>
-            <h3 class="summary-title" id="summary-title">Тест успішно завершено!</h3>
-            <div class="summary-score" id="summary-score-text">4 / 5 (80%)</div>
-            
-            <!-- XP Earned Widget -->
-            <div class="xp-earned-container" id="xp-earned-container">
-              <div class="xp-earned-title">🎉 Нараховано +<span id="xp-awarded-num">45</span> XP!</div>
-              <div class="xp-breakdown-details" id="xp-breakdown-details">
-                <span>База: +20 XP</span> · <span>Точність: +24 XP</span> · <span>Слабкий предмет: +15 XP</span>
+        <!-- 3D Flip Card Container -->
+        <div class="flashcard-container" id="flashcard-box" tabindex="0" role="button" aria-label="Флеш-картка. Натисніть на картку або пробіл для перевороту">
+          <div class="flashcard-inner" id="flashcard-inner">
+            <!-- FRONT FACE -->
+            <div class="flashcard-face flashcard-front">
+              <div class="flashcard-top">
+                <span class="card-badge-mini" id="fc-category">Теорія</span>
+                <span class="flashcard-difficulty-badge" id="fc-difficulty">Модульний рівень</span>
+                <span class="flashcard-num" id="fc-counter-front">1 / 12</span>
+              </div>
+              <div class="flashcard-body">
+                <p class="flashcard-prompt" id="fc-question">Завантаження запитання...</p>
+                <!-- Expandable Hint -->
+                <div class="fc-hint-wrapper" id="fc-hint-wrapper" style="display: none;">
+                  <div class="fc-hint-box" id="fc-hint-box">
+                    💡 <span id="fc-hint-text">Підказка відсутня</span>
+                  </div>
+                </div>
+              </div>
+              <div class="flashcard-front-footer">
+                <button type="button" class="btn-hint-toggle" id="btn-hint-toggle" title="Отримати підказку до картки">
+                  💡 Підказка
+                </button>
+                <div class="flashcard-hint-text">
+                  <span class="hint-icon">🔄</span> Натисніть або [Пробіл], щоб відкрити відповідь
+                </div>
+                <button type="button" class="btn btn-sm btn-outline btn-flip-action" id="btn-flip-front">
+                  Перевернути ↩
+                </button>
               </div>
             </div>
 
-            <p class="summary-subtitle" id="summary-subtitle">
-              Результат оновлено в JetIQ. Ваш рейтинг зріс на +12%!
-            </p>
-            <div class="summary-actions">
-              <button type="button" id="quiz-restart-btn" class="btn btn-primary">
-                🔄 Пройти ще один квіз
-              </button>
-              <a href="#results" class="btn btn-outline" id="view-results-btn">
-                📊 Переглянути результати
-              </a>
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <!-- Tab Panel 2: Flashcards (SM-2 Spaced Repetition) -->
-      <div id="panel-flashcards" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-flashcards" style="display: none;">
-        <div class="flashcards-wrapper">
-          <!-- 3D Flip Card -->
-          <div class="flashcard-container" id="flashcard-box" tabindex="0" role="button" aria-label="Флеш-картка. Натисніть для перевороту">
-            <div class="flashcard-inner" id="flashcard-inner">
-              <!-- Front Face -->
-              <div class="flashcard-face flashcard-front">
-                <div class="flashcard-top">
-                  <span class="card-badge-mini" id="fc-category">Теорія</span>
-                  <span class="flashcard-num" id="fc-counter-front">Картка 1 / 5</span>
-                </div>
-                <div class="flashcard-body">
-                  <p class="flashcard-prompt" id="fc-question">Завантаження запитання...</p>
-                </div>
-                <div class="flashcard-hint">
-                  <span class="hint-icon">🔄</span> Натисніть на картку або пробіл, щоб перевернути
-                </div>
+            <!-- BACK FACE -->
+            <div class="flashcard-face flashcard-back">
+              <div class="flashcard-top">
+                <span class="card-badge-mini badge-success">✅ Еталонна відповідь (ВНТУ)</span>
+                <span class="flashcard-num" id="fc-counter-back">1 / 12</span>
               </div>
-              <!-- Back Face -->
-              <div class="flashcard-face flashcard-back">
-                <div class="flashcard-top">
-                  <span class="card-badge-mini badge-success">Відповідь</span>
-                  <span class="flashcard-num" id="fc-counter-back">Картка 1 / 5</span>
-                </div>
-                <div class="flashcard-body">
-                  <div class="flashcard-answer-heading">Правильна відповідь:</div>
+              <div class="flashcard-body">
+                <div class="flashcard-answer-box">
+                  <div class="flashcard-answer-heading">Ключове визначення / Відповідь:</div>
                   <p class="flashcard-answer-text" id="fc-answer">Завантаження відповіді...</p>
                 </div>
-                
-                <!-- SM-2 Spaced Repetition Controls on Back -->
+                <div class="flashcard-explanation-box" id="fc-explanation-box">
+                  <div class="flashcard-explanation-title">📚 Детальний коментар:</div>
+                  <p class="flashcard-explanation-text" id="fc-explanation">Пояснення матеріалу...</p>
+                </div>
+                <div class="flashcard-source-box" id="fc-source-box">
+                  📖 <strong>Конспект ВНТУ:</strong> <span id="fc-source-text">Кафедра АІІТ</span>
+                </div>
+              </div>
+              
+              <!-- SM-2 Repetition Grading Matrix -->
+              <div class="sm2-container">
+                <div class="sm2-title-row">
+                  <span>Оцініть наскільки легко ви згадали відповідь (SM-2):</span>
+                </div>
                 <div class="sm2-buttons-row">
-                  <button type="button" class="btn-sm2 btn-sm2-again" data-quality="1" title="Повторити через 1 день">
-                    ❌ Не знав (1 дн)
+                  <button type="button" class="btn-sm2 btn-sm2-again" data-quality="1" title="Не пам'ятаю (повторити зараз) [Клавіша 1]">
+                    <span class="sm2-icon">🔴</span>
+                    <span class="sm2-name">Знову</span>
+                    <span class="sm2-time">&lt; 1 хв</span>
                   </button>
-                  <button type="button" class="btn-sm2 btn-sm2-hard" data-quality="3" title="Повторити через 3 дні">
-                    🤔 Важко (3 дн)
+                  <button type="button" class="btn-sm2 btn-sm2-hard" data-quality="2" title="З труднощами (повторити завтра) [Клавіша 2]">
+                    <span class="sm2-icon">🟡</span>
+                    <span class="sm2-name">Важко</span>
+                    <span class="sm2-time">1 день (+10 XP)</span>
                   </button>
-                  <button type="button" class="btn-sm2 btn-sm2-easy" data-quality="5" title="Повторити через 6+ днів">
-                    ⚡ Легко (6+ дн)
+                  <button type="button" class="btn-sm2 btn-sm2-good" data-quality="3" title="Добре пам'ятаю (повторити через 3 дні) [Клавіша 3]">
+                    <span class="sm2-icon">🟢</span>
+                    <span class="sm2-name">Добре</span>
+                    <span class="sm2-time">3 дні (+20 XP)</span>
+                  </button>
+                  <button type="button" class="btn-sm2 btn-sm2-easy" data-quality="5" title="Ідеально знаю (повторити через 6+ днів) [Клавіша 4]">
+                    <span class="sm2-icon">⭐</span>
+                    <span class="sm2-name">Відмінно</span>
+                    <span class="sm2-time">6+ днів (+30 XP)</span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
+        </div>
 
-          <!-- Flashcard Navigation Controls -->
-          <div class="flashcard-controls">
-            <button type="button" id="fc-prev-btn" class="btn btn-outline btn-sm">
-              ⬅ Попередня
-            </button>
-            <span class="fc-page-indicator" id="fc-nav-indicator">1 / 5</span>
-            <button type="button" id="fc-next-btn" class="btn btn-primary btn-sm">
-              Наступна ➡
-            </button>
-            <button type="button" id="fc-export-anki-btn" class="btn btn-outline btn-sm" title="Експортувати картки у формат Anki (CSV)">
-              📥 Експорт Anki (.csv)
-            </button>
+        <!-- Session Finished Completion View (Hidden until deck completed) -->
+        <div id="fc-completion-view" class="fc-completion-card" style="display: none;">
+          <div class="completion-trophy">🏆</div>
+          <h3 class="completion-title">Колоду успішно опрацьовано!</h3>
+          <p class="completion-subtitle" id="fc-completion-subtitle">
+            Всі картки дисципліни повторено за науковим алгоритмом SuperMemo-2.
+          </p>
+          <div class="completion-stats-grid">
+            <div class="stat-box">
+              <span class="stat-value" id="comp-total-cards">12</span>
+              <span class="stat-label">Опрацьовано карток</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-value" id="comp-mastered-cards">10</span>
+              <span class="stat-label">Засвоєно на "Добре/Відмінно"</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-value" id="comp-earned-xp">+180 XP</span>
+              <span class="stat-label">Зароблено очок досвіду</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-value" id="comp-retention-pct">92%</span>
+              <span class="stat-label">Рівень запам'ятовування</span>
+            </div>
           </div>
+          <div class="completion-actions">
+            <button type="button" class="btn btn-primary" id="btn-comp-restart">
+              🔄 Повторити колоду знову
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-comp-review-weak">
+              ⚠️ Опрацювати лише складні
+            </button>
+            <a href="#subjects" class="btn btn-outline" id="btn-comp-other-subject">
+              📚 Інша дисципліна
+            </a>
+          </div>
+        </div>
+
+        <!-- Flashcard Action Toolbar -->
+        <div class="flashcard-controls">
+          <button type="button" id="fc-prev-btn" class="btn btn-outline btn-sm" title="Попередня картка [Стрілка вліво]">
+            ⬅ Попередня
+          </button>
+          <button type="button" id="fc-flip-btn" class="btn btn-primary btn-sm" title="Перевернути картку [Пробіл]">
+            🔄 Перевернути
+          </button>
+          <button type="button" id="fc-next-btn" class="btn btn-outline btn-sm" title="Наступна картка [Стрілка вправо]">
+            Наступна ➡
+          </button>
+          <button type="button" id="fc-shuffle-btn" class="btn btn-outline btn-sm" title="Перемішати порядок карток [Клавіша S]">
+            🔀 Перемішати
+          </button>
+          <button type="button" id="fc-filter-hard-btn" class="btn btn-outline btn-sm" title="Показати лише складні картки">
+            ⚠️ Складні
+          </button>
+          <button type="button" id="fc-export-anki-btn" class="btn btn-outline btn-sm" title="Експортувати картки у формат Anki (.csv)">
+            📥 Експорт Anki (.csv)
+          </button>
+        </div>
+
+        <!-- Interactive Keyboard Legend -->
+        <div class="fc-keyboard-legend">
+          <span>⌨️ <strong>Гарячі клавіші:</strong></span>
+          <span class="key-pill">Пробіл</span> перевернути ·
+          <span class="key-pill">← / →</span> навігація ·
+          <span class="key-pill">1, 2, 3, 4</span> оцінка SM-2 ·
+          <span class="key-pill">H</span> підказка ·
+          <span class="key-pill">S</span> перемішати
         </div>
       </div>
     </section>
 
-    <!-- SECTION 3: «Мої результати» Table (TASK-Q-10) -->
+    <!-- SECTION 3: «Журнал повторення флеш-карток» (TASK-Q-10) -->
     <section id="results" class="feature-section" aria-labelledby="results-heading">
       <div class="section-badge-wrapper">
-        <span class="card-badge">Історія спроб • Захист сесії</span>
+        <span class="card-badge">Історія сесій • Інтервальне повторення SM-2</span>
       </div>
       <div class="section-header-row">
         <div>
-          <h2 id="results-heading" class="section-title">Мої результати тестувань</h2>
+          <h2 id="results-heading" class="section-title">Журнал повторення флеш-карток</h2>
           <p class="section-desc">
-            Журнал завершених квізів з деталізацією балів та зароблених очок досвіду XP.
+            Історія завершених сесій повторення за алгоритмом SM-2 з фіксацією засвоєних понять та очок досвіду XP.
           </p>
         </div>
       </div>
@@ -442,33 +456,33 @@
           <table class="results-table" id="results-table">
             <thead>
               <tr>
-                <th>ID</th>
+                <th>ID сесії</th>
                 <th>Дата й час</th>
                 <th>Дисципліна</th>
-                <th>Тип квізу</th>
-                <th>Результат</th>
+                <th>Опрацьовано</th>
+                <th>Рівень засвоєння</th>
                 <th>Нараховано XP</th>
                 <th>Статус</th>
               </tr>
             </thead>
             <tbody id="results-table-body">
               <tr>
-                <td><code>att_101</code></td>
+                <td><code>fc_101</code></td>
                 <td>2026-11-16 14:32</td>
                 <td>Веб-технології та веб-дизайн</td>
-                <td>Швидкий квіз</td>
-                <td><strong>5 / 5 (100%)</strong></td>
-                <td><span class="xp-gain">+50 XP</span></td>
-                <td><span class="status-badge-success">Складено ✅</span></td>
+                <td>12 карток</td>
+                <td><strong>12 / 12 (100%)</strong></td>
+                <td><span class="xp-gain">+110 XP</span></td>
+                <td><span class="status-badge-success">Засвоєно ✅</span></td>
               </tr>
               <tr>
-                <td><code>att_102</code></td>
+                <td><code>fc_102</code></td>
                 <td>2026-11-17 09:15</td>
                 <td>Комп'ютерні мережі та телекомунікації</td>
-                <td>Фокус-квіз</td>
-                <td><strong>7 / 10 (70%)</strong></td>
-                <td><span class="xp-gain">+45 XP</span></td>
-                <td><span class="status-badge-success">Складено ✅</span></td>
+                <td>10 карток</td>
+                <td><strong>8 / 10 (80%)</strong></td>
+                <td><span class="xp-gain">+95 XP</span></td>
+                <td><span class="status-badge-success">Засвоєно ✅</span></td>
               </tr>
             </tbody>
           </table>

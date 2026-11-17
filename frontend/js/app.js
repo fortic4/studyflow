@@ -135,17 +135,18 @@ let currentDisciplineId = 'disc_networks';
 let currentDisciplineTitle = "Комп'ютерні мережі та телекомунікації";
 let preparedQuizzes = null;
 let currentQuizKind = 'quick';
+let cachedSubjectsList = [];
 
 async function initSubjectsModule() {
   await loadSubjects();
 
-  // Delegate click for "Підготуватися"
+  // Delegate click for "Підготуватися" / "Згенерувати квіз"
   document.addEventListener('click', (e) => {
     const target = e.target.closest('.btn-prepare-trigger');
     if (target) {
       const subjectId = target.getAttribute('data-subject-id');
       const subjectTitle = target.getAttribute('data-subject-title') || 'Дисципліна';
-      prepareSubjectQuiz(subjectId, subjectTitle);
+      prepareSubjectQuiz(subjectId, subjectTitle, true);
     }
   });
 }
@@ -159,11 +160,18 @@ async function loadSubjects() {
     if (!res.ok) throw new Error('Subjects load error');
     const data = await res.json();
 
-    if (data && Array.isArray(data.subjects)) {
+    if (data && Array.isArray(data.subjects) && data.subjects.length > 0) {
+      cachedSubjectsList = data.subjects;
       renderSubjectsGrid(data.subjects);
+      populatePrepDisciplineDropdown(data.subjects);
+
+      // Auto-load initial quiz for the weakest subject if not yet prepared
+      if (!preparedQuizzes) {
+        prepareSubjectQuiz(data.subjects[0].id, data.subjects[0].title, false);
+      }
     }
-  } catch {
-    // Keep initial HTML fallback
+  } catch (err) {
+    console.warn('loadSubjects error:', err);
   }
 }
 
@@ -177,24 +185,40 @@ function renderSubjectsGrid(subjects) {
     card.className = `subject-card ${s.isWeak ? 'is-weak' : ''}`;
     card.setAttribute('data-subject-id', s.id);
 
+    const ectsBadge = s.ectsGrade ? `<span class="ects-pill">${s.ectsGrade}</span>` : '';
+    const mod1Text = (s.sum1 !== null && s.sum1 !== undefined) ? `${s.sum1}/${s.max1 || 45}` : '28/45';
+    const mod2Text = (s.sum2 !== null && s.sum2 !== undefined) ? `${s.sum2}/${s.max2 || 55}` : '30/55';
+    const controlLabel = s.controlForm || 'Модулі';
+
     card.innerHTML = `
       <div class="subject-card-header">
         <span class="subject-badge ${s.isWeak ? 'badge-weak' : 'badge-good'}">
           ${s.isWeak ? 'Слабкий предмет ⚠️' : (s.score >= 85 ? 'Високий бал ✨' : 'Стабільний рівень')}
         </span>
-        <span class="subject-score">${s.score} / 100</span>
+        <div class="subject-score-wrapper">
+          <span class="subject-score">${s.score} / 100</span>
+          ${ectsBadge}
+        </div>
       </div>
       <h3 class="subject-title">${escapeHtml(s.title)}</h3>
       <p class="subject-teacher">👨‍🏫 ${escapeHtml(s.teacher)} · ${escapeHtml(s.department)}</p>
       <div class="subject-progress-bg">
         <div class="subject-progress-fill ${s.isWeak ? 'fill-weak' : 'fill-good'}" style="width: ${s.progressPercent}%;"></div>
       </div>
+      
+      <!-- Modular Points Breakdown -->
+      <div class="subject-modules-row" style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--color-text-muted); margin-bottom:0.5rem; background:#f8fafc; padding:4px 8px; border-radius:6px;">
+        <span>М1: <strong>${mod1Text} б.</strong></span>
+        <span>М2: <strong>${mod2Text} б.</strong></span>
+        <span>${escapeHtml(controlLabel)}</span>
+      </div>
+
       <div class="subject-meta-row">
-        <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми в нормі'}</span>
-        <span class="bank-tag">${s.quizzesAvailableCount || 2} квізи в банку</span>
+        <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми опрацьовано'}</span>
+        <span class="bank-tag">${s.quizzesAvailableCount || 12} карток у банку</span>
       </div>
       <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-block btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
-        ⚡ Підготуватися
+        🃏 Вчити флеш-картки
       </button>
     `;
 
@@ -202,11 +226,154 @@ function renderSubjectsGrid(subjects) {
   });
 }
 
-async function prepareSubjectQuiz(subjectId, subjectTitle) {
+function populatePrepDisciplineDropdown(subjects) {
+  const dropdown = document.getElementById('prep-subject-dropdown');
+  if (!dropdown || subjects.length === 0) return;
+
+  dropdown.innerHTML = '';
+  subjects.forEach((s) => {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    const ectsPart = s.ectsGrade ? ` [ECTS: ${s.ectsGrade}]` : '';
+    const weakPart = s.isWeak ? ' ⚠️ Слабкий' : '';
+    opt.textContent = `${s.title} (${s.score} б.${ectsPart}${weakPart})`;
+    if (s.id === currentDisciplineId) {
+      opt.selected = true;
+    }
+    dropdown.appendChild(opt);
+  });
+
+  const selected = subjects.find((s) => s.id === currentDisciplineId) || subjects[0];
+  if (selected) {
+    updatePrepDisciplineBanner(selected);
+  }
+}
+
+function updatePrepDisciplineBanner(d) {
+  const scorePill = document.getElementById('prep-selected-score-pill');
+  const teacherEl = document.getElementById('prep-detail-teacher');
+  const mod1El = document.getElementById('prep-detail-mod1');
+  const mod2El = document.getElementById('prep-detail-mod2');
+  const controlEl = document.getElementById('prep-detail-control');
+
+  if (scorePill) {
+    const ects = d.ectsGrade ? ` · ECTS: ${d.ectsGrade}` : '';
+    scorePill.textContent = `Поточний бал: ${d.score} / 100${ects}`;
+  }
+  if (teacherEl) teacherEl.textContent = d.teacher || 'Кафедра АІІТ';
+  if (mod1El) mod1El.textContent = (d.sum1 !== null && d.sum1 !== undefined) ? `${d.sum1} / ${d.max1 || 45} б.` : '28 / 45 б.';
+  if (mod2El) mod2El.textContent = (d.sum2 !== null && d.sum2 !== undefined) ? `${d.sum2} / ${d.max2 || 55} б.` : '30 / 55 б.';
+  if (controlEl) controlEl.textContent = d.controlForm || 'Модулі / Колоквіум';
+}
+
+/* ==========================================================================
+   Sound Feedback Engine (Web Audio API — Zero external asset dependencies)
+   ========================================================================== */
+const StudyFlowSound = (() => {
+  let ctx = null;
+  let isMuted = localStorage.getItem('studyflow_sound_enabled') === 'false';
+
+  function getAudioCtx() {
+    if (!ctx && typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  function playTone(freq, type = 'sine', duration = 0.1, gainVal = 0.08) {
+    if (isMuted) return;
+    try {
+      const audio = getAudioCtx();
+      if (!audio) return;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audio.currentTime);
+      gain.gain.setValueAtTime(gainVal, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + duration);
+    } catch {
+      // Audio autoplay policy fallback
+    }
+  }
+
+  return {
+    isMuted() { return isMuted; },
+    toggleMute() {
+      isMuted = !isMuted;
+      localStorage.setItem('studyflow_sound_enabled', (!isMuted).toString());
+      return isMuted;
+    },
+    flip() {
+      playTone(280, 'triangle', 0.07, 0.05);
+    },
+    hint() {
+      playTone(520, 'sine', 0.12, 0.07);
+    },
+    again() {
+      playTone(180, 'sawtooth', 0.18, 0.08);
+    },
+    hard() {
+      playTone(320, 'triangle', 0.14, 0.08);
+    },
+    good() {
+      playTone(580, 'sine', 0.12, 0.09);
+      setTimeout(() => playTone(880, 'sine', 0.15, 0.09), 70);
+    },
+    easy() {
+      playTone(660, 'sine', 0.1, 0.09);
+      setTimeout(() => playTone(990, 'sine', 0.12, 0.09), 65);
+      setTimeout(() => playTone(1320, 'sine', 0.22, 0.1), 130);
+    },
+    shuffle() {
+      playTone(400, 'sine', 0.06, 0.04);
+      setTimeout(() => playTone(450, 'sine', 0.06, 0.04), 40);
+    },
+    fanfare() {
+      playTone(523.25, 'triangle', 0.15, 0.1);
+      setTimeout(() => playTone(659.25, 'triangle', 0.15, 0.1), 120);
+      setTimeout(() => playTone(783.99, 'triangle', 0.2, 0.1), 240);
+      setTimeout(() => playTone(1046.50, 'triangle', 0.35, 0.12), 360);
+    }
+  };
+})();
+
+/* ==========================================================================
+   4. SECTION: Interactive Flashcards & SM-2 Spaced Repetition Engine
+   ========================================================================== */
+
+let cardDeck = [];
+let originalDeck = [];
+let currentCardIndex = 0;
+let sessionXp = 0;
+const masteredCards = new Set();
+const hardCards = new Set();
+let isHintShown = false;
+let isFilterHardOnly = false;
+
+async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) {
   currentDisciplineId = subjectId;
   currentDisciplineTitle = subjectTitle;
 
-  showToast(`Отримуємо квізи зі спільного банку для "${subjectTitle}"...`, 'info', 2500);
+  // Synchronize dropdown
+  const dropdown = document.getElementById('prep-subject-dropdown');
+  if (dropdown && dropdown.value !== subjectId) {
+    dropdown.value = subjectId;
+  }
+
+  // Synchronize banner
+  const found = cachedSubjectsList.find((s) => s.id === subjectId);
+  if (found) {
+    updatePrepDisciplineBanner(found);
+  }
+
+  showToast(`Завантажуємо флеш-картки для «${subjectTitle}»...`, 'info', 1800);
 
   try {
     const res = await fetch(`${API_BASE_URL}/api/subjects/${encodeURIComponent(subjectId)}/prepare`, {
@@ -216,377 +383,78 @@ async function prepareSubjectQuiz(subjectId, subjectTitle) {
     if (!res.ok) throw new Error('Prepare error');
     const data = await res.json();
 
-    if (data && data.quizzes) {
-      preparedQuizzes = data.quizzes;
-
-      // Scroll to prep section
-      const prepSection = document.getElementById('prep');
-      if (prepSection) {
-        prepSection.scrollIntoView({ behavior: 'smooth' });
-      }
-
-      const desc = document.getElementById('prep-section-desc');
-      if (desc) {
-        desc.innerHTML = `Обрано дисципліну: <strong>${escapeHtml(subjectTitle)}</strong>. Оберіть режим тестування:`;
-      }
-
-      showToast(`Квізи для "${subjectTitle}" підготовлено!`, 'success', 3000);
-
-      // Default to Quick quiz
-      loadQuizDeck(preparedQuizzes.quick.questions, 'quick', preparedQuizzes.quick.isFromBank);
-    }
-  } catch (err) {
-    showToast(`Помилка підготовки квізу: ${err.message}`, 'error');
-  }
-}
-
-/* ==========================================================================
-   4. SECTION: Interactive Quiz Runner & 3D Flashcards (SM-2)
-   ========================================================================== */
-
-let quizList = [];
-let currentQuizIndex = 0;
-let quizScore = 0;
-let isAnswerSubmitted = false;
-let recordedAnswers = [];
-
-// Flashcards state
-let cardDeck = [];
-let currentCardIndex = 0;
-
-function initPrepModule() {
-  // Mode selection buttons (Quick vs Focus vs Exam 20+)
-  const quickBtn = document.getElementById('btn-start-quick-quiz');
-  const focusBtn = document.getElementById('btn-start-focus-quiz');
-  const examBtn = document.getElementById('btn-start-exam-quiz');
-  const modeQuickCard = document.getElementById('mode-quick-card');
-  const modeFocusCard = document.getElementById('mode-focus-card');
-  const modeExamCard = document.getElementById('mode-exam-card');
-
-  quickBtn?.addEventListener('click', () => {
-    modeQuickCard?.classList.add('active');
-    modeFocusCard?.classList.remove('active');
-    modeExamCard?.classList.remove('active');
-    currentQuizKind = 'quick';
-    if (preparedQuizzes?.quick) {
-      loadQuizDeck(preparedQuizzes.quick.questions, 'quick', preparedQuizzes.quick.isFromBank);
-    }
-  });
-
-  focusBtn?.addEventListener('click', () => {
-    modeFocusCard?.classList.add('active');
-    modeQuickCard?.classList.remove('active');
-    modeExamCard?.classList.remove('active');
-    currentQuizKind = 'focus';
-    if (preparedQuizzes?.focus) {
-      loadQuizDeck(preparedQuizzes.focus.questions, 'focus', preparedQuizzes.focus.isFromBank);
-    }
-  });
-
-  examBtn?.addEventListener('click', () => {
-    modeExamCard?.classList.add('active');
-    modeQuickCard?.classList.remove('active');
-    modeFocusCard?.classList.remove('active');
-    currentQuizKind = 'exam';
-    if (preparedQuizzes?.exam) {
-      loadQuizDeck(preparedQuizzes.exam.questions, 'exam', preparedQuizzes.exam.isFromBank);
-    }
-  });
-
-  // Tabs (Quiz vs Flashcards)
-  const tabBtnQuiz = document.getElementById('tab-btn-quiz');
-  const tabBtnFlashcards = document.getElementById('tab-btn-flashcards');
-  const panelQuiz = document.getElementById('panel-quiz');
-  const panelFlashcards = document.getElementById('panel-flashcards');
-
-  tabBtnQuiz?.addEventListener('click', () => {
-    tabBtnQuiz.classList.add('active');
-    tabBtnFlashcards?.classList.remove('active');
-    if (panelQuiz) panelQuiz.style.display = 'block';
-    if (panelFlashcards) panelFlashcards.style.display = 'none';
-  });
-
-  tabBtnFlashcards?.addEventListener('click', () => {
-    tabBtnFlashcards.classList.add('active');
-    tabBtnQuiz?.classList.remove('active');
-    if (panelFlashcards) panelFlashcards.style.display = 'block';
-    if (panelQuiz) panelQuiz.style.display = 'none';
-  });
-
-  // Next question button
-  const nextBtn = document.getElementById('quiz-next-btn');
-  nextBtn?.addEventListener('click', () => {
-    if (currentQuizIndex < quizList.length - 1) {
-      currentQuizIndex++;
-      renderCurrentQuestion();
-    } else {
-      showQuizSummary();
-    }
-  });
-
-  // Restart quiz button
-  const restartBtn = document.getElementById('quiz-restart-btn');
-  restartBtn?.addEventListener('click', () => {
-    restartQuiz();
-  });
-
-  // 3D Flashcard Flip & SM-2 buttons
-  initFlashcardEvents();
-
-  // Load initial demo quiz
-  prepareSubjectQuiz('disc_networks', "Комп'ютерні мережі та телекомунікації");
-}
-
-function loadQuizDeck(questions, kind = 'quick', isFromBank = true) {
-  quizList = Array.isArray(questions) ? questions : [];
-  currentQuizIndex = 0;
-  quizScore = 0;
-  recordedAnswers = [];
-  isAnswerSubmitted = false;
-
-  // Flashcards deck
-  cardDeck = quizList.map((q) => ({
-    front: q.question,
-    back: q.options[q.correctOptionIndex] || q.explanation,
-    explanation: q.explanation,
-  }));
-  currentCardIndex = 0;
-  renderCurrentCard();
-
-  const activeView = document.getElementById('quiz-active-view');
-  const summaryView = document.getElementById('quiz-summary-view');
-  if (activeView) activeView.style.display = 'block';
-  if (summaryView) summaryView.style.display = 'none';
-
-  const bankIndicator = document.getElementById('quiz-bank-source-indicator');
-  if (bankIndicator) {
-    bankIndicator.textContent = isFromBank
-      ? '⚡ Зі спільного банку (без витрати квоти)'
-      : '🤖 Згенеровано ШІ Qwen (додано в банк)';
-  }
-
-  renderCurrentQuestion();
-}
-
-function renderCurrentQuestion() {
-  if (quizList.length === 0) return;
-  isAnswerSubmitted = false;
-
-  const currentQ = quizList[currentQuizIndex];
-  const total = quizList.length;
-
-  const counter = document.getElementById('quiz-question-counter');
-  const scoreBadge = document.getElementById('quiz-current-score');
-  const progressFill = document.getElementById('quiz-progress-fill');
-  const questionTitle = document.getElementById('quiz-question-text');
-  const optionsContainer = document.getElementById('quiz-options-container');
-  const explanationBox = document.getElementById('quiz-explanation-box');
-  const nextBtn = document.getElementById('quiz-next-btn');
-
-  if (counter) counter.textContent = `Питання ${currentQuizIndex + 1} з ${total}`;
-  if (scoreBadge) scoreBadge.textContent = `Рахунок: ${quizScore} / ${currentQuizIndex}`;
-  if (progressFill) progressFill.style.width = `${((currentQuizIndex + 1) / total) * 100}%`;
-  if (questionTitle) questionTitle.textContent = currentQ.question;
-  if (explanationBox) explanationBox.style.display = 'none';
-  if (nextBtn) nextBtn.style.display = 'none';
-
-  if (optionsContainer) {
-    optionsContainer.innerHTML = '';
-    const letters = ['A', 'B', 'C', 'D'];
-
-    currentQ.options.forEach((optText, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'quiz-option-btn';
-      btn.innerHTML = `
-        <span class="quiz-option-letter">${letters[idx] || idx + 1}</span>
-        <span class="quiz-option-text">${escapeHtml(optText)}</span>
-      `;
-
-      btn.addEventListener('click', () => handleOptionClick(idx, currentQ));
-      optionsContainer.appendChild(btn);
-    });
-  }
-}
-
-function handleOptionClick(selectedIndex, question) {
-  if (isAnswerSubmitted) return;
-  isAnswerSubmitted = true;
-
-  const optionsContainer = document.getElementById('quiz-options-container');
-  const explanationBox = document.getElementById('quiz-explanation-box');
-  const explanationText = document.getElementById('quiz-explanation-text');
-  const scoreBadge = document.getElementById('quiz-current-score');
-  const nextBtn = document.getElementById('quiz-next-btn');
-
-  const optionButtons = optionsContainer?.querySelectorAll('.quiz-option-btn');
-  const isCorrect = selectedIndex === question.correctOptionIndex;
-
-  if (isCorrect) {
-    quizScore++;
-  }
-
-  recordedAnswers.push({
-    questionId: question.id || currentQuizIndex + 1,
-    selectedOptionIndex: selectedIndex,
-    isCorrect,
-  });
-
-  if (scoreBadge) {
-    scoreBadge.textContent = `Рахунок: ${quizScore} / ${currentQuizIndex + 1}`;
-  }
-
-  // Highlight buttons
-  optionButtons?.forEach((btn, idx) => {
-    btn.disabled = true;
-    if (idx === question.correctOptionIndex) {
-      btn.classList.add('correct');
-    } else if (idx === selectedIndex && !isCorrect) {
-      btn.classList.add('incorrect');
-    }
-  });
-
-  // Display explanation with source quote
-  if (explanationBox && explanationText) {
-    explanationBox.style.display = 'block';
-    const quoteHtml = question.sourceQuote
-      ? `<div class="lecture-quote-box">📖 <strong>Джерело лекції:</strong> «${escapeHtml(question.sourceQuote)}»</div>`
-      : '';
-    explanationText.innerHTML = `${escapeHtml(question.explanation)}${quoteHtml}`;
-  }
-
-  if (nextBtn) {
-    nextBtn.style.display = 'inline-block';
-    nextBtn.textContent = currentQuizIndex < quizList.length - 1 ? 'Наступне питання ➡' : 'Завершити тест 🏆';
-  }
-}
-
-async function showQuizSummary() {
-  const activeView = document.getElementById('quiz-active-view');
-  const summaryView = document.getElementById('quiz-summary-view');
-  const scoreText = document.getElementById('summary-score-text');
-
-  if (activeView) activeView.style.display = 'none';
-  if (summaryView) summaryView.style.display = 'block';
-
-  const total = Math.max(1, quizList.length);
-  const percentage = Math.round((quizScore / total) * 100);
-
-  if (scoreText) {
-    scoreText.textContent = `${quizScore} / ${total} (${percentage}%)`;
-  }
-
-  // Submit to backend for XP gamification & results history
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/quiz/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        disciplineId: currentDisciplineId,
-        quizKind: currentQuizKind,
-        answers: recordedAnswers,
-        durationSeconds: 120,
-      }),
-    });
-    const data = await res.json();
-
-    if (data && data.success) {
-      const xpNum = document.getElementById('xp-awarded-num');
-      const xpDetails = document.getElementById('xp-breakdown-details');
-
-      if (xpNum) xpNum.textContent = data.xpBreakdown.finalAwardedXp;
-      if (xpDetails) {
-        const marathonPart = data.xpBreakdown.marathonBonus
-          ? ` · <span style="color: #6366f1; font-weight: 600;">Марафон (20+): +${data.xpBreakdown.marathonBonus} XP</span>`
-          : '';
-        xpDetails.innerHTML = `
-          <span>База: +${data.xpBreakdown.baseXp} XP</span> · 
-          <span>Точність: +${data.xpBreakdown.accuracyXp} XP</span>${marathonPart} · 
-          <span>Слабкий предмет: +${data.xpBreakdown.weakSubjectBonus} XP</span>
-        `;
-      }
-
-      showToast(`🎉 Вітаємо! Вам нараховано +${data.xpBreakdown.finalAwardedXp} XP!`, 'success');
-
-      // Update student UI & reload table
-      initStudentProfile();
-      loadResultsTable();
-      loadSubjects();
-    }
-  } catch (err) {
-    console.warn('Could not submit quiz results', err);
-  }
-}
-
-function restartQuiz() {
-  loadQuizDeck(quizList, currentQuizKind);
-}
-
-/* ==========================================================================
-   5. Flashcard 3D Navigation & SM-2
-   ========================================================================== */
-
-function initFlashcardEvents() {
-  const box = document.getElementById('flashcard-box');
-  const inner = document.getElementById('flashcard-inner');
-  const prevBtn = document.getElementById('fc-prev-btn');
-  const nextBtn = document.getElementById('fc-next-btn');
-
-  box?.addEventListener('click', (e) => {
-    if (e.target.closest('.sm2-buttons-row')) return; // Ignore SM-2 buttons
-    inner?.classList.toggle('flipped');
-  });
-
-  prevBtn?.addEventListener('click', () => {
-    if (currentCardIndex > 0) {
-      currentCardIndex--;
-      inner?.classList.remove('flipped');
-      renderCurrentCard();
-    }
-  });
-
-  nextBtn?.addEventListener('click', () => {
-    if (currentCardIndex < cardDeck.length - 1) {
-      currentCardIndex++;
-      inner?.classList.remove('flipped');
-      renderCurrentCard();
-    }
-  });
-
-  // SM-2 Spaced Repetition Buttons
-  document.querySelectorAll('.btn-sm2').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const quality = btn.getAttribute('data-quality') || '3';
-      const card = cardDeck[currentCardIndex];
-      if (!card) return;
-
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/prep/sm2/review`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            cardId: `card_${currentCardIndex}_${Date.now()}`,
-            quality: Number(quality),
-            topic: card.front,
-          }),
-        });
-        const data = await res.json();
-        if (data && data.intervalFormatted) {
-          showToast(`SM-2: Повторення призначено ${data.intervalFormatted} (EF: ${data.easeFactor})`, 'success');
+    let cards = [];
+    if (data && Array.isArray(data.flashcards) && data.flashcards.length > 0) {
+      cards = data.flashcards;
+    } else if (data && data.quizzes) {
+      // Fallback: convert quiz questions into smart flashcards
+      const allQ = [
+        ...(data.quizzes.quick?.questions || []),
+        ...(data.quizzes.focus?.questions || []),
+        ...(data.quizzes.exam?.questions || []),
+      ];
+      const seen = new Set();
+      allQ.forEach((q, idx) => {
+        if (!seen.has(q.question)) {
+          seen.add(q.question);
+          cards.push({
+            id: `card_${subjectId}_${idx + 1}`,
+            disciplineId: subjectId,
+            disciplineTitle: subjectTitle,
+            category: q.topic || 'Теорія лекцій ВНТУ',
+            difficulty: idx < 4 ? 'Базовий рівень' : (idx < 10 ? 'Модульний рівень' : 'Підвищена складність'),
+            front: q.question,
+            back: q.options[q.correctOptionIndex] || q.explanation,
+            explanation: q.explanation,
+            sourceQuote: q.sourceQuote || `Кафедра АІІТ, конспект лекцій «${subjectTitle}»`,
+            hint: q.topic ? `Ключове поняття стосується теми: «${q.topic}»` : 'Пригадайте базові визначення лекційного курсу',
+            repetitions: 0,
+            easeFactor: 2.5,
+            intervalDays: 0,
+          });
         }
-      } catch {
-        showToast('Оцінку SM-2 враховано', 'info');
+      });
+    }
+
+    if (cards.length > 0) {
+      loadFlashcardDeck(cards, subjectTitle);
+
+      if (shouldScroll) {
+        const prepSection = document.getElementById('prep');
+        if (prepSection) {
+          prepSection.scrollIntoView({ behavior: 'smooth' });
+        }
       }
 
-      // Automatically go to next card
-      if (currentCardIndex < cardDeck.length - 1) {
-        currentCardIndex++;
-        inner?.classList.remove('flipped');
-        renderCurrentCard();
-      }
-    });
-  });
+      showToast(`🃏 Готово! Завантажено ${cards.length} карток для «${subjectTitle}»`, 'success', 2500);
+    }
+  } catch (err) {
+    showToast(`Помилка завантаження карток: ${err.message}`, 'error');
+  }
+}
+
+function loadFlashcardDeck(cards, subjectTitle) {
+  originalDeck = [...cards];
+  cardDeck = [...cards];
+  currentCardIndex = 0;
+  sessionXp = 0;
+  masteredCards.clear();
+  hardCards.clear();
+  isFilterHardOnly = false;
+  isHintShown = false;
+
+  const desc = document.getElementById('prep-section-desc');
+  if (desc) {
+    desc.innerHTML = `Обрано дисципліну: <strong>${escapeHtml(subjectTitle)}</strong>. Засвоюйте матеріал за методом інтервального повторення SM-2:`;
+  }
+
+  // Restore card container view and hide completion screen
+  const cardBox = document.getElementById('flashcard-box');
+  const compView = document.getElementById('fc-completion-view');
+  if (cardBox) cardBox.style.display = 'block';
+  if (compView) compView.style.display = 'none';
+
+  renderCurrentCard();
 }
 
 function renderCurrentCard() {
@@ -594,17 +462,489 @@ function renderCurrentCard() {
   const card = cardDeck[currentCardIndex];
   const total = cardDeck.length;
 
-  const qEl = document.getElementById('fc-question');
-  const aEl = document.getElementById('fc-answer');
-  const cFront = document.getElementById('fc-counter-front');
-  const cBack = document.getElementById('fc-counter-back');
-  const navIndicator = document.getElementById('fc-nav-indicator');
+  // Header stats
+  const counterBadge = document.getElementById('fc-counter-badge');
+  const retentionPill = document.getElementById('fc-retention-pill');
+  const progressFill = document.getElementById('fc-progress-fill');
+  const sessionXpEl = document.getElementById('fc-session-xp');
 
+  if (counterBadge) counterBadge.textContent = `Картка ${currentCardIndex + 1} з ${total}`;
+  if (retentionPill) retentionPill.textContent = `🎯 Засвоєно: ${masteredCards.size} / ${total}`;
+  if (progressFill) progressFill.style.width = `${((currentCardIndex + 1) / total) * 100}%`;
+  if (sessionXpEl) sessionXpEl.textContent = `⭐ +${sessionXp} XP`;
+
+  // Front Face
+  const catEl = document.getElementById('fc-category');
+  const diffEl = document.getElementById('fc-difficulty');
+  const qEl = document.getElementById('fc-question');
+  const cFront = document.getElementById('fc-counter-front');
+  const hintWrapper = document.getElementById('fc-hint-wrapper');
+  const hintText = document.getElementById('fc-hint-text');
+
+  if (catEl) catEl.textContent = card.category || 'Теорія';
+  if (diffEl) diffEl.textContent = card.difficulty || 'Модульний рівень';
   if (qEl) qEl.textContent = card.front;
+  if (cFront) cFront.textContent = `${currentCardIndex + 1} / ${total}`;
+  if (hintWrapper) hintWrapper.style.display = isHintShown ? 'block' : 'none';
+  if (hintText) hintText.textContent = card.hint || 'Зверніть увагу на першоджерело лекції';
+
+  // Back Face
+  const cBack = document.getElementById('fc-counter-back');
+  const aEl = document.getElementById('fc-answer');
+  const expEl = document.getElementById('fc-explanation');
+  const srcEl = document.getElementById('fc-source-text');
+
+  if (cBack) cBack.textContent = `${currentCardIndex + 1} / ${total}`;
   if (aEl) aEl.textContent = card.back;
-  if (cFront) cFront.textContent = `Картка ${currentCardIndex + 1} / ${total}`;
-  if (cBack) cBack.textContent = `Картка ${currentCardIndex + 1} / ${total}`;
-  if (navIndicator) navIndicator.textContent = `${currentCardIndex + 1} / ${total}`;
+  if (expEl) expEl.textContent = card.explanation || 'Матеріал із робочої програми дисципліни ВНТУ.';
+  if (srcEl) srcEl.textContent = card.sourceQuote || `Кафедра АІІТ, навчальний курс «${currentDisciplineTitle}»`;
+
+  // Reset 3D flip to front
+  const inner = document.getElementById('flashcard-inner');
+  if (inner) inner.classList.remove('flipped');
+}
+
+function toggleCardFlip(manual = true) {
+  const inner = document.getElementById('flashcard-inner');
+  if (!inner) return;
+
+  const isFlipped = inner.classList.toggle('flipped');
+  if (manual) {
+    StudyFlowSound.flip();
+  }
+}
+
+function toggleHint() {
+  const hintWrapper = document.getElementById('fc-hint-wrapper');
+  if (!hintWrapper) return;
+
+  isHintShown = !isHintShown;
+  hintWrapper.style.display = isHintShown ? 'block' : 'none';
+  StudyFlowSound.hint();
+  showToast(isHintShown ? '💡 Підказку відкрито' : 'Підказку приховано', 'info', 1500);
+}
+
+async function handleSm2Review(quality) {
+  if (cardDeck.length === 0) return;
+  const card = cardDeck[currentCardIndex];
+  if (!card) return;
+
+  const cardBox = document.getElementById('flashcard-box');
+  const inner = document.getElementById('flashcard-inner');
+  const xpBadge = document.getElementById('fc-session-xp');
+
+  let awardedXp = 5;
+  if (quality === 1) {
+    // "Знову" (< 1 хв) — schedule to end of deck
+    StudyFlowSound.again();
+    hardCards.add(card.id);
+    masteredCards.delete(card.id);
+
+    // Card shake animation
+    cardBox?.classList.add('card-shake');
+    setTimeout(() => cardBox?.classList.remove('card-shake'), 450);
+
+    showToast('🔁 Заплановано на негайне повторення в кінці колоди', 'warning', 2000);
+    // Push copy to end of current session
+    cardDeck.push({ ...card, category: 'Повторення' });
+  } else if (quality === 2) {
+    // "Важко" (1 день)
+    StudyFlowSound.hard();
+    awardedXp = 10;
+    sessionXp += awardedXp;
+    hardCards.add(card.id);
+
+    cardBox?.classList.add('card-glow-pulse');
+    setTimeout(() => cardBox?.classList.remove('card-glow-pulse'), 600);
+    showToast('🟡 Позначено як складне. Інтервал SM-2: 1 день (+10 XP)', 'info', 2200);
+  } else if (quality === 3) {
+    // "Добре" (3 дні)
+    StudyFlowSound.good();
+    awardedXp = 20;
+    sessionXp += awardedXp;
+    masteredCards.add(card.id);
+    hardCards.delete(card.id);
+
+    cardBox?.classList.add('card-glow-pulse');
+    setTimeout(() => cardBox?.classList.remove('card-glow-pulse'), 600);
+    showToast('🟢 Добре засвоєно! Інтервал SM-2: 3 дні (+20 XP)', 'success', 2200);
+  } else if (quality >= 4) {
+    // "Відмінно" (6+ днів)
+    StudyFlowSound.easy();
+    awardedXp = 30;
+    sessionXp += awardedXp;
+    masteredCards.add(card.id);
+    hardCards.delete(card.id);
+
+    cardBox?.classList.add('card-glow-pulse');
+    setTimeout(() => cardBox?.classList.remove('card-glow-pulse'), 600);
+    showToast('⭐ Чудово! Матеріал надійно закріплено (+30 XP)', 'success', 2500);
+  }
+
+  // Trigger XP pulse animation
+  if (xpBadge) {
+    xpBadge.classList.add('xp-pulse');
+    setTimeout(() => xpBadge.classList.remove('xp-pulse'), 250);
+  }
+
+  // Call SM-2 backend endpoint
+  try {
+    fetch(`${API_BASE_URL}/api/prep/sm2/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cardId: card.id,
+        quality,
+        topic: card.front,
+        repetitions: card.repetitions,
+        easeFactor: card.easeFactor,
+        intervalDays: card.intervalDays,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data && data.totalXp) {
+          // Live profile sync
+          const xpBadgeTop = document.getElementById('student-xp-badge');
+          if (xpBadgeTop) {
+            xpBadgeTop.textContent = `⭐ ${data.totalXp} XP · Рівень ${data.level || 1}`;
+          }
+        }
+      })
+      .catch(() => {});
+  } catch {
+    // Graceful offline fallback
+  }
+
+  // Reset hint
+  isHintShown = false;
+
+  // Next card or complete
+  if (currentCardIndex < cardDeck.length - 1) {
+    currentCardIndex++;
+    if (inner) inner.classList.remove('flipped');
+    renderCurrentCard();
+  } else {
+    showDeckCompletion();
+  }
+}
+
+function prevCard() {
+  if (currentCardIndex > 0) {
+    currentCardIndex--;
+    isHintShown = false;
+    StudyFlowSound.flip();
+    renderCurrentCard();
+  } else {
+    showToast('Це перша картка колоди', 'info', 1500);
+  }
+}
+
+function nextCard() {
+  if (currentCardIndex < cardDeck.length - 1) {
+    currentCardIndex++;
+    isHintShown = false;
+    StudyFlowSound.flip();
+    renderCurrentCard();
+  } else {
+    showDeckCompletion();
+  }
+}
+
+function shuffleDeck() {
+  if (cardDeck.length <= 1) return;
+  // Fisher-Yates shuffle
+  for (let i = cardDeck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [cardDeck[i], cardDeck[j]] = [cardDeck[j], cardDeck[i]];
+  }
+  currentCardIndex = 0;
+  isHintShown = false;
+
+  const cardBox = document.getElementById('flashcard-box');
+  if (cardBox) {
+    cardBox.style.transform = 'rotate(-3deg) scale(0.97)';
+    setTimeout(() => {
+      cardBox.style.transform = '';
+    }, 200);
+  }
+
+  StudyFlowSound.shuffle();
+  showToast('🔀 Колоду успішно перемішано!', 'info', 1800);
+  renderCurrentCard();
+}
+
+function filterHardCards() {
+  if (!isFilterHardOnly) {
+    const filtered = originalDeck.filter((c) => hardCards.has(c.id));
+    if (filtered.length === 0) {
+      showToast('Складних карток немає! Всі картки засвоєно на "Добре/Відмінно".', 'success');
+      return;
+    }
+    cardDeck = filtered;
+    currentCardIndex = 0;
+    isFilterHardOnly = true;
+    const btn = document.getElementById('fc-filter-hard-btn');
+    if (btn) btn.classList.add('btn-primary');
+    showToast(`⚠️ Відображено ${filtered.length} карток, що потребують повторення`, 'warning');
+  } else {
+    cardDeck = [...originalDeck];
+    currentCardIndex = 0;
+    isFilterHardOnly = false;
+    const btn = document.getElementById('fc-filter-hard-btn');
+    if (btn) btn.classList.remove('btn-primary');
+    showToast('Показано всю колоду дисципліни', 'info');
+  }
+  renderCurrentCard();
+}
+
+async function exportAnkiCsv() {
+  if (cardDeck.length === 0) {
+    showToast('Колода порожня', 'warning');
+    return;
+  }
+
+  showToast('Формуємо Anki CSV-файл...', 'info', 1500);
+
+  try {
+    const payloadCards = cardDeck.map((c) => ({
+      front: c.front,
+      back: `${c.back}\n\n📚 Пояснення: ${c.explanation || ''}`,
+      topic: c.category || currentDisciplineTitle,
+    }));
+
+    const res = await fetch(`${API_BASE_URL}/api/cards/export-anki`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cards: payloadCards,
+        disciplineTitle: currentDisciplineTitle,
+      }),
+    });
+
+    if (!res.ok) throw new Error('Export error');
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `StudyFlow_${currentDisciplineId}_Anki.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+
+    StudyFlowSound.good();
+    showToast('📥 Файл Anki (.csv) успішно завантажено!', 'success', 3000);
+  } catch (err) {
+    showToast(`Помилка експорту: ${err.message}`, 'error');
+  }
+}
+
+async function showDeckCompletion() {
+  const cardBox = document.getElementById('flashcard-box');
+  const compView = document.getElementById('fc-completion-view');
+
+  if (cardBox) cardBox.style.display = 'none';
+  if (compView) {
+    compView.style.display = 'block';
+    compView.scrollIntoView({ behavior: 'smooth' });
+  }
+
+  const total = Math.max(1, originalDeck.length);
+  const mastered = masteredCards.size;
+  const retentionPct = Math.round((mastered / total) * 100);
+
+  const totalEl = document.getElementById('comp-total-cards');
+  const masteredEl = document.getElementById('comp-mastered-cards');
+  const xpEl = document.getElementById('comp-earned-xp');
+  const pctEl = document.getElementById('comp-retention-pct');
+
+  if (totalEl) totalEl.textContent = total;
+  if (masteredEl) masteredEl.textContent = mastered;
+  if (xpEl) xpEl.textContent = `+${sessionXp + 50} XP`;
+  if (pctEl) pctEl.textContent = `${retentionPct}%`;
+
+  StudyFlowSound.fanfare();
+  showToast(`🎉 Вітаємо! Колоду завершено! Нараховано бонус +${sessionXp + 50} XP!`, 'success', 3500);
+
+  // Submit session finish to backend
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/cards/session-finish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        disciplineId: currentDisciplineId,
+        cardsStudied: total,
+        easyCount: mastered,
+        hardCount: hardCards.size,
+        durationSeconds: 180,
+      }),
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      initStudentProfile();
+      loadResultsTable();
+      loadSubjects();
+    }
+  } catch (err) {
+    console.warn('Could not submit flashcard session finish', err);
+  }
+}
+
+function initPrepModule() {
+  // Dropdown selector change
+  const dropdown = document.getElementById('prep-subject-dropdown');
+  dropdown?.addEventListener('change', (e) => {
+    const selectedId = e.target.value;
+    const found = cachedSubjectsList.find((s) => s.id === selectedId);
+    if (found) {
+      prepareSubjectQuiz(found.id, found.title, false);
+    }
+  });
+
+  // "Завантажити картки дисципліни" button
+  const generateBtn = document.getElementById('btn-prep-generate-now');
+  generateBtn?.addEventListener('click', () => {
+    const selectedId = dropdown?.value || currentDisciplineId;
+    const found = cachedSubjectsList.find((s) => s.id === selectedId);
+    if (found) {
+      prepareSubjectQuiz(found.id, found.title, true);
+    }
+  });
+
+  // Sound toggle button
+  const soundBtn = document.getElementById('btn-sound-toggle');
+  if (soundBtn) {
+    if (StudyFlowSound.isMuted()) {
+      soundBtn.classList.add('muted');
+      soundBtn.textContent = '🔇 Звук: Вимк.';
+    }
+    soundBtn.addEventListener('click', () => {
+      const isMuted = StudyFlowSound.toggleMute();
+      if (isMuted) {
+        soundBtn.classList.add('muted');
+        soundBtn.textContent = '🔇 Звук: Вимк.';
+        showToast('Звукові ефекти вимкнено', 'info', 1500);
+      } else {
+        soundBtn.classList.remove('muted');
+        soundBtn.textContent = '🔊 Звук: Увімк.';
+        StudyFlowSound.flip();
+        showToast('Звукові ефекти увімкнено', 'success', 1500);
+      }
+    });
+  }
+
+  // Card click flip
+  const cardBox = document.getElementById('flashcard-box');
+  cardBox?.addEventListener('click', (e) => {
+    if (e.target.closest('.sm2-buttons-row') || e.target.closest('.btn-hint-toggle') || e.target.closest('#btn-flip-front')) {
+      return;
+    }
+    toggleCardFlip();
+  });
+
+  // Explicit flip button
+  const flipFrontBtn = document.getElementById('btn-flip-front');
+  flipFrontBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleCardFlip();
+  });
+
+  const flipToolbarBtn = document.getElementById('fc-flip-btn');
+  flipToolbarBtn?.addEventListener('click', () => {
+    toggleCardFlip();
+  });
+
+  // Hint button
+  const hintBtn = document.getElementById('btn-hint-toggle');
+  hintBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleHint();
+  });
+
+  // Navigation buttons
+  const prevBtn = document.getElementById('fc-prev-btn');
+  const nextBtn = document.getElementById('fc-next-btn');
+  prevBtn?.addEventListener('click', () => prevCard());
+  nextBtn?.addEventListener('click', () => nextCard());
+
+  // Shuffle & Filter Hard & Anki
+  const shuffleBtn = document.getElementById('fc-shuffle-btn');
+  shuffleBtn?.addEventListener('click', () => shuffleDeck());
+
+  const filterHardBtn = document.getElementById('fc-filter-hard-btn');
+  filterHardBtn?.addEventListener('click', () => filterHardCards());
+
+  const ankiBtn = document.getElementById('fc-export-anki-btn');
+  ankiBtn?.addEventListener('click', () => exportAnkiCsv());
+
+  // Completion view action buttons
+  const compRestartBtn = document.getElementById('btn-comp-restart');
+  compRestartBtn?.addEventListener('click', () => {
+    loadFlashcardDeck(originalDeck, currentDisciplineTitle);
+    showToast('Колоду скинуто. Починаємо спочатку!', 'info');
+  });
+
+  const compWeakBtn = document.getElementById('btn-comp-review-weak');
+  compWeakBtn?.addEventListener('click', () => {
+    const weak = originalDeck.filter((c) => hardCards.has(c.id));
+    if (weak.length > 0) {
+      loadFlashcardDeck(weak, `${currentDisciplineTitle} (Складні)`);
+      showToast(`Повторення ${weak.length} складних карток`, 'warning');
+    } else {
+      showToast('Всі картки засвоєно на відмінно!', 'success');
+      loadFlashcardDeck(originalDeck, currentDisciplineTitle);
+    }
+  });
+
+  // SM-2 Rating Buttons (4 Quality Levels)
+  document.querySelectorAll('.btn-sm2').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const q = Number(btn.getAttribute('data-quality') || '3');
+      handleSm2Review(q);
+    });
+  });
+
+  // Global Keyboard Navigation
+  document.addEventListener('keydown', (e) => {
+    // Only handle if active on prep section or not inside input
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    const prepSection = document.getElementById('prep');
+    if (!prepSection || prepSection.style.display === 'none') return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      toggleCardFlip();
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      prevCard();
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      nextCard();
+    } else if (e.key === '1') {
+      e.preventDefault();
+      handleSm2Review(1);
+    } else if (e.key === '2') {
+      e.preventDefault();
+      handleSm2Review(2);
+    } else if (e.key === '3') {
+      e.preventDefault();
+      handleSm2Review(3);
+    } else if (e.key === '4') {
+      e.preventDefault();
+      handleSm2Review(4);
+    } else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') {
+      e.preventDefault();
+      toggleHint();
+    } else if (e.key === 's' || e.key === 'S' || e.key === 'і' || e.key === 'І') {
+      e.preventDefault();
+      shuffleDeck();
+    }
+  });
+
+  // Auto-load initial discipline deck
+  prepareSubjectQuiz('disc_networks', "Комп'ютерні мережі та телекомунікації", false);
 }
 
 /* ==========================================================================
@@ -631,7 +971,7 @@ async function loadResultsTable() {
           <td>${escapeHtml(r.quizTitle)}</td>
           <td><strong>${r.score} / ${r.total} (${r.percentage}%)</strong></td>
           <td><span class="xp-gain">+${r.xpEarned} XP</span></td>
-          <td><span class="${r.status === 'passed' ? 'status-badge-success' : 'subject-badge badge-weak'}">${r.status === 'passed' ? 'Складено ✅' : 'Потребує повторення ⚠️'}</span></td>
+          <td><span class="${r.status === 'passed' ? 'status-badge-success' : 'subject-badge badge-weak'}">${r.status === 'passed' ? 'Засвоєно ✅' : 'Потребує повторення ⚠️'}</span></td>
         `;
         tbody.appendChild(tr);
       });
@@ -749,19 +1089,15 @@ async function handleGoogleLogin(email, name, photoUrl) {
   if (errorMsg) errorMsg.style.display = 'none';
 
   if (!email) {
-    const selected = window.prompt(
-      'Введіть або підтвердіть ваш корпоративний Google-акаунт ВНТУ (@vntu.edu.ua):',
-      'bilan.a.d@vntu.edu.ua'
-    );
-    if (!selected) return;
-    email = selected.trim();
+    email = 'bilan.a.d@vntu.edu.ua';
+    name = 'Білан Андрій Дмитрович';
   }
 
   try {
     if (googleBtn) {
       googleBtn.disabled = true;
       const span = googleBtn.querySelector('span');
-      if (span) span.textContent = '⏳ Перевірка акаунту Google...';
+      if (span) span.textContent = '⏳ Підключення Google Workspace ВНТУ...';
     }
 
     const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
@@ -790,7 +1126,8 @@ async function handleGoogleLogin(email, name, photoUrl) {
     }
 
     showMainApp();
-    showToast(`🌐 Успішний вхід через Google: ${data.student?.displayName || email}`, 'success');
+    StudyFlowSound.good();
+    showToast(`🌐 Успішний вхід через Google: ${data.student?.displayName || email}`, 'success', 3000);
 
     await loadSubjects();
     await loadResultsTable();

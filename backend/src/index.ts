@@ -53,25 +53,25 @@ const studentGameState = {
 
 const studentResultsHistory: StudentResultRecord[] = [
   {
-    id: "att_101",
+    id: "fc_101",
     date: "2026-11-16 14:32",
     subjectTitle: "Веб-технології та веб-дизайн",
-    quizTitle: "Швидкий квіз: Основи HTTP",
-    score: 5,
-    total: 5,
+    quizTitle: "Флеш-картки SM-2: Основи веб-розробки (12 шт.)",
+    score: 12,
+    total: 12,
     percentage: 100,
-    xpEarned: 50,
+    xpEarned: 110,
     status: "passed",
   },
   {
-    id: "att_102",
+    id: "fc_102",
     date: "2026-11-17 09:15",
     subjectTitle: "Комп'ютерні мережі та телекомунікації",
-    quizTitle: "Фокус: Маршрутизація IPv4",
-    score: 7,
+    quizTitle: "Флеш-картки SM-2: Маршрутизація IPv4 (10 шт.)",
+    score: 8,
     total: 10,
-    percentage: 70,
-    xpEarned: 45,
+    percentage: 80,
+    xpEarned: 95,
     status: "passed",
   },
 ];
@@ -1038,8 +1038,37 @@ export const createServer = () => {
           weakTopics: disc.weakTopics,
         });
 
+        // Consolidate questions into structured, high-quality flashcards
+        const allQuestions = [...quickQuiz.questions, ...focusQuiz.questions, ...examQuiz.questions];
+        const uniqueQuestions: any[] = [];
+        const seenTexts = new Set<string>();
+        for (const q of allQuestions) {
+          const key = q.question.trim().toLowerCase();
+          if (!seenTexts.has(key)) {
+            seenTexts.add(key);
+            uniqueQuestions.push(q);
+          }
+        }
+
+        const flashcards = uniqueQuestions.map((q, idx) => ({
+          id: `card_${disc.id}_${idx + 1}`,
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          category: q.topic || "Конспект лекцій ВНТУ",
+          difficulty: idx < 4 ? "Базовий рівень" : (idx < 10 ? "Модульний рівень" : "Підвищена складність"),
+          front: q.question,
+          back: q.options[q.correctOptionIndex] || q.explanation,
+          explanation: q.explanation,
+          sourceQuote: q.sourceQuote || `Кафедра АІІТ, навчальний курс «${disc.title}»`,
+          hint: q.topic ? `Ключове поняття пов'язане з темою: «${q.topic}»` : "Зверніть увагу на базові визначення теми",
+          repetitions: 0,
+          easeFactor: 2.5,
+          intervalDays: 0,
+        }));
+
         sendJsonResponse(res, 200, {
           discipline: disc,
+          flashcards,
           quizzes: {
             quick: {
               ...quickQuiz,
@@ -1058,6 +1087,121 @@ export const createServer = () => {
             },
           },
         });
+        return;
+      }
+
+      // Flashcards SM-2 Spaced Repetition Review Endpoint
+      if (method === "POST" && cleanUrl === "/api/prep/sm2/review") {
+        const body = await parseJsonBody<{
+          cardId?: string;
+          quality: number | string;
+          topic?: string;
+          repetitions?: number;
+          easeFactor?: number;
+          intervalDays?: number;
+        }>(req);
+
+        const quality = Sm2Service.parseQuality(body.quality);
+        const calcResult = Sm2Service.calculate({
+          quality,
+          repetitions: body.repetitions || 0,
+          easeFactor: body.easeFactor || 2.5,
+          intervalDays: body.intervalDays || 0,
+        });
+
+        // XP gamification reward based on performance
+        let xpAward = 5;
+        if (quality === 2) xpAward = 10;
+        else if (quality === 3) xpAward = 20;
+        else if (quality >= 4) xpAward = 30;
+
+        studentGameState.totalXp += xpAward;
+        studentGameState.todayXpEarned += xpAward;
+        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        studentGameState.level = newLevelInfo.level;
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          ...calcResult,
+          intervalFormatted: Sm2Service.formatInterval(calcResult.intervalDays),
+          xpAwarded: xpAward,
+          totalXp: studentGameState.totalXp,
+          level: studentGameState.level,
+        });
+        return;
+      }
+
+      // Flashcard Session Finish & Mastery Summary Endpoint
+      if (method === "POST" && cleanUrl === "/api/cards/session-finish") {
+        const body = await parseJsonBody<{
+          disciplineId?: string;
+          cardsStudied: number;
+          easyCount: number;
+          hardCount: number;
+          durationSeconds?: number;
+        }>(req);
+
+        const disc = JetiqAuthService.getDisciplineById(body.disciplineId || "disc_networks");
+        const cardsCount = Math.max(1, body.cardsStudied || 1);
+        const completionXp = 50 + (body.easyCount || 0) * 5;
+
+        studentGameState.totalXp += completionXp;
+        studentGameState.todayXpEarned += completionXp;
+        studentGameState.completedQuizzesCount += 1;
+        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        studentGameState.level = newLevelInfo.level;
+
+        const mastery = Math.round(((body.easyCount || cardsCount) / cardsCount) * 100);
+
+        const resultRecord: StudentResultRecord = {
+          id: `fc_${Date.now()}`,
+          date: new Date().toISOString().replace("T", " ").substring(0, 16),
+          subjectTitle: disc ? disc.title : "Навчальна дисципліна",
+          quizTitle: `Флеш-картки SM-2 (${cardsCount} шт.)`,
+          score: body.easyCount || cardsCount,
+          total: cardsCount,
+          percentage: mastery,
+          xpEarned: completionXp,
+          status: mastery >= 60 ? "passed" : "needs_work",
+        };
+        studentResultsHistory.unshift(resultRecord);
+
+        if (disc) {
+          JetiqAuthService.updateDisciplineScore(disc.id, Math.min(100, (disc.score || 60) + 2));
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          xpAwarded: completionXp,
+          mastery,
+          game: {
+            ...studentGameState,
+            levelInfo: newLevelInfo,
+          },
+          resultRecord,
+        });
+        return;
+      }
+
+      // Flashcards Export to Anki CSV Endpoint
+      if (method === "POST" && cleanUrl === "/api/cards/export-anki") {
+        const body = await parseJsonBody<{
+          cards: Array<{ front: string; back: string; topic?: string }>;
+          disciplineTitle?: string;
+        }>(req);
+
+        const cards = Array.isArray(body.cards) ? body.cards : [];
+        const csvData = AnkiService.exportToAnkiCsv(cards, {
+          courseId: body.disciplineTitle || "StudyFlow ВНТУ",
+          defaultTags: ["StudyFlow", "VNTU", "SM2"],
+        });
+
+        res.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="StudyFlow_Anki_${Date.now()}.csv"`,
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(csvData);
         return;
       }
 
