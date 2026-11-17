@@ -124,6 +124,31 @@ async function runTests() {
     assert(!JetiqAuthService.isAuthenticated(), "User must be logged out");
   });
 
+  // 8. Google OAuth with @vntu.edu.ua domain
+  it("loginWithGoogle authenticates VNTU student account", () => {
+    const profile = JetiqAuthService.loginWithGoogle(
+      "bilan.a.d@vntu.edu.ua",
+      "Білан Андрій Дмитрович"
+    );
+    assert(profile.displayName === "Білан Андрій Дмитрович");
+    assert(profile.groupName === "1АКІТР-26б");
+    assert(profile.email === "bilan.a.d@vntu.edu.ua");
+    assert(profile.authMethod === "google");
+    assert(profile.isRealAuth === true);
+    assert(profile.disciplines.length >= 4);
+  });
+
+  // 9. Google OAuth rejects non-institutional emails
+  it("loginWithGoogle rejects non-vntu email domain", () => {
+    try {
+      JetiqAuthService.loginWithGoogle("intruder@gmail.com");
+      assert.fail("Must reject non-vntu email domain");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      assert(msg.includes("@vntu.edu.ua"), "Error must mention vntu domain");
+    }
+  });
+
   console.log("==========================================================");
   console.log(`🏁 JetIQ API Test Results: ${passed} passed, ${failed} failed`);
   console.log("==========================================================");

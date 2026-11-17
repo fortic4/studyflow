@@ -926,6 +926,52 @@ export const createServer = () => {
         return;
       }
 
+      // TASK-Q-01: Google OAuth Login (@vntu.edu.ua)
+      if (method === "POST" && cleanUrl === "/api/auth/google") {
+        const body = await parseJsonBody<{
+          email?: string;
+          name?: string;
+          photoUrl?: string;
+          credential?: string;
+        }>(req);
+
+        try {
+          if (!body.email || typeof body.email !== "string" || !body.email.trim()) {
+            sendJsonResponse(res, 400, {
+              success: false,
+              error: "MISSING_EMAIL",
+              message: "Потрібно вказати корпоративну пошту @vntu.edu.ua",
+            });
+            return;
+          }
+
+          const profile = JetiqAuthService.loginWithGoogle(
+            body.email.trim(),
+            body.name,
+            body.photoUrl
+          );
+
+          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          sendJsonResponse(res, 200, {
+            success: true,
+            authMethod: "google",
+            student: profile,
+            game: {
+              ...studentGameState,
+              levelInfo,
+            },
+          });
+        } catch (error: unknown) {
+          const msg = error instanceof Error ? error.message : "Помилка авторизації через Google";
+          sendJsonResponse(res, 403, {
+            success: false,
+            error: "GOOGLE_AUTH_FORBIDDEN",
+            message: msg,
+          });
+        }
+        return;
+      }
+
       // TASK-Q-06: Get subjects sorted from lowest score first (weakest first!)
       if (method === "GET" && cleanUrl === "/api/subjects") {
         const profile = JetiqAuthService.getStudentProfile();

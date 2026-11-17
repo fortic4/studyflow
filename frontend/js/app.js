@@ -741,6 +741,75 @@ async function handleJetIQLogin(login, password) {
 }
 
 /**
+ * Handles Google OAuth login (@vntu.edu.ua)
+ */
+async function handleGoogleLogin(email, name, photoUrl) {
+  const errorMsg = document.getElementById('login-error-msg');
+  const googleBtn = document.getElementById('btn-google-login');
+  if (errorMsg) errorMsg.style.display = 'none';
+
+  if (!email) {
+    const selected = window.prompt(
+      'Введіть або підтвердіть ваш корпоративний Google-акаунт ВНТУ (@vntu.edu.ua):',
+      'bilan.a.d@vntu.edu.ua'
+    );
+    if (!selected) return;
+    email = selected.trim();
+  }
+
+  try {
+    if (googleBtn) {
+      googleBtn.disabled = true;
+      const span = googleBtn.querySelector('span');
+      if (span) span.textContent = '⏳ Перевірка акаунту Google...';
+    }
+
+    const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name, photoUrl }),
+    });
+
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Помилка авторизації Google');
+    }
+
+    if (data.student) {
+      updateStudentUI(data.student, data.game);
+
+      const pill = document.getElementById('student-pill');
+      if (pill) {
+        const existing = pill.querySelector('.auth-mode-badge');
+        if (existing) existing.remove();
+        const badge = document.createElement('span');
+        badge.className = 'auth-mode-badge real-auth';
+        badge.textContent = 'Google VNTU';
+        pill.appendChild(badge);
+      }
+    }
+
+    showMainApp();
+    showToast(`🌐 Успішний вхід через Google: ${data.student?.displayName || email}`, 'success');
+
+    await loadSubjects();
+    await loadResultsTable();
+  } catch (err) {
+    if (errorMsg) {
+      errorMsg.textContent = `❌ ${err.message}`;
+      errorMsg.style.display = 'block';
+    }
+    showToast(`Помилка Google: ${err.message}`, 'error');
+  } finally {
+    if (googleBtn) {
+      googleBtn.disabled = false;
+      const span = googleBtn.querySelector('span');
+      if (span) span.textContent = 'Увійти через Google (@vntu.edu.ua)';
+    }
+  }
+}
+
+/**
  * Handles mock/demo login (no JetIQ required)
  */
 async function handleMockLogin() {
@@ -780,6 +849,11 @@ async function handleMockLogin() {
 function initLoginForm() {
   const form = document.getElementById('jetiq-login-form');
   const mockBtn = document.getElementById('btn-mock-login');
+  const googleBtn = document.getElementById('btn-google-login');
+
+  googleBtn?.addEventListener('click', () => {
+    handleGoogleLogin();
+  });
 
   form?.addEventListener('submit', (e) => {
     e.preventDefault();

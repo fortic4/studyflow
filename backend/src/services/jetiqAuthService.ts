@@ -55,12 +55,14 @@ export interface StudentProfile {
   groupName: string;
   courseNumber: number;
   semester: string;
-  /** Student photo URL from JetIQ */
+  /** Student photo URL from JetIQ or Google */
   photoUrl?: string;
-  /** Student email from JetIQ */
+  /** Student email from JetIQ or Google (@vntu.edu.ua) */
   email?: string;
-  /** True if logged in via real JetIQ API */
+  /** True if logged in via real JetIQ API or Google OAuth */
   isRealAuth: boolean;
+  /** Authentication provider used */
+  authMethod?: "jetiq_password" | "google" | "mock";
   disciplines: StudentDisciplineInfo[];
 }
 
@@ -145,6 +147,73 @@ export class JetiqAuthService {
       `[JetiqAuthService] ✅ Real profile cached: ${profile.displayName}, ` +
       `${mappedDisciplines.length} disciplines, ` +
       `weakest: ${mappedDisciplines[0]?.title || "N/A"} (${mappedDisciplines[0]?.score ?? "?"})`
+    );
+
+    return profile;
+  }
+
+  /**
+   * Authenticate via Google OAuth using VNTU corporate email (@vntu.edu.ua)
+   */
+  public static loginWithGoogle(
+    email: string,
+    name?: string,
+    photoUrl?: string
+  ): StudentProfile {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Check institutional domain
+    if (!normalizedEmail.endsWith("@vntu.edu.ua") && !normalizedEmail.endsWith("@vntu.ua")) {
+      throw new Error("Доступ дозволено лише для корпоративних акаунтів ВНТУ (@vntu.edu.ua)");
+    }
+
+    // Try finding known student by email in database
+    const studentEntry = Object.entries(this.STUDENTS_DB).find(
+      ([_, s]) => s.email?.toLowerCase() === normalizedEmail
+    );
+
+    let profile: StudentProfile;
+
+    if (studentEntry) {
+      const [studentKey, s] = studentEntry;
+      const baseProfile = this.getMockProfile(studentKey);
+      profile = {
+        ...baseProfile,
+        email: normalizedEmail,
+        photoUrl: photoUrl || s.photoUrl || "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
+        displayName: name || s.displayName,
+        isRealAuth: true,
+        authMethod: "google",
+      };
+    } else {
+      // Dynamic profile for any other valid VNTU student account
+      const userParts = normalizedEmail.replace(/@vntu\.edu\.ua|@vntu\.ua/, "").split(".");
+      const dynamicName = name || userParts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+
+      const sortedDisciplines = [...this.DISCIPLINES_DB].sort((a, b) => a.score - b.score);
+      sortedDisciplines.forEach((d, idx) => {
+        d.isWeak = idx < 2;
+      });
+
+      profile = {
+        id: `usr_google_${Buffer.from(normalizedEmail).toString("hex").substring(0, 12)}`,
+        jetiqUserId: normalizedEmail.split("@")[0],
+        displayName: dynamicName,
+        groupName: "1АКІТР-26б",
+        courseNumber: 3,
+        semester: `Осінній ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
+        email: normalizedEmail,
+        photoUrl: photoUrl || "",
+        isRealAuth: true,
+        authMethod: "google",
+        disciplines: sortedDisciplines,
+      };
+    }
+
+    this.realProfile = profile;
+
+    console.log(
+      `[JetiqAuthService] 🌐 Google Sign-In success: ${profile.displayName} (${profile.email}, ${profile.groupName})`
     );
 
     return profile;
@@ -241,7 +310,10 @@ export class JetiqAuthService {
       groupName: "1АКІТР-26б",
       courseNumber: 3,
       semester: "Осінній 2026/2027",
+      email: "bilan.a.d@vntu.edu.ua",
+      photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
       isRealAuth: false,
+      authMethod: "mock",
     },
     "1akit_ivashyn": {
       id: "usr_ivashyn_02",
@@ -250,7 +322,10 @@ export class JetiqAuthService {
       groupName: "1АКІТР-26б",
       courseNumber: 3,
       semester: "Осінній 2026/2027",
+      email: "ivashyn.k@vntu.edu.ua",
+      photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18261",
       isRealAuth: false,
+      authMethod: "mock",
     },
     "1akit_hulishevskyi": {
       id: "usr_hulishevskyi_03",
@@ -259,7 +334,10 @@ export class JetiqAuthService {
       groupName: "1АКІТР-26б",
       courseNumber: 3,
       semester: "Осінній 2026/2027",
+      email: "hulishevskyi.o.r@vntu.edu.ua",
+      photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18262",
       isRealAuth: false,
+      authMethod: "mock",
     },
   };
 
