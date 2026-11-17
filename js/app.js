@@ -255,15 +255,18 @@ let cardDeck = [];
 let currentCardIndex = 0;
 
 function initPrepModule() {
-  // Mode selection buttons (Quick vs Focus)
+  // Mode selection buttons (Quick vs Focus vs Exam 20+)
   const quickBtn = document.getElementById('btn-start-quick-quiz');
   const focusBtn = document.getElementById('btn-start-focus-quiz');
+  const examBtn = document.getElementById('btn-start-exam-quiz');
   const modeQuickCard = document.getElementById('mode-quick-card');
   const modeFocusCard = document.getElementById('mode-focus-card');
+  const modeExamCard = document.getElementById('mode-exam-card');
 
   quickBtn?.addEventListener('click', () => {
     modeQuickCard?.classList.add('active');
     modeFocusCard?.classList.remove('active');
+    modeExamCard?.classList.remove('active');
     currentQuizKind = 'quick';
     if (preparedQuizzes?.quick) {
       loadQuizDeck(preparedQuizzes.quick.questions, 'quick', preparedQuizzes.quick.isFromBank);
@@ -273,9 +276,20 @@ function initPrepModule() {
   focusBtn?.addEventListener('click', () => {
     modeFocusCard?.classList.add('active');
     modeQuickCard?.classList.remove('active');
+    modeExamCard?.classList.remove('active');
     currentQuizKind = 'focus';
     if (preparedQuizzes?.focus) {
       loadQuizDeck(preparedQuizzes.focus.questions, 'focus', preparedQuizzes.focus.isFromBank);
+    }
+  });
+
+  examBtn?.addEventListener('click', () => {
+    modeExamCard?.classList.add('active');
+    modeQuickCard?.classList.remove('active');
+    modeFocusCard?.classList.remove('active');
+    currentQuizKind = 'exam';
+    if (preparedQuizzes?.exam) {
+      loadQuizDeck(preparedQuizzes.exam.questions, 'exam', preparedQuizzes.exam.isFromBank);
     }
   });
 
@@ -482,9 +496,12 @@ async function showQuizSummary() {
 
       if (xpNum) xpNum.textContent = data.xpBreakdown.finalAwardedXp;
       if (xpDetails) {
+        const marathonPart = data.xpBreakdown.marathonBonus
+          ? ` · <span style="color: #6366f1; font-weight: 600;">Марафон (20+): +${data.xpBreakdown.marathonBonus} XP</span>`
+          : '';
         xpDetails.innerHTML = `
           <span>База: +${data.xpBreakdown.baseXp} XP</span> · 
-          <span>Точність: +${data.xpBreakdown.accuracyXp} XP</span> · 
+          <span>Точність: +${data.xpBreakdown.accuracyXp} XP</span>${marathonPart} · 
           <span>Слабкий предмет: +${data.xpBreakdown.weakSubjectBonus} XP</span>
         `;
       }
@@ -625,13 +642,178 @@ async function loadResultsTable() {
 }
 
 /* ==========================================================================
-   7. Application Entry Point
+   7. JetIQ Login (TASK-Q-01)
+   ========================================================================== */
+
+/**
+ * Shows the main app sections and hides the login form
+ */
+function showMainApp() {
+  const loginSection = document.getElementById('jetiq-login-section');
+  const heroSection = document.getElementById('hero-section');
+  const sections = document.querySelectorAll('.feature-section:not(.jetiq-login-section)');
+
+  if (loginSection) loginSection.style.display = 'none';
+  if (heroSection) heroSection.style.display = '';
+
+  sections.forEach((s) => {
+    s.style.display = '';
+  });
+}
+
+/**
+ * Hides main app and shows login form
+ */
+function showLoginForm() {
+  const loginSection = document.getElementById('jetiq-login-section');
+  const heroSection = document.getElementById('hero-section');
+  const sections = document.querySelectorAll('.feature-section:not(.jetiq-login-section)');
+
+  if (loginSection) loginSection.style.display = '';
+  if (heroSection) heroSection.style.display = 'none';
+
+  sections.forEach((s) => {
+    s.style.display = 'none';
+  });
+}
+
+/**
+ * Handles real JetIQ API login
+ */
+async function handleJetIQLogin(login, password) {
+  const errorMsg = document.getElementById('login-error-msg');
+  const btn = document.getElementById('btn-jetiq-login');
+
+  if (errorMsg) errorMsg.style.display = 'none';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ Автентифікація через JetIQ...';
+  }
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/auth/jetiq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ login, password }),
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || !data.success) {
+      throw new Error(data.message || 'Невірний логін або пароль');
+    }
+
+    // Success! Update UI with real student data
+    if (data.student) {
+      updateStudentUI(data.student, data.game);
+
+      // Add real auth badge to pill
+      const pill = document.getElementById('student-pill');
+      if (pill && data.student.isRealAuth) {
+        const existing = pill.querySelector('.auth-mode-badge');
+        if (existing) existing.remove();
+        const badge = document.createElement('span');
+        badge.className = 'auth-mode-badge real-auth';
+        badge.textContent = 'JetIQ';
+        pill.appendChild(badge);
+      }
+    }
+
+    showMainApp();
+    showToast(`✅ Вітаємо, ${data.student?.displayName || 'студенте'}! Дані з JetIQ завантажено.`, 'success');
+
+    // Load everything with real data
+    await loadSubjects();
+    await loadResultsTable();
+
+  } catch (err) {
+    if (errorMsg) {
+      errorMsg.textContent = `❌ ${err.message}`;
+      errorMsg.style.display = 'block';
+    }
+    showToast(`Помилка входу: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🔑 Увійти через JetIQ';
+    }
+  }
+}
+
+/**
+ * Handles mock/demo login (no JetIQ required)
+ */
+async function handleMockLogin() {
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/auth/jetiq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentId: '1akit_bilan' }),
+    });
+
+    const data = await res.json();
+    if (data.student) {
+      updateStudentUI(data.student, data.game);
+
+      // Add mock badge to pill
+      const pill = document.getElementById('student-pill');
+      if (pill) {
+        const existing = pill.querySelector('.auth-mode-badge');
+        if (existing) existing.remove();
+        const badge = document.createElement('span');
+        badge.className = 'auth-mode-badge mock-auth';
+        badge.textContent = 'Demo';
+        pill.appendChild(badge);
+      }
+    }
+
+    showMainApp();
+    showToast('🧪 Демо-режим: використовуються тестові дані 1АКІТР-26б', 'info');
+
+    await loadSubjects();
+    await loadResultsTable();
+  } catch {
+    showMainApp();
+  }
+}
+
+function initLoginForm() {
+  const form = document.getElementById('jetiq-login-form');
+  const mockBtn = document.getElementById('btn-mock-login');
+
+  form?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const login = document.getElementById('jetiq-login-input')?.value?.trim();
+    const password = document.getElementById('jetiq-password-input')?.value;
+
+    if (!login || !password) {
+      const errorMsg = document.getElementById('login-error-msg');
+      if (errorMsg) {
+        errorMsg.textContent = 'Введіть логін та пароль';
+        errorMsg.style.display = 'block';
+      }
+      return;
+    }
+
+    handleJetIQLogin(login, password);
+  });
+
+  mockBtn?.addEventListener('click', () => {
+    handleMockLogin();
+  });
+}
+
+/* ==========================================================================
+   8. Application Entry Point
    ========================================================================== */
 
 document.addEventListener('DOMContentLoaded', () => {
   checkBackendHealth();
-  initStudentProfile();
-  initSubjectsModule();
+
+  // Show login form first, hide the rest
+  showLoginForm();
+  initLoginForm();
+
+  // Pre-initialize modules (they will be shown after login)
   initPrepModule();
-  loadResultsTable();
 });

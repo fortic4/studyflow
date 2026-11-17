@@ -40,8 +40,58 @@
 
   <!-- Main Content -->
   <main class="container main-content">
+    <!-- JetIQ Login Modal (TASK-Q-01) -->
+    <section id="jetiq-login-section" class="feature-section jetiq-login-section" aria-labelledby="login-heading">
+      <div class="login-card">
+        <div class="login-header">
+          <span class="login-icon">🔐</span>
+          <h2 id="login-heading" class="section-title">Вхід через JetIQ ВНТУ</h2>
+          <p class="section-desc">Увійдіть з вашим логіном та паролем JetIQ, щоб побачити ваші реальні предмети та оцінки. Пароль не зберігається.</p>
+        </div>
+        <form id="jetiq-login-form" class="login-form" autocomplete="off">
+          <div class="form-group">
+            <label for="jetiq-login-input" class="form-label">Логін JetIQ</label>
+            <input
+              type="text"
+              id="jetiq-login-input"
+              class="form-input"
+              placeholder="23-01-005"
+              pattern="\d{2}-\d{2}-\d{3}"
+              required
+              autocomplete="username"
+            >
+            <span class="form-hint">Формат: XX-XX-XXX (наприклад, 23-01-005)</span>
+          </div>
+          <div class="form-group">
+            <label for="jetiq-password-input" class="form-label">Пароль</label>
+            <input
+              type="password"
+              id="jetiq-password-input"
+              class="form-input"
+              placeholder="••••••"
+              required
+              autocomplete="current-password"
+            >
+            <span class="form-hint">Пароль використовується одноразово і не зберігається</span>
+          </div>
+          <div id="login-error-msg" class="login-error" style="display: none;"></div>
+          <div class="login-actions">
+            <button type="submit" class="btn btn-primary btn-block" id="btn-jetiq-login">
+              🔑 Увійти через JetIQ
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-mock-login">
+              🧪 Демо-режим (без логіну)
+            </button>
+          </div>
+        </form>
+        <div class="login-footer">
+          <span>🔒 З'єднання захищене • Пароль не зберігається в системі</span>
+        </div>
+      </div>
+    </section>
+
     <!-- Hero Section -->
-    <section class="hero" aria-labelledby="hero-title">
+    <section class="hero" aria-labelledby="hero-title" id="hero-section" style="display: none;">
       <div class="hero-tag">Офіційний стандарт тестування ВНТУ • Спільний банк квізів</div>
       <h1 id="hero-title" class="hero-title">Інтелектуальне тестування та контроль знань</h1>
       <p class="hero-subtitle">
@@ -167,12 +217,12 @@
         Оберіть тип квізу: <strong>«Швидкий»</strong> для закріплення базових знань або <strong>«Фокус»</strong> для опрацювання слабких тем перед колоквіумом.
       </p>
 
-      <!-- Prepared Quiz Mode Picker (Quick vs Focus) -->
+      <!-- Prepared Quiz Mode Picker (Quick vs Focus vs Exam 20+) -->
       <div class="quiz-modes-container" id="quiz-modes-picker">
         <div class="quiz-mode-card active" id="mode-quick-card">
           <div class="mode-badge">Швидкий квіз</div>
           <h3 class="mode-title">5 змішаних питань</h3>
-          <p class="mode-desc">Охоплює всі базові теми лекцій. Час проходження: ~3 хвилини. Нагорода: до <strong>+50 XP</strong>.</p>
+          <p class="mode-desc">Охоплює базові теми лекцій. Час: ~3 хв. Нагорода: до <strong>+50 XP</strong>.</p>
           <button type="button" class="btn btn-primary btn-sm" id="btn-start-quick-quiz">
             🚀 Розпочати «Швидкий»
           </button>
@@ -181,9 +231,18 @@
         <div class="quiz-mode-card" id="mode-focus-card">
           <div class="mode-badge badge-accent">Фокус на слабких темах</div>
           <h3 class="mode-title">10 цільових питань</h3>
-          <p class="mode-desc">Збирається зі спільного банку за темами, де у вас були помилки. Нагорода: до <strong>+90 XP</strong>.</p>
+          <p class="mode-desc">Опрацювання тем із найбільшою кількістю помилок. Нагорода: до <strong>+75 XP</strong>.</p>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-start-focus-quiz">
             🎯 Розпочати «Фокус»
+          </button>
+        </div>
+
+        <div class="quiz-mode-card" id="mode-exam-card">
+          <div class="mode-badge badge-marathon">Екзамен / Модуль (20+ питань)</div>
+          <h3 class="mode-title">20 питань (Повний курс)</h3>
+          <p class="mode-desc">Комплексна перевірка за всіма модулями семестру ВНТУ. Нагорода: до <strong>+120 XP</strong>.</p>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-start-exam-quiz">
+            🏆 Розпочати «20+ питань»
           </button>
         </div>
       </div>
