@@ -137,6 +137,7 @@ export class JetIQApiService {
     password: string
   ): Promise<JetIQStudentSession> {
     const url = `${this.BASE_URL}${this.API_PATH}?login=${encodeURIComponent(login)}&pwd=${encodeURIComponent(password)}`;
+    const formData = new URLSearchParams({ login, pwd: password });
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
@@ -149,19 +150,26 @@ export class JetIQApiService {
         headers: {
           "User-Agent": "StudyFlow-VNTU/1.0",
           "Accept": "application/json",
+          "Content-Type": "application/x-www-form-urlencoded",
         },
+        body: formData.toString(),
         signal: controller.signal,
       });
 
       if (!response.ok) {
-        throw new Error(`JetIQ returned HTTP ${response.status}`);
+        throw new Error(`JetIQ повернув HTTP ${response.status}`);
       }
 
-      const raw = (await response.json()) as JetIQLoginResponse;
+      const raw = (await response.json()) as JetIQLoginResponse & { session?: string; id?: string };
 
-      // Validate response — check for valid session
+      // Handle invalid credentials from JetIQ
+      if (raw.session === "wrong login or password" || (raw.session && raw.session.toLowerCase().includes("wrong"))) {
+        throw new Error("Невірний логін або пароль у системі JetIQ ВНТУ. Будь ласка, перевірте номер заліковки та пароль.");
+      }
+
+      // Validate response — check for valid session and id
       if (!raw.session || !raw.id) {
-        throw new Error("Invalid credentials or JetIQ returned empty session");
+        throw new Error("JetIQ не повернув ідентифікатор сесії для цього облікового запису.");
       }
 
       const session: JetIQStudentSession = {
