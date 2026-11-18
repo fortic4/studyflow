@@ -217,9 +217,14 @@ function renderSubjectsGrid(subjects) {
         <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми опрацьовано'}</span>
         <span class="bank-tag">${s.quizzesAvailableCount || 12} карток у банку</span>
       </div>
-      <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-block btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
-        🃏 Вчити флеш-картки
-      </button>
+      <div class="subject-actions-row">
+        <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
+          🃏 Флеш-картки
+        </button>
+        <button type="button" class="btn btn-outline btn-materials-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
+          📁 Матеріали (${s.materialsCount || 3})
+        </button>
+      </div>
     `;
 
     grid.appendChild(card);
@@ -991,14 +996,19 @@ async function loadResultsTable() {
 function showMainApp() {
   const loginSection = document.getElementById('jetiq-login-section');
   const heroSection = document.getElementById('hero-section');
-  const sections = document.querySelectorAll('.feature-section:not(.jetiq-login-section)');
 
   if (loginSection) loginSection.style.display = 'none';
   if (heroSection) heroSection.style.display = '';
 
-  sections.forEach((s) => {
-    s.style.display = '';
-  });
+  // Show all app-page containers and activate the first or hash-matched one
+  const pages = document.querySelectorAll('.app-page');
+  pages.forEach((p) => { p.style.display = ''; });
+
+  // Navigate to hash page or default
+  const hash = window.location.hash;
+  const hashMap = { '#/subjects': 'page-subjects', '#/materials': 'page-materials', '#/prep': 'page-prep', '#/results': 'page-results' };
+  const targetPage = hashMap[hash] || 'page-subjects';
+  navigateToPage(targetPage, false);
 }
 
 /**
@@ -1007,13 +1017,14 @@ function showMainApp() {
 function showLoginForm() {
   const loginSection = document.getElementById('jetiq-login-section');
   const heroSection = document.getElementById('hero-section');
-  const sections = document.querySelectorAll('.feature-section:not(.jetiq-login-section)');
+  const pages = document.querySelectorAll('.app-page');
 
   if (loginSection) loginSection.style.display = '';
   if (heroSection) heroSection.style.display = 'none';
 
-  sections.forEach((s) => {
-    s.style.display = 'none';
+  pages.forEach((p) => {
+    p.classList.remove('active');
+    p.style.display = 'none';
   });
 }
 
@@ -1227,4 +1238,479 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Pre-initialize modules (they will be shown after login)
   initPrepModule();
+  initPageRouter();
+  initMaterialsModule();
 });
+
+
+/* ==========================================================================
+   9. Multi-Page SPA Router
+   ========================================================================== */
+
+function navigateToPage(pageId, updateHash = true) {
+  const pages = document.querySelectorAll('.app-page');
+  const navLinks = document.querySelectorAll('.nav-link[data-page]');
+
+  pages.forEach((p) => p.classList.remove('active'));
+  navLinks.forEach((l) => l.classList.remove('active'));
+
+  const targetPage = document.getElementById(pageId);
+  if (targetPage) {
+    targetPage.classList.add('active');
+  }
+
+  const targetLink = document.querySelector('.nav-link[data-page="' + pageId + '"]');
+  if (targetLink) {
+    targetLink.classList.add('active');
+  }
+
+  const hashMap = {
+    'page-subjects': '#/subjects',
+    'page-materials': '#/materials',
+    'page-prep': '#/prep',
+    'page-results': '#/results',
+  };
+  if (updateHash && hashMap[pageId]) {
+    history.replaceState(null, '', hashMap[pageId]);
+  }
+
+  // Auto-load materials when switching to that page
+  if (pageId === 'page-materials' && !materialsLoaded) {
+    loadMaterials();
+  }
+}
+
+function initPageRouter() {
+  // Nav link clicks
+  document.querySelectorAll('.nav-link[data-page]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      const pageId = link.getAttribute('data-page');
+      if (pageId) navigateToPage(pageId);
+    });
+  });
+
+  // Hero CTA links and any data-nav-target buttons
+  document.addEventListener('click', (e) => {
+    const navTarget = e.target.closest('[data-nav-target]');
+    if (navTarget) {
+      e.preventDefault();
+      const pageId = navTarget.getAttribute('data-nav-target');
+      if (pageId) navigateToPage(pageId);
+    }
+
+    // Materials trigger from subject cards
+    const matTrigger = e.target.closest('.btn-materials-trigger');
+    if (matTrigger) {
+      const discId = matTrigger.getAttribute('data-subject-id');
+      navigateToPage('page-materials');
+      if (discId) filterMaterialsByDisc(discId);
+    }
+  });
+
+  // Hash change
+  window.addEventListener('hashchange', () => {
+    const hashMap = {
+      '#/subjects': 'page-subjects',
+      '#/materials': 'page-materials',
+      '#/prep': 'page-prep',
+      '#/results': 'page-results',
+    };
+    const target = hashMap[window.location.hash];
+    if (target) navigateToPage(target, false);
+  });
+}
+
+/* ==========================================================================
+   10. Teacher Materials Module
+   ========================================================================== */
+
+let materialsLoaded = false;
+let allMaterials = [];
+let currentMaterialDiscFilter = 'all';
+let currentMaterialTypeFilter = 'all';
+
+function initMaterialsModule() {
+  initJetIqMaterialSyncUI();
+  // Discipline filter pills
+  const discFilters = document.getElementById('materials-disc-filters');
+  if (discFilters) {
+    discFilters.addEventListener('click', (e) => {
+      const pill = e.target.closest('.filter-pill');
+      if (!pill) return;
+      discFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      currentMaterialDiscFilter = pill.getAttribute('data-disc') || 'all';
+      renderFilteredMaterials();
+    });
+  }
+
+  // Type filter pills
+  const typeFilters = document.getElementById('materials-type-filters');
+  if (typeFilters) {
+    typeFilters.addEventListener('click', (e) => {
+      const pill = e.target.closest('.filter-pill');
+      if (!pill) return;
+      typeFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      currentMaterialTypeFilter = pill.getAttribute('data-type') || 'all';
+      renderFilteredMaterials();
+    });
+  }
+
+  // Reader modal close buttons
+  document.getElementById('btn-reader-close')?.addEventListener('click', closeReaderModal);
+  document.getElementById('btn-reader-close-footer')?.addEventListener('click', closeReaderModal);
+
+  // Reader modal backdrop click
+  const backdrop = document.getElementById('material-reader-modal');
+  if (backdrop) {
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) closeReaderModal();
+    });
+  }
+
+  // "Learn flashcards from this material" button
+  document.getElementById('btn-reader-start-flashcards')?.addEventListener('click', () => {
+    const discId = document.getElementById('btn-reader-start-flashcards')?.getAttribute('data-disc-id');
+    closeReaderModal();
+    if (discId) {
+      const dropdown = document.getElementById('prep-subject-dropdown');
+      if (dropdown) {
+        dropdown.value = discId;
+        dropdown.dispatchEvent(new Event('change'));
+      }
+    }
+    navigateToPage('page-prep');
+    showToast('🃏 Перехід до флеш-карток за обраним матеріалом', 'info');
+  });
+}
+
+async function loadMaterials() {
+  const grid = document.getElementById('materials-grid');
+  if (!grid) return;
+
+  grid.innerHTML = '<p style="text-align:center;color:var(--color-text-muted);padding:2rem;">⏳ Завантаження матеріалів...</p>';
+
+  try {
+    const res = await fetch(API_BASE_URL + '/api/materials');
+    if (!res.ok) throw new Error('Materials fetch error');
+    const data = await res.json();
+
+    if (data && Array.isArray(data.materials)) {
+      allMaterials = data.materials;
+      materialsLoaded = true;
+      renderFilteredMaterials();
+      showToast('📚 Завантажено ' + allMaterials.length + ' матеріалів викладачів', 'success', 2500);
+    }
+  } catch (err) {
+    console.warn('loadMaterials error:', err);
+    grid.innerHTML = '<p style="text-align:center;color:var(--color-error);padding:2rem;">❌ Не вдалося завантажити матеріали. Перевірте з\'єднання з API.</p>';
+  }
+}
+
+function renderFilteredMaterials() {
+  let filtered = allMaterials;
+
+  if (currentMaterialDiscFilter !== 'all') {
+    filtered = filtered.filter((m) => m.disciplineId === currentMaterialDiscFilter);
+  }
+  if (currentMaterialTypeFilter !== 'all') {
+    filtered = filtered.filter((m) => m.type === currentMaterialTypeFilter);
+  }
+
+  renderMaterialsGrid(filtered);
+}
+
+function renderMaterialsGrid(materials) {
+  const grid = document.getElementById('materials-grid');
+  if (!grid) return;
+
+  if (materials.length === 0) {
+    grid.innerHTML = '<p style="text-align:center;color:var(--color-text-muted);padding:2rem;">🔍 Матеріалів за обраними фільтрами не знайдено.</p>';
+    return;
+  }
+
+  grid.innerHTML = '';
+  materials.forEach((m) => {
+    const card = document.createElement('div');
+    card.className = 'material-card';
+    card.setAttribute('data-material-id', m.id);
+
+    const typeClass = 'material-type-' + m.type;
+    const keyPointPreview = m.keyPoints && m.keyPoints.length > 0
+      ? '<div class="material-key-points-preview"><strong>📌 Ключові тези:</strong>' + escapeHtml(m.keyPoints[0]) + '</div>'
+      : '';
+
+    card.innerHTML =
+      '<div class="material-card-header">' +
+        '<span class="material-type-badge ' + typeClass + '">' + escapeHtml(m.typeLabel) + '</span>' +
+        '<span class="material-pages">' + escapeHtml(m.pagesOrSlides) + '</span>' +
+      '</div>' +
+      '<div class="material-discipline-tag">' + escapeHtml(m.disciplineTitle) + '</div>' +
+      '<h3 class="material-title">' + escapeHtml(m.title) + '</h3>' +
+      '<p class="material-teacher-row">👨‍🏫 ' + escapeHtml(m.teacher) + ' · ' + escapeHtml(m.semester) + '</p>' +
+      '<p class="material-summary">' + escapeHtml(m.summary) + '</p>' +
+      keyPointPreview +
+      '<div class="material-actions">' +
+        '<button type="button" class="btn btn-primary btn-read-material" data-material-id="' + m.id + '">📖 Читати матеріал</button>' +
+        '<button type="button" class="btn btn-outline btn-learn-material" data-disc-id="' + m.disciplineId + '">🃏 Картки</button>' +
+      '</div>';
+
+    grid.appendChild(card);
+  });
+
+  // Delegate clicks
+  grid.addEventListener('click', (e) => {
+    const readBtn = e.target.closest('.btn-read-material');
+    if (readBtn) {
+      const matId = readBtn.getAttribute('data-material-id');
+      if (matId) openMaterialReader(matId);
+    }
+
+    const learnBtn = e.target.closest('.btn-learn-material');
+    if (learnBtn) {
+      const discId = learnBtn.getAttribute('data-disc-id');
+      if (discId) {
+        const dropdown = document.getElementById('prep-subject-dropdown');
+        if (dropdown) {
+          dropdown.value = discId;
+          dropdown.dispatchEvent(new Event('change'));
+        }
+        navigateToPage('page-prep');
+        showToast('🃏 Перехід до флеш-карток дисципліни', 'info');
+      }
+    }
+  }, { once: false });
+}
+
+function filterMaterialsByDisc(discId) {
+  currentMaterialDiscFilter = discId;
+  // Update active filter pill
+  const discFilters = document.getElementById('materials-disc-filters');
+  if (discFilters) {
+    discFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
+    const target = discFilters.querySelector('[data-disc="' + discId + '"]');
+    if (target) target.classList.add('active');
+    else {
+      const allPill = discFilters.querySelector('[data-disc="all"]');
+      if (allPill) allPill.classList.add('active');
+      currentMaterialDiscFilter = 'all';
+    }
+  }
+  if (materialsLoaded) renderFilteredMaterials();
+  else loadMaterials();
+}
+
+async function openMaterialReader(materialId) {
+  const modal = document.getElementById('material-reader-modal');
+  if (!modal) return;
+
+  try {
+    const res = await fetch(API_BASE_URL + '/api/materials/' + materialId);
+    if (!res.ok) throw new Error('Material fetch error');
+    const data = await res.json();
+    const m = data.material;
+    if (!m) throw new Error('No material data');
+
+    // Fill modal content
+    const typeClass = 'material-type-' + m.type;
+    const badgeRow = modal.querySelector('.reader-badge-row');
+    if (badgeRow) {
+      badgeRow.innerHTML =
+        '<span class="material-type-badge ' + typeClass + '">' + escapeHtml(m.typeLabel) + '</span>' +
+        '<span class="material-pages">' + escapeHtml(m.pagesOrSlides) + '</span>';
+    }
+
+    const titleEl = document.getElementById('reader-title');
+    if (titleEl) titleEl.textContent = m.title;
+
+    const metaEl = document.getElementById('reader-meta');
+    if (metaEl) metaEl.textContent = '👨‍🏫 ' + m.teacher + ' · ' + m.disciplineTitle + ' · ' + m.semester;
+
+    const summaryEl = document.getElementById('reader-summary');
+    if (summaryEl) summaryEl.textContent = m.summary;
+
+    const kpList = document.getElementById('reader-key-points-list');
+    if (kpList && m.keyPoints) {
+      kpList.innerHTML = m.keyPoints.map((kp) => '<li>' + escapeHtml(kp) + '</li>').join('');
+    }
+
+    const contentEl = document.getElementById('reader-content-text');
+    if (contentEl) contentEl.textContent = m.content || 'Матеріал недоступний';
+
+    const fcBtn = document.getElementById('btn-reader-start-flashcards');
+    if (fcBtn) fcBtn.setAttribute('data-disc-id', m.disciplineId);
+
+    // Show modal
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    StudyFlowSound.hint();
+
+  } catch (err) {
+    showToast('❌ Не вдалось завантажити матеріал: ' + err.message, 'error');
+  }
+}
+
+function closeReaderModal() {
+  const modal = document.getElementById('material-reader-modal');
+  if (modal) {
+    modal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+}
+
+/* ==========================================================================
+   11. JetIQ Material Ingestion & Sync UI
+   ========================================================================== */
+
+function initJetIqMaterialSyncUI() {
+  const syncBtn = document.getElementById('btn-sync-jetiq-materials');
+  const openAddBtn = document.getElementById('btn-open-add-material-modal');
+  const addModal = document.getElementById('add-material-modal');
+  const closeAddBtn = document.getElementById('btn-close-add-material');
+  const cancelAddBtn = document.getElementById('btn-cancel-add-material');
+  const addForm = document.getElementById('form-add-material');
+
+  // Sync with JetIQ API
+  if (syncBtn) {
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      const originalText = syncBtn.textContent;
+      syncBtn.textContent = '⏳ Синхронізація з JetIQ API...';
+
+      try {
+        StudyFlowSound.flip();
+        showToast('🔄 З'єднання з JetIQ API та опитування навчальних журналів...', 'info', 2500);
+
+        const res = await fetch(API_BASE_URL + '/api/materials/sync-jetiq', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Помилка синхронізації з JetIQ');
+        }
+
+        StudyFlowSound.easy();
+        showToast('✅ ' + data.message, 'success', 4000);
+
+        if (Array.isArray(data.materials)) {
+          allMaterials = data.materials;
+          materialsLoaded = true;
+          renderFilteredMaterials();
+        } else {
+          await loadMaterials();
+        }
+      } catch (err) {
+        showToast('❌ Помилка синхронізації: ' + err.message, 'error');
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = originalText;
+      }
+    });
+  }
+
+  // Open Add Material Modal
+  if (openAddBtn && addModal) {
+    openAddBtn.addEventListener('click', () => {
+      addModal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+      StudyFlowSound.hint();
+    });
+  }
+
+  // Close Add Material Modal
+  function closeAddModal() {
+    if (addModal) {
+      addModal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+  }
+
+  if (closeAddBtn) closeAddBtn.addEventListener('click', closeAddModal);
+  if (cancelAddBtn) cancelAddBtn.addEventListener('click', closeAddModal);
+  if (addModal) {
+    addModal.addEventListener('click', (e) => {
+      if (e.target === addModal) closeAddModal();
+    });
+  }
+
+  // Form Submit: Ingest Material
+  if (addForm) {
+    addForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      const discSelect = document.getElementById('add-mat-disc');
+      const discId = discSelect ? discSelect.value : 'disc_networks';
+      const discTitle = discSelect && discSelect.selectedOptions[0] ? discSelect.selectedOptions[0].textContent : undefined;
+
+      const type = document.getElementById('add-mat-type')?.value || 'lecture';
+      const title = document.getElementById('add-mat-title-input')?.value?.trim();
+      const teacher = document.getElementById('add-mat-teacher')?.value?.trim();
+      const topic = document.getElementById('add-mat-topic')?.value?.trim();
+      const sourceUrl = document.getElementById('add-mat-url')?.value?.trim() || undefined;
+      const summary = document.getElementById('add-mat-summary')?.value?.trim();
+      const content = document.getElementById('add-mat-content')?.value?.trim();
+      const rawKp = document.getElementById('add-mat-keypoints')?.value || '';
+      const keyPoints = rawKp.split('\n').map((s) => s.trim()).filter(Boolean);
+
+      if (!title || !teacher || !topic || !content) {
+        showToast('Будь ласка, заповніть обов\'язкові поля', 'warning');
+        return;
+      }
+
+      const submitBtn = document.getElementById('btn-submit-add-material');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '⏳ Збереження в базу даних...';
+      }
+
+      try {
+        const payload = {
+          disciplineId: discId,
+          disciplineTitle: discTitle,
+          type,
+          title,
+          teacher,
+          topic,
+          sourceUrl,
+          summary: summary || topic,
+          content,
+          keyPoints: keyPoints.length > 0 ? keyPoints : [topic],
+        };
+
+        const res = await fetch(API_BASE_URL + '/api/materials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.message || 'Помилка збереження матеріалу');
+        }
+
+        StudyFlowSound.good();
+        showToast('✅ Матеріал «' + title + '» успішно внесено до бази знань!', 'success', 3500);
+
+        if (data.material) {
+          allMaterials.unshift(data.material);
+          renderFilteredMaterials();
+        }
+
+        addForm.reset();
+        closeAddModal();
+      } catch (err) {
+        showToast('❌ Помилка внесення матеріалу: ' + err.message, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '💾 Зберегти в базу даних';
+        }
+      }
+    });
+  }
+}

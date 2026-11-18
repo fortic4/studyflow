@@ -2324,3 +2324,56 @@ body {
   font-weight: 600;
   font-size: 0.8rem;
 }
+
+/* Multi-Page SPA */
+.app-page { display: none; }
+.app-page.active { display: block; animation: pageFadeIn .25s ease-out; }
+@keyframes pageFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.nav-link.active { color: var(--color-primary); font-weight: 700; border-bottom: 2px solid var(--color-primary); }
+.subject-actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+.subject-actions-row .btn { padding: .55rem .6rem; font-size: .82rem; text-align: center; white-space: nowrap; }
+/* Materials Filter */
+.materials-filter-bar { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 1rem 1.25rem; margin-bottom: 1.5rem; display: flex; flex-direction: column; gap: .75rem; box-shadow: var(--shadow-sm); }
+.materials-filter-row { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.filter-label { font-size: .85rem; font-weight: 700; color: var(--color-text-muted); min-width: 130px; }
+.filter-pills-group { display: flex; gap: .4rem; flex-wrap: wrap; }
+.filter-pill { background: var(--color-surface-hover); border: 1px solid var(--color-border); color: var(--color-text-main); border-radius: 980px; padding: .35rem .85rem; font-size: .82rem; font-weight: 600; cursor: pointer; transition: all var(--transition-fast); }
+.filter-pill:hover { background: var(--color-primary-light); border-color: var(--color-primary-border); color: var(--color-primary); }
+.filter-pill.active { background: var(--color-primary); border-color: var(--color-primary); color: #fff; box-shadow: 0 2px 4px rgba(37,99,235,.25); }
+/* Materials Grid */
+.materials-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.25rem; }
+.material-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 1.25rem; display: flex; flex-direction: column; transition: transform var(--transition-normal), box-shadow var(--transition-normal); box-shadow: var(--shadow-sm); position: relative; }
+.material-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-card-hover); border-color: var(--color-primary-border); }
+.material-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .75rem; }
+.material-type-badge { font-size: .75rem; font-weight: 700; padding: .25rem .6rem; border-radius: 6px; text-transform: uppercase; letter-spacing: .03em; }
+.material-type-lecture { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.material-type-presentation { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+.material-type-guideline { background: #f3e8ff; color: #7e22ce; border: 1px solid #d8b4fe; }
+.material-type-syllabus { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.material-pages { font-size: .78rem; color: var(--color-text-muted); font-weight: 500; }
+.material-discipline-tag { font-size: .8rem; font-weight: 700; color: var(--color-primary); margin-bottom: .35rem; }
+.material-title { font-size: 1.05rem; font-weight: 700; color: var(--color-text-main); line-height: 1.35; margin-bottom: .5rem; }
+.material-teacher-row { font-size: .82rem; color: var(--color-text-muted); margin-bottom: .75rem; }
+.material-summary { font-size: .85rem; color: #475569; line-height: 1.5; margin-bottom: 1rem; flex-grow: 1; }
+.material-key-points-preview { background: #f8fafc; border-left: 3px solid var(--color-primary); padding: .5rem .75rem; border-radius: 0 6px 6px 0; margin-bottom: 1rem; font-size: .8rem; color: #334155; }
+.material-key-points-preview strong { display: block; font-size: .76rem; text-transform: uppercase; color: var(--color-text-muted); margin-bottom: .2rem; }
+.material-actions { display: grid; grid-template-columns: 1.2fr 1fr; gap: .5rem; margin-top: auto; }
+.material-actions .btn { padding: .55rem .5rem; font-size: .82rem; text-align: center; }
+/* Reader Modal */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.65); backdrop-filter: blur(4px); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1.5rem; animation: modalFadeIn .2s ease-out; }
+@keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.material-reader-content { background: #fff; border-radius: var(--radius-lg); max-width: 860px; width: 100%; max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 25px 50px -12px rgba(0,0,0,.25); overflow: hidden; animation: modalSlideUp .25s ease-out; }
+@keyframes modalSlideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.reader-header { padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border); display: flex; justify-content: space-between; align-items: flex-start; background: #f8fafc; }
+.reader-badge-row { display: flex; gap: .5rem; margin-bottom: .5rem; align-items: center; }
+.reader-title { font-size: 1.25rem; font-weight: 800; color: var(--color-text-main); line-height: 1.3; }
+.reader-meta { font-size: .85rem; color: var(--color-text-muted); margin-top: .25rem; }
+.btn-close-modal { background: transparent; border: none; font-size: 1.5rem; color: var(--color-text-muted); cursor: pointer; padding: .25rem .5rem; border-radius: 6px; line-height: 1; }
+.btn-close-modal:hover { background: #e2e8f0; color: var(--color-text-main); }
+.reader-summary-box { padding: 1rem 1.5rem; background: #eff6ff; border-bottom: 1px solid #bfdbfe; font-size: .9rem; color: #1e3a8a; line-height: 1.5; }
+.reader-key-points-box { padding: 1rem 1.5rem; background: #fafaf9; border-bottom: 1px solid var(--color-border); }
+.reader-key-points-box h4 { font-size: .85rem; text-transform: uppercase; color: var(--color-text-muted); letter-spacing: .04em; margin-bottom: .5rem; }
+.reader-key-points-list { padding-left: 1.25rem; font-size: .88rem; color: var(--color-text-main); line-height: 1.5; }
+.reader-body-container { padding: 1.5rem; overflow-y: auto; flex-grow: 1; background: #fff; }
+.reader-content-text { font-family: var(--font-family); font-size: .92rem; line-height: 1.65; white-space: pre-wrap; word-wrap: break-word; color: #1e293b; margin: 0; }
+.reader-footer { padding: 1rem 1.5rem; border-top: 1px solid var(--color-border); display: flex; justify-content: flex-end; gap: .75rem; background: #f8fafc; }
