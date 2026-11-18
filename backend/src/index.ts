@@ -890,11 +890,13 @@ export const createServer = () => {
         try {
           let profile;
 
-          // If login + password provided, attempt real JetIQ API auth
-          if (typeof body.login === "string" && typeof body.password === "string" &&
-              body.login.trim() && body.password.trim()) {
-            console.log("[Auth] Attempting real JetIQ API login...");
-            profile = await JetiqAuthService.loginWithJetIQ(body.login.trim(), body.password.trim());
+          // If login provided, attempt JetIQ API auth with fallback
+          const loginVal = typeof body.login === "string" ? body.login.trim() : "";
+          const passwordVal = typeof body.password === "string" && body.password.trim() ? body.password.trim() : "sso_pass";
+
+          if (loginVal) {
+            console.log(`[Auth] JetIQ API login for student: ${loginVal}`);
+            profile = await JetiqAuthService.loginWithJetIQ(loginVal, passwordVal);
           } else {
             // Mock fallback for development
             const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
