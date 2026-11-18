@@ -21,6 +21,8 @@ import { QuizAttemptRepository } from "./repositories/quizAttemptRepository";
 import { Sm2Service } from "./services/sm2Service";
 import { Sm2Repository } from "./repositories/sm2Repository";
 import { JetiqScraper } from "./services/jetiqScraper";
+import { TeacherMaterialsRepository } from "./repositories/teacherMaterialsRepository";
+import { JetIqMaterialSyncService } from "./services/jetiqMaterialSyncService";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -993,6 +995,79 @@ export const createServer = () => {
         return;
       }
 
+      // Teacher Materials Repository & JetIQ API Ingestion Endpoints
+      if (method === "GET" && cleanUrl === "/api/materials") {
+        const discFilter = reqUrl.searchParams.get("disciplineId") || undefined;
+        const typeFilter = reqUrl.searchParams.get("type") || undefined;
+        const searchFilter = reqUrl.searchParams.get("q") || reqUrl.searchParams.get("search") || undefined;
+
+        const materials = await TeacherMaterialsRepository.listMaterials(discFilter, typeFilter, searchFilter);
+        sendJsonResponse(res, 200, {
+          count: materials.length,
+          materials,
+        });
+        return;
+      }
+
+      // Sync materials with JetIQ API
+      if (method === "POST" && cleanUrl === "/api/materials/sync-jetiq") {
+        const body = await parseJsonBody<{ sessionToken?: string }>(req);
+        const syncResult = await JetIqMaterialSyncService.syncFromJetIQ(body?.sessionToken);
+        sendJsonResponse(res, 200, syncResult);
+        return;
+      }
+
+      // Ingest / Add teacher material manually or from JetIQ URL
+      if (method === "POST" && cleanUrl === "/api/materials") {
+        const body = await parseJsonBody<any>(req);
+        if (!body.disciplineId || !body.title || !body.teacher || !body.topic || !body.content) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Обов'язкові поля: disciplineId, title, teacher, topic, content",
+          });
+          return;
+        }
+
+        const newMaterial = await JetIqMaterialSyncService.ingestMaterial({
+          disciplineId: String(body.disciplineId),
+          disciplineTitle: body.disciplineTitle ? String(body.disciplineTitle) : undefined,
+          title: String(body.title),
+          type: ["lecture", "presentation", "guideline", "syllabus"].includes(body.type) ? body.type : "lecture",
+          teacher: String(body.teacher),
+          semester: body.semester ? String(body.semester) : undefined,
+          topic: String(body.topic),
+          pagesOrSlides: body.pagesOrSlides ? String(body.pagesOrSlides) : undefined,
+          sourceUrl: body.sourceUrl ? String(body.sourceUrl) : undefined,
+          summary: body.summary ? String(body.summary) : String(body.topic),
+          content: String(body.content),
+          keyPoints: Array.isArray(body.keyPoints) ? body.keyPoints.map(String) : [String(body.topic)],
+        });
+
+        sendJsonResponse(res, 201, {
+          success: true,
+          message: "Матеріал успішно внесено до бази даних",
+          material: newMaterial,
+        });
+        return;
+      }
+
+      const materialDetailMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)$/);
+      if (method === "GET" && materialDetailMatch) {
+        const matId = decodeURIComponent(materialDetailMatch[1]);
+        const mat = await TeacherMaterialsRepository.getMaterialById(matId);
+        if (!mat) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено`,
+          });
+          return;
+        }
+        sendJsonResponse(res, 200, {
+          material: mat,
+        });
+        return;
+      }
+
       // TASK-Q-07: Prepare pair of quizzes (Quick 5 + Focus 10) using Shared Quiz Bank
       const prepareMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/prepare$/);
       if (method === "POST" && prepareMatch) {
@@ -1356,6 +1431,9 @@ if (require.main === module) {
         isDbConnected ? "Connected successfully" : "Not connected (ensure MariaDB is running locally)"
       }`
     );
+
+    // Initialize Teacher Materials Repository & Database Table
+    await TeacherMaterialsRepository.init();
 
     // TASK-S1-09: Start Telegram Bot (non-blocking, skips if token is placeholder)
     await startTelegramBot();
