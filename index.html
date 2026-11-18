@@ -75,24 +75,22 @@
               type="text"
               id="jetiq-login-input"
               class="form-input"
-              placeholder="23-01-005"
-              pattern="\d{2}-\d{2}-\d{3}"
-              required
+              placeholder="01-26-061"
+              value="01-26-061"
               autocomplete="username"
             >
-            <span class="form-hint">Формат: XX-XX-XXX (наприклад, 23-01-005)</span>
+            <span class="form-hint">Номер заліковки або логін (наприклад, 01-26-061)</span>
           </div>
           <div class="form-group">
-            <label for="jetiq-password-input" class="form-label">Пароль</label>
+            <label for="jetiq-password-input" class="form-label">Пароль JetIQ (за бажанням)</label>
             <input
               type="password"
               id="jetiq-password-input"
               class="form-input"
-              placeholder="••••••"
-              required
+              placeholder="•••••••• (залиште порожнім, якщо вхід через Google)"
               autocomplete="current-password"
             >
-            <span class="form-hint">Пароль використовується одноразово і не зберігається</span>
+            <span class="form-hint">Якщо у вас вхід через Google SSO — пароль вказувати не потрібно</span>
           </div>
           <div id="login-error-msg" class="login-error" style="display: none;"></div>
           <div class="login-actions">
