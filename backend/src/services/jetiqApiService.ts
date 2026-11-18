@@ -172,8 +172,12 @@ export class JetIQApiService {
         throw new Error("JetIQ не повернув ідентифікатор сесії для цього облікового запису.");
       }
 
+      const setCookie = response.headers.get("set-cookie") || "";
+      const phpSessMatch = setCookie.match(/PHPSESSID=([^;]+)/i);
+      const effectiveSession = phpSessMatch ? phpSessMatch[1] : (raw.session || raw.iq_sid);
+
       const session: JetIQStudentSession = {
-        sessionToken: raw.session,
+        sessionToken: effectiveSession,
         studentId: raw.id,
         displayName: raw.u_name,
         login: raw.u_login,
@@ -220,7 +224,7 @@ export class JetIQApiService {
   public static async getJournalList(
     sessionToken: string
   ): Promise<JetIQJournalEntry[]> {
-    const url = `${this.BASE_URL}${this.API_PATH}?action=journ_list`;
+    const url = `${this.BASE_URL}${this.API_PATH}?action=journ_list&session=${encodeURIComponent(sessionToken)}`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
@@ -265,7 +269,7 @@ export class JetIQApiService {
     sessionToken: string,
     cardId: number
   ): Promise<JetIQJournalView> {
-    const url = `${this.BASE_URL}${this.API_PATH}?action=journ_view&card_id=${cardId}`;
+    const url = `${this.BASE_URL}${this.API_PATH}?action=journ_view&card_id=${cardId}&session=${encodeURIComponent(sessionToken)}`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
@@ -395,5 +399,44 @@ export class JetIQApiService {
    */
   public static getActiveSessionCount(): number {
     return this.activeSessions.size;
+  }
+
+  /**
+   * Fetches academic schedule and teachers for a student group from JetIQ.
+   * Endpoint: api.php?view=g&group_id=4808&f_id=206&spring=1&days=10
+   */
+  public static async getGroupSchedule(
+    groupId: number | string = 4808,
+    facultyId: number | string = 206,
+    spring: number | boolean = 0,
+    days = 10
+  ): Promise<any> {
+    const isSpringVal = typeof spring === "boolean" ? (spring ? 1 : 0) : Number(spring) || 0;
+    const url = `${this.BASE_URL}${this.API_PATH}?view=g&group_id=${groupId}&f_id=${facultyId}&spring=${isSpringVal}&days=${days}`;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "User-Agent": "StudyFlow-VNTU/1.0",
+          "Accept": "application/json",
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`JetIQ schedule returned HTTP ${response.status}`);
+      }
+
+      return await response.json();
+    } catch (err: unknown) {
+      console.warn("[JetIQ API] Schedule fetch warning:", (err as Error).message);
+      return { sched: {} };
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 }

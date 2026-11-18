@@ -15,6 +15,7 @@ import { KnowledgeBaseRepository } from "./repositories/knowledgeBaseRepository"
 import { UserUsageRepository } from "./repositories/userUsageRepository";
 import { AiCacheRepository } from "./repositories/aiCacheRepository";
 import { JetiqAuthService } from "./services/jetiqAuthService";
+import { JetIQApiService } from "./services/jetiqApiService";
 import { QuizBankService } from "./services/quizBankService";
 import { GamificationService } from "./services/gamificationService";
 import { QuizAttemptRepository } from "./repositories/quizAttemptRepository";
@@ -994,6 +995,18 @@ export const createServer = () => {
           weakCount: profile.disciplines.filter((d) => d.isWeak).length,
           subjects: profile.disciplines,
         });
+        return;
+      }
+
+      // JetIQ API Group Schedule & Teachers Endpoint (api.php?view=g)
+      if (method === "GET" && cleanUrl === "/api/schedule") {
+        const groupId = reqUrl.searchParams.get("groupId") || reqUrl.searchParams.get("group_id") || "4808";
+        const facultyId = reqUrl.searchParams.get("facultyId") || reqUrl.searchParams.get("f_id") || "206";
+        const spring = reqUrl.searchParams.get("spring") === "1" ? 1 : 0;
+        const days = Number(reqUrl.searchParams.get("days")) || 10;
+
+        const schedule = await JetIQApiService.getGroupSchedule(groupId, facultyId, spring, days);
+        sendJsonResponse(res, 200, schedule);
         return;
       }
 
