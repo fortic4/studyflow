@@ -131,8 +131,8 @@ function updateStudentUI(student, game) {
    3. SECTION: «Мої предмети» (TASK-Q-06)
    ========================================================================== */
 
-let currentDisciplineId = 'disc_networks';
-let currentDisciplineTitle = "Комп'ютерні мережі та телекомунікації";
+let currentDisciplineId = 'disc_prog';
+let currentDisciplineTitle = 'Програмування та алгоритмічні мови';
 let preparedQuizzes = null;
 let currentQuizKind = 'quick';
 let cachedSubjectsList = [];
@@ -946,7 +946,7 @@ function initPrepModule() {
   });
 
   // Auto-load initial discipline deck
-  prepareSubjectQuiz('disc_networks', "Комп'ютерні мережі та телекомунікації", false);
+  prepareSubjectQuiz('disc_prog', 'Програмування та алгоритмічні мови', false);
 }
 
 /* ==========================================================================
@@ -1561,6 +1561,7 @@ async function loadMaterials() {
     if (data && Array.isArray(data.materials)) {
       allMaterials = data.materials;
       materialsLoaded = true;
+      updateMaterialDisciplinePills(allMaterials);
       renderFilteredMaterials();
       showToast('📚 Завантажено ' + allMaterials.length + ' матеріалів викладачів', 'success', 2500);
     }
@@ -1568,6 +1569,43 @@ async function loadMaterials() {
     console.warn('loadMaterials error:', err);
     grid.innerHTML = '<p style="text-align:center;color:var(--color-error);padding:2rem;">❌ Не вдалося завантажити матеріали. Перевірте з\'єднання з API.</p>';
   }
+}
+
+function updateMaterialDisciplinePills(materials) {
+  const container = document.getElementById('materials-disc-filters');
+  if (!container || !Array.isArray(materials) || materials.length === 0) return;
+
+  const counts = {};
+  const titles = {};
+  materials.forEach((m) => {
+    if (m.disciplineId) {
+      counts[m.disciplineId] = (counts[m.disciplineId] || 0) + 1;
+      if (!titles[m.disciplineId]) {
+        titles[m.disciplineId] = m.disciplineTitle || m.disciplineId;
+      }
+    }
+  });
+
+  const shortNames = {
+    disc_prog: 'Програмування',
+    disc_testing: 'Тестування ПЗ',
+    disc_db: 'Бази даних',
+    disc_ict: 'ІКТ та моніторинг',
+    disc_math: 'Вища математика',
+    disc_pm: 'Управління проєктами',
+    disc_robotics: 'Робототехніка',
+    disc_cloud: 'Хмарні застосунки',
+  };
+
+  let html = '<button type="button" class="filter-pill ' + (currentMaterialDiscFilter === 'all' ? 'active' : '') + '" data-disc="all">Всі предмети (' + materials.length + ')</button>';
+
+  for (const [discId, count] of Object.entries(counts)) {
+    const label = shortNames[discId] || (titles[discId] && titles[discId].length > 20 ? titles[discId].slice(0, 18) + '...' : (titles[discId] || discId));
+    const isActive = currentMaterialDiscFilter === discId ? 'active' : '';
+    html += '<button type="button" class="filter-pill ' + isActive + '" data-disc="' + escapeHtml(discId) + '">' + escapeHtml(label) + ' (' + count + ')</button>';
+  }
+
+  container.innerHTML = html;
 }
 
 function renderFilteredMaterials() {
@@ -1686,6 +1724,29 @@ async function openMaterialReader(materialId) {
     const titleEl = document.getElementById('reader-title');
     if (titleEl) titleEl.textContent = m.title;
 
+    const discBadge = document.getElementById('reader-discipline-badge');
+    if (discBadge) discBadge.textContent = m.disciplineTitle;
+
+    const teacherEl = document.getElementById('reader-teacher');
+    if (teacherEl) teacherEl.textContent = m.teacher;
+
+    const pagesEl = document.getElementById('reader-pages');
+    if (pagesEl) pagesEl.textContent = m.pagesOrSlides;
+
+    const typeBadge = document.getElementById('reader-type-badge');
+    if (typeBadge) typeBadge.textContent = m.typeLabel;
+
+    const sourceLink = document.getElementById('reader-source-link');
+    if (sourceLink) {
+      if (m.sourceUrl) {
+        sourceLink.href = m.sourceUrl;
+        sourceLink.style.display = 'inline';
+        sourceLink.textContent = m.type === 'syllabus' ? '📥 Завантажити силабус JetIQ (.PDF)' : '🔗 Офіційний репозиторій JetIQ ВНТУ';
+      } else {
+        sourceLink.style.display = 'none';
+      }
+    }
+
     const metaEl = document.getElementById('reader-meta');
     if (metaEl) metaEl.textContent = '👨‍🏫 ' + m.teacher + ' · ' + m.disciplineTitle + ' · ' + m.semester;
 
@@ -1761,6 +1822,7 @@ function initJetIqMaterialSyncUI() {
         if (Array.isArray(data.materials)) {
           allMaterials = data.materials;
           materialsLoaded = true;
+          updateMaterialDisciplinePills(allMaterials);
           renderFilteredMaterials();
         } else {
           await loadMaterials();
@@ -1805,7 +1867,7 @@ function initJetIqMaterialSyncUI() {
       e.preventDefault();
 
       const discSelect = document.getElementById('add-mat-disc');
-      const discId = discSelect ? discSelect.value : 'disc_networks';
+      const discId = discSelect ? discSelect.value : 'disc_prog';
       const discTitle = discSelect && discSelect.selectedOptions[0] ? discSelect.selectedOptions[0].textContent : undefined;
 
       const type = document.getElementById('add-mat-type')?.value || 'lecture';
