@@ -35,7 +35,316 @@ interface ScrapedSyllabus {
   pdfUrl: string;
 }
 
+export interface NnrCandidate {
+  cardId: number;
+  subject: string;
+  specCode: string;
+  course: number;
+  semester: string;
+  teacher: string;
+  department: string;
+}
+
 export class JetIqMaterialSyncService {
+  /**
+   * Searches JetIQ NNR catalog (https://iq.vntu.edu.ua/method/subj3.php) for matching discipline cards
+   */
+  public static async searchNnrCandidates(query: string): Promise<NnrCandidate[]> {
+    try {
+      const form = new URLSearchParams({ s_name: query });
+      const response = await fetch("https://iq.vntu.edu.ua/method/subj3.php", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "StudyFlow-VNTU-Sync/1.0",
+        },
+        body: form.toString(),
+      });
+      if (!response.ok) return [];
+      const html = await response.text();
+      const rows = html.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+      const candidates: NnrCandidate[] = [];
+
+      for (const r of rows) {
+        const cardMatch = r.match(/by2\.php\?card_id=(\d+)/i);
+        if (!cardMatch) continue;
+        const cardId = parseInt(cardMatch[1], 10);
+
+        const cells = (r.match(/<td[\s\S]*?<\/td>/gi) || []).map((c) =>
+          c.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+        );
+
+        if (cells.length >= 7) {
+          candidates.push({
+            cardId,
+            subject: cells[1] || query,
+            specCode: cells[2] || "",
+            course: parseInt(cells[4], 10) || 1,
+            semester: cells[5] || "",
+            teacher: cells[6] || "",
+            department: cells[7] || "",
+          });
+        }
+      }
+
+      return candidates;
+    } catch (err: unknown) {
+      console.warn(`[JetIqMaterialSync] NNR search warning for "${query}":`, (err as Error).message);
+      return [];
+    }
+  }
+
+  /**
+   * Parses official teacher materials from JetIQ by2.php HTML page
+   */
+  public static parseMaterialsFromBy2(
+    html: string,
+    nlrCardId: number,
+    studentDiscId: string,
+    studentDiscTitle: string,
+    defaultTeacher: string,
+    semester: string
+  ): TeacherMaterial[] {
+    const materials: TeacherMaterial[] = [];
+    const rows = html.match(/<tr[\s\S]*?<\/tr>/gi) || [];
+
+    for (const row of rows) {
+      if (row.includes("<th>") || (row.includes("Код") && row.includes("Назва"))) continue;
+
+      const fileMatch =
+        row.match(/href=['"](https:\/\/iq\.vntu\.edu\.ua\/method\/getfile\.php\?[^'"]+)['"]/i) ||
+        row.match(/href=['"](\/method\/getfile\.php\?[^'"]+)['"]/i);
+      const urlMatch = row.match(/href=['"](https:\/\/iq\.vntu\.edu\.ua\/method\/read_url\.php\?[^'"]+)['"]/i);
+
+      const cells = (row.match(/<td[\s\S]*?<\/td>/gi) || []).map((c) =>
+        c.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+      );
+
+      if (cells.length < 2) continue;
+
+      let title = cells[1] || "";
+      if (!title || title.length < 3) title = cells[0];
+
+      title = title.replace(/Файл-Експрес\s*Месенджер/gi, "").replace(/\s+/g, " ").trim();
+      if (!title || title.length < 4 || title.toLowerCase() === "комунікація" || title.toLowerCase() === "комунікації") {
+        continue;
+      }
+
+      const lowTitle = title.toLowerCase();
+      const rowLow = row.toLowerCase();
+
+      let type: "lecture" | "presentation" | "guideline" | "syllabus" = "guideline";
+      let typeLabel = "Методичні вказівки";
+
+      if (lowTitle.includes("лекці") || lowTitle.includes("конспект") || lowTitle.includes("workshop")) {
+        type = "lecture";
+        typeLabel = "Конспект лекції";
+      } else if (
+        lowTitle.includes(".pptx") ||
+        lowTitle.includes(".ppt") ||
+        rowLow.includes("pptx") ||
+        lowTitle.includes("презентац") ||
+        lowTitle.includes("слайд")
+      ) {
+        type = "presentation";
+        typeLabel = "Слайди PPTX";
+      } else if (lowTitle.includes("силабус") || lowTitle.includes("робоча програма") || lowTitle.includes("рпнд")) {
+        type = "syllabus";
+        typeLabel = "Офіційний силабус JetIQ";
+      } else if (
+        lowTitle.includes("лабораторн") ||
+        lowTitle.includes("лр") ||
+        lowTitle.includes("практичн") ||
+        lowTitle.includes("методичн")
+      ) {
+        type = "guideline";
+        typeLabel = "Методичні вказівки";
+      }
+
+      let sourceUrl = "";
+      if (fileMatch) {
+        sourceUrl = fileMatch[1].startsWith("http") ? fileMatch[1] : `https://iq.vntu.edu.ua${fileMatch[1]}`;
+      } else if (urlMatch) {
+        sourceUrl = urlMatch[1];
+      } else {
+        sourceUrl = `https://iq.vntu.edu.ua/method/by2.php?card_id=${nlrCardId}`;
+      }
+
+      let pagesOrSlides = "12 стор. · JetIQ ВНТУ";
+      if (type === "presentation") {
+        pagesOrSlides = "Презентація PPTX · ВНТУ";
+      } else if (sourceUrl.includes(".pdf")) {
+        pagesOrSlides = "Офіційний PDF · ВНТУ";
+      } else if (sourceUrl.includes(".zip")) {
+        pagesOrSlides = "Архів матеріалів ZIP · ВНТУ";
+      } else if (sourceUrl.includes(".docx") || sourceUrl.includes(".doc")) {
+        pagesOrSlides = "Документ DOCX · ВНТУ";
+      }
+
+      const teacher = cells[2] && cells[2].length > 4 && !cells[2].includes("Файл") ? cells[2] : defaultTeacher;
+      const resIdMatch = row.match(/res_id=(\d+)/i) || row.match(/id=(\d+)/i);
+      const resId = resIdMatch
+        ? resIdMatch[1]
+        : Math.abs(title.split("").reduce((a, b) => (a << 5) - a + b.charCodeAt(0), 0));
+      const id = `mat_jetiq_${nlrCardId}_${resId}`;
+
+      materials.push({
+        id,
+        disciplineId: studentDiscId,
+        disciplineTitle: studentDiscTitle,
+        title,
+        type,
+        typeLabel,
+        teacher,
+        semester,
+        topic: title.split(".")[0] || title,
+        pagesOrSlides,
+        sourceUrl,
+        summary: `Офіційний навчально-методичний матеріал з дисципліни «${studentDiscTitle}» викладача ${teacher} (картка JetIQ ННР № ${nlrCardId}).`,
+        content: `Вінницький національний технічний університет
+Дисципліна: ${studentDiscTitle}
+Викладач: ${teacher}
+Семестр: ${semester}
+Офіційний ресурс JetIQ (ННР № ${nlrCardId})
+Пряме посилання: ${sourceUrl}
+
+НАЗВА МАТЕРІАЛУ:
+${title}
+
+1. Призначення матеріалу:
+Матеріал призначений для засвоєння теоретичного курсу, підготовки до лабораторних робіт та модульного контролю з дисципліни «${studentDiscTitle}».
+
+2. Посилання на офіційне джерело в системі JetIQ:
+${sourceUrl}
+
+3. Рекомендації до вивчення:
+Ознайомтеся з текстом матеріалу, підготуйте відповіді на контрольні запитання та виконайте завдання для самоперевірки за допомогою інтерактивних карток StudyFlow.`,
+        keyPoints: [
+          `Офіційний навчальний матеріал: ${title}`,
+          `Викладач: ${teacher}`,
+          `Дисципліна: ${studentDiscTitle}`,
+          `Джерело: JetIQ ННР № ${nlrCardId}`,
+        ],
+        importedVia: "jetiq_api",
+        jetiqCardId: nlrCardId,
+      });
+    }
+
+    return materials;
+  }
+
+  /**
+   * Automatically discovers and syncs all real materials of the student's teachers
+   * by querying the JetIQ NNR catalog (subj3.php) and fetching by2.php resource pages.
+   */
+  public static async syncStudentTeacherMaterials(
+    sessionToken: string,
+    disciplines: Array<{ id: string; title: string; teacher: string; cardId?: number }>
+  ): Promise<number> {
+    console.log(`[JetIqMaterialSync] 🚀 Automatically discovering real teacher materials for ${disciplines.length} student disciplines...`);
+    let addedCount = 0;
+
+    for (const d of disciplines) {
+      try {
+        const cleanSubj = d.title.replace(/[`'"]/g, "");
+        let queries = [cleanSubj];
+        if (cleanSubj.includes("програмування")) queries = ["програмування", cleanSubj];
+        else if (cleanSubj.includes("графіка")) queries = ["графіка", cleanSubj];
+        else if (cleanSubj.includes("автоматизації")) queries = ["автоматизації", cleanSubj];
+        else if (cleanSubj.includes("мова")) queries = ["мова", "Іноземна мова"];
+        else if (cleanSubj.includes("спротив")) queries = ["спротив", "національного спротиву"];
+
+        let allCandidates: NnrCandidate[] = [];
+        for (const q of queries) {
+          const c = await this.searchNnrCandidates(q);
+          if (c.length > 0) {
+            allCandidates = allCandidates.concat(c);
+          }
+        }
+
+        if (allCandidates.length === 0) continue;
+
+        const surname = d.teacher.split(" ")[0].toLowerCase();
+        const cleanSubjWords = cleanSubj.toLowerCase().split(" ");
+
+        let candidatesMatchingTeacher = allCandidates.filter((c) => c.teacher.toLowerCase().includes(surname));
+        let best: NnrCandidate | undefined;
+
+        if (candidatesMatchingTeacher.length > 0) {
+          candidatesMatchingTeacher.sort((a, b) => {
+            let scoreA = 0;
+            let scoreB = 0;
+            if (a.course === 1) scoreA += 10;
+            if (b.course === 1) scoreB += 10;
+            if (a.specCode.includes("G7") || a.specCode.includes("174") || a.specCode.includes("АКІТ")) scoreA += 5;
+            if (b.specCode.includes("G7") || b.specCode.includes("174") || b.specCode.includes("АКІТ")) scoreB += 5;
+            if (a.subject.toLowerCase().includes(cleanSubjWords[0])) scoreA += 3;
+            if (b.subject.toLowerCase().includes(cleanSubjWords[0])) scoreB += 3;
+            return scoreB - scoreA;
+          });
+          best = candidatesMatchingTeacher[0];
+        } else {
+          allCandidates.sort((a, b) => {
+            let scoreA = 0;
+            let scoreB = 0;
+            if (a.course === 1) scoreA += 10;
+            if (b.course === 1) scoreB += 10;
+            if (a.specCode.includes("G7") || a.specCode.includes("174") || a.specCode.includes("АКІТ")) scoreA += 5;
+            if (b.specCode.includes("G7") || b.specCode.includes("174") || b.specCode.includes("АКІТ")) scoreB += 5;
+            return scoreB - scoreA;
+          });
+          best = allCandidates[0];
+        }
+
+        if (!best) continue;
+
+        console.log(`[JetIqMaterialSync] 📥 Loading real JetIQ materials for «${d.title}» (${d.teacher}) via NLR card #${best.cardId}...`);
+        const url = `https://iq.vntu.edu.ua/method/by2.php?card_id=${best.cardId}`;
+        const res = await fetch(url, {
+          headers: {
+            "Cookie": `PHPSESSID=${sessionToken}`,
+            "User-Agent": "StudyFlow-VNTU-Sync/1.0",
+            "Referer": "https://iq.vntu.edu.ua/",
+          },
+        });
+
+        if (!res.ok) continue;
+        const html = await res.text();
+        const parsed = this.parseMaterialsFromBy2(
+          html,
+          best.cardId,
+          d.id,
+          d.title,
+          d.teacher,
+          "Осінній 2026/2027"
+        );
+
+        for (const mat of parsed) {
+          await TeacherMaterialsRepository.saveMaterial(mat);
+          addedCount++;
+
+          // If student has multiple enrolled cards for the same subject (e.g. Вища математика 66280 & 67842),
+          // also link materials to other matching cards so both are fully populated
+          for (const otherDisc of disciplines) {
+            if (otherDisc.id !== d.id && otherDisc.title.toLowerCase().trim() === d.title.toLowerCase().trim()) {
+              const cloned: TeacherMaterial = {
+                ...mat,
+                id: `${mat.id}_${otherDisc.cardId}`,
+                disciplineId: otherDisc.id,
+              };
+              await TeacherMaterialsRepository.saveMaterial(cloned);
+            }
+          }
+        }
+
+        console.log(`[JetIqMaterialSync] ✅ Ingested ${parsed.length} official materials for «${d.title}» (${d.teacher})`);
+      } catch (err: unknown) {
+        console.warn(`[JetIqMaterialSync] Warning syncing materials for «${d.title}»:`, (err as Error).message);
+      }
+    }
+
+    return addedCount;
+  }
   /**
    * Scrapes official JetIQ syllabuses for a given specialty (default 174 - АКІТР)
    */
@@ -135,6 +444,16 @@ export class JetIqMaterialSyncService {
         teacher: d.teacher,
         cardId: d.cardId,
       }));
+    }
+
+    // 2.5 Ingest REAL teacher materials directly for the student's teachers via JetIQ NNR & by2.php
+    if (token && disciplines.length > 0) {
+      try {
+        const studentMatsCount = await this.syncStudentTeacherMaterials(token, disciplines);
+        console.log(`[JetIqMaterialSync] 🎯 Ingested ${studentMatsCount} authentic teacher materials for student disciplines.`);
+      } catch (err: unknown) {
+        console.warn("[JetIqMaterialSync] syncStudentTeacherMaterials warning:", (err as Error).message);
+      }
     }
 
     const existingMaterials = await TeacherMaterialsRepository.listMaterials();
