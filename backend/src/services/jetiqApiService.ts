@@ -151,6 +151,8 @@ export class JetIQApiService {
           "User-Agent": "StudyFlow-VNTU/1.0",
           "Accept": "application/json",
           "Content-Type": "application/x-www-form-urlencoded",
+          "Referer": "https://iq.vntu.edu.ua/",
+          "Origin": "https://iq.vntu.edu.ua",
         },
         body: formData.toString(),
         signal: controller.signal,
@@ -190,7 +192,12 @@ export class JetIQApiService {
         departmentId: raw.d_id,
         departmentName: raw.d_name,
         email: raw.email,
-        photoUrl: raw.photo_url ? `${this.BASE_URL}${raw.photo_url}` : "",
+        // photo_url from JetIQ may already be a full URL or a relative path
+        photoUrl: raw.photo_url
+          ? raw.photo_url.startsWith("http")
+            ? raw.photo_url
+            : `${this.BASE_URL}${raw.photo_url}`
+          : "",
         specialtyId: raw.spec_id,
         isCaptain: raw.captain === "1",
         facultyId: raw.f_id,
@@ -244,10 +251,16 @@ export class JetIQApiService {
         throw new Error(`JetIQ journ_list returned HTTP ${response.status}`);
       }
 
-      const data = (await response.json()) as JetIQJournalEntry[];
+      const raw: unknown = await response.json();
 
-      if (!Array.isArray(data)) {
-        console.warn("[JetIQ API] journ_list response is not an array, returning empty");
+      // JetIQ returns an object with numeric keys {0:{...},1:{...}} — NOT an array
+      let data: JetIQJournalEntry[];
+      if (Array.isArray(raw)) {
+        data = raw as JetIQJournalEntry[];
+      } else if (typeof raw === "object" && raw !== null) {
+        data = Object.values(raw as Record<string, JetIQJournalEntry>);
+      } else {
+        console.warn("[JetIQ API] journ_list unexpected response type, returning empty");
         return [];
       }
 

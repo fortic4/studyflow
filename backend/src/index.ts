@@ -889,7 +889,7 @@ export const createServer = () => {
         const body = await parseJsonBody<{ login?: string; password?: string; studentId?: string }>(req);
 
         try {
-          let profile;
+          let profile: import("./services/jetiqAuthService").StudentProfile;
 
           // If login provided, attempt JetIQ API auth with fallback
           const loginVal = typeof body.login === "string" ? body.login.trim() : "";
@@ -898,6 +898,21 @@ export const createServer = () => {
           if (loginVal) {
             console.log(`[Auth] JetIQ API login for student: ${loginVal}`);
             profile = await JetiqAuthService.loginWithJetIQ(loginVal, passwordVal);
+
+            // Auto-sync materials for student's real disciplines after successful login
+            if (profile.isRealAuth && profile.disciplines.length > 0) {
+              const session = JetIQApiService.getAnyActiveSession();
+              if (session) {
+                JetIqMaterialSyncService.syncFromJetIQ(session.sessionToken).then((r) => {
+                  console.log(
+                    `[Auth] 📚 Auto-sync after login: ${r.newMaterialsCount} new materials for ${profile.displayName}`
+                  );
+                }).catch((e: unknown) => {
+                  const msg = e instanceof Error ? e.message : String(e);
+                  console.warn(`[Auth] Auto-sync warning: ${msg}`);
+                });
+              }
+            }
           } else {
             // Mock fallback for development
             const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
