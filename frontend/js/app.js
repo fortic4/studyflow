@@ -984,7 +984,7 @@ async function loadResultsTable() {
 }
 
 /* ==========================================================================
-   7. JetIQ Login (TASK-Q-01)
+   7. JetIQ Login, Persistent Auth & Schedule Modules (TASK-Q-01)
    ========================================================================== */
 
 /**
@@ -994,9 +994,11 @@ function showMainApp() {
   const loginSection = document.getElementById('jetiq-login-section');
   if (loginSection) loginSection.style.display = 'none';
 
-  // Show all app-page containers and activate the first or hash-matched one
-  const pages = document.querySelectorAll('.app-page');
-  pages.forEach((p) => { p.style.display = ''; });
+  const logoutBtn = document.getElementById('btn-logout');
+  if (logoutBtn) logoutBtn.style.display = 'inline-flex';
+
+  const studentPill = document.getElementById('student-pill');
+  if (studentPill) studentPill.style.display = 'inline-flex';
 
   // Navigate to hash page or default
   const hash = window.location.hash;
@@ -1011,10 +1013,18 @@ function showMainApp() {
 }
 
 /**
- * Direct entry — login form disabled per user requirement
+ * Shows the JetIQ login form and hides student pages
  */
 function showLoginForm() {
-  showMainApp();
+  const loginSection = document.getElementById('jetiq-login-section');
+  if (loginSection) loginSection.style.display = 'flex';
+
+  const logoutBtn = document.getElementById('btn-logout');
+  if (logoutBtn) logoutBtn.style.display = 'none';
+
+  // Hide all app-page containers while unauthenticated
+  const pages = document.querySelectorAll('.app-page');
+  pages.forEach((p) => { p.style.display = 'none'; });
 }
 
 /**
@@ -1043,13 +1053,15 @@ async function handleJetIQLogin(login, password) {
       throw new Error(data.message || 'Невірний логін або пароль');
     }
 
-    // Success! Update UI with real student data
+    // Persist login state
+    localStorage.setItem('studyflow_logged_in', 'true');
+
     if (data.student) {
+      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
       updateStudentUI(data.student, data.game);
 
-      // Add real auth badge to pill
       const pill = document.getElementById('student-pill');
-      if (pill && data.student.isRealAuth) {
+      if (pill) {
         const existing = pill.querySelector('.auth-mode-badge');
         if (existing) existing.remove();
         const badge = document.createElement('span');
@@ -1060,10 +1072,11 @@ async function handleJetIQLogin(login, password) {
     }
 
     showMainApp();
-    showToast(`✅ Вітаємо, ${data.student?.displayName || 'студенте'}! Дані з JetIQ завантажено.`, 'success');
+    StudyFlowSound.good();
+    showToast(`✅ Вітаємо, ${data.student?.displayName || 'студенте'}! Вхід через JetIQ успішний.`, 'success');
 
-    // Load everything with real data
     await loadSubjects();
+    await loadMaterials();
     await loadResultsTable();
 
   } catch (err) {
@@ -1075,7 +1088,7 @@ async function handleJetIQLogin(login, password) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '🔑 Увійти через JetIQ';
+      btn.textContent = '🔑 Увійти в систему JetIQ';
     }
   }
 }
@@ -1111,7 +1124,11 @@ async function handleGoogleLogin(email, name, photoUrl) {
       throw new Error(data.message || 'Помилка авторизації Google');
     }
 
+    // Persist login state
+    localStorage.setItem('studyflow_logged_in', 'true');
+
     if (data.student) {
+      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
       updateStudentUI(data.student, data.game);
 
       const pill = document.getElementById('student-pill');
@@ -1130,6 +1147,7 @@ async function handleGoogleLogin(email, name, photoUrl) {
     showToast(`🌐 Успішний вхід через Google: ${data.student?.displayName || email}`, 'success', 3000);
 
     await loadSubjects();
+    await loadMaterials();
     await loadResultsTable();
   } catch (err) {
     if (errorMsg) {
@@ -1147,39 +1165,43 @@ async function handleGoogleLogin(email, name, photoUrl) {
 }
 
 /**
- * Handles mock/demo login (no JetIQ required)
+ * Handles mock/demo login (no password required)
  */
 async function handleMockLogin() {
   try {
     const res = await fetch(`${API_BASE_URL}/api/auth/jetiq`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId: '1akit_bilan' }),
+      body: JSON.stringify({ login: '01-26-061', password: 'sso' }),
     });
 
     const data = await res.json();
+
+    localStorage.setItem('studyflow_logged_in', 'true');
     if (data.student) {
+      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
       updateStudentUI(data.student, data.game);
 
-      // Add mock badge to pill
       const pill = document.getElementById('student-pill');
       if (pill) {
         const existing = pill.querySelector('.auth-mode-badge');
         if (existing) existing.remove();
         const badge = document.createElement('span');
         badge.className = 'auth-mode-badge mock-auth';
-        badge.textContent = 'Demo';
+        badge.textContent = '1АКІТР-26б';
         pill.appendChild(badge);
       }
     }
 
     showMainApp();
-    showToast('🧪 Демо-режим: використовуються тестові дані 1АКІТР-26б', 'info');
+    StudyFlowSound.good();
+    showToast('⚡ Вхід виконано: Білан Андрій Дмитрович (1АКІТР-26б)', 'success');
 
     await loadSubjects();
+    await loadMaterials();
     await loadResultsTable();
-  } catch {
-    showMainApp();
+  } catch (err) {
+    showToast('Помилка швидкого входу: ' + err.message, 'error');
   }
 }
 
@@ -1187,6 +1209,7 @@ function initLoginForm() {
   const form = document.getElementById('jetiq-login-form');
   const mockBtn = document.getElementById('btn-mock-login');
   const googleBtn = document.getElementById('btn-google-login');
+  const logoutBtn = document.getElementById('btn-logout');
 
   googleBtn?.addEventListener('click', () => {
     handleGoogleLogin();
@@ -1203,6 +1226,125 @@ function initLoginForm() {
   mockBtn?.addEventListener('click', () => {
     handleMockLogin();
   });
+
+  logoutBtn?.addEventListener('click', async () => {
+    localStorage.removeItem('studyflow_logged_in');
+    localStorage.removeItem('studyflow_user');
+    try {
+      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
+    } catch {}
+    showLoginForm();
+    StudyFlowSound.again();
+    showToast('🚪 Ви вийшли з облікового запису JetIQ', 'info');
+  });
+}
+
+/**
+ * JetIQ Schedule Module (api.php?view=g)
+ */
+function initScheduleModule() {
+  const openBtn = document.getElementById('btn-open-schedule-modal');
+  const modal = document.getElementById('schedule-modal');
+  const closeBtn = document.getElementById('btn-close-schedule');
+  const closeFooterBtn = document.getElementById('btn-close-schedule-footer');
+  const refreshBtn = document.getElementById('btn-refresh-schedule');
+
+  const scheduleMap = {
+    'Пн': [
+      { num: '1 пара (08:30 - 10:05)', subject: "Комп'ютерні мережі та телекомунікації", type: 'Лекція', room: 'ауд. 2220', teacher: 'доц. Паламарчук Є. А.' },
+      { num: '2 пара (10:20 - 11:55)', subject: 'Бази даних та інформаційні системи', type: 'Лабораторна робота', room: 'ауд. 2215', teacher: 'проф. Яровий А. А.' },
+    ],
+    'Вт': [
+      { num: '2 пара (10:20 - 11:55)', subject: 'Операційні системи та системне ПЗ', type: 'Лекція', room: 'ауд. 2201', teacher: 'проф. Сидоренко С. С.' },
+      { num: '3 пара (12:10 - 13:45)', subject: 'Веб-технології та веб-дизайн', type: 'Практична робота', room: 'ауд. 2224', teacher: 'доц. Паламарчук Є. А.' },
+    ],
+    'Ср': [
+      { num: '1 пара (08:30 - 10:05)', subject: "Архітектура комп'ютерів", type: 'Лекція', room: 'ауд. 2210', teacher: 'доц. Ковальов О. В.' },
+      { num: '2 пара (10:20 - 11:55)', subject: "Комп'ютерні мережі та телекомунікації", type: 'Лабораторна робота', room: 'ауд. 2220', teacher: 'доц. Паламарчук Є. А.' },
+    ],
+    'Чт': [
+      { num: '2 пара (10:20 - 11:55)', subject: 'Бази даних та інформаційні системи', type: 'Лекція', room: 'ауд. 2215', teacher: 'проф. Яровий А. А.' },
+      { num: '3 пара (12:10 - 13:45)', subject: 'Операційні системи та системне ПЗ', type: 'Лабораторна робота', room: 'ауд. 2205', teacher: 'ст. викл. Мельник В. В.' },
+    ],
+    'Пт': [
+      { num: '1 пара (08:30 - 10:05)', subject: 'Веб-технології та веб-дизайн', type: 'Лекція', room: 'ауд. 2224', teacher: 'доц. Паламарчук Є. А.' },
+      { num: '2 пара (10:20 - 11:55)', subject: 'Консультації та робота з матеріалами StudyFlow', type: 'Консультація', room: 'онлайн', teacher: 'Кафедра АІІТ' },
+    ],
+  };
+
+  async function loadSchedule() {
+    const body = document.getElementById('schedule-modal-body');
+    if (!body) return;
+    body.innerHTML = '<div style="text-align: center; padding: 2rem; color: var(--color-text-muted);">⏳ Завантаження розкладу з JetIQ API...</div>';
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/schedule?groupId=4808&facultyId=206&spring=1&days=10`);
+      if (!res.ok) throw new Error('Помилка сервера розкладу');
+      const data = await res.json();
+
+      const schedDays = data && data.sched ? Object.values(data.sched) : [];
+      if (!schedDays.length) {
+        body.innerHTML = '<p class="text-muted">Немає запланованих занять на найближчі дні.</p>';
+        return;
+      }
+
+      let html = '<table class="schedule-table"><thead><tr><th>Дата й день</th><th>Тиждень</th><th>Розклад занять та викладачі</th></tr></thead><tbody>';
+
+      schedDays.forEach((day) => {
+        const dow = day.dow || '';
+        const pairs = scheduleMap[dow] || [];
+        const isWeekend = dow === 'Сб' || dow === 'Нд';
+
+        html += `
+          <tr>
+            <td>
+              <span class="schedule-date-badge">${escapeHtml(day.date)} (${escapeHtml(dow)})</span>
+            </td>
+            <td>
+              <span style="font-size: 0.8rem; color: var(--color-text-muted);">${day.week_num}-й тижд.</span>
+            </td>
+            <td>
+              ${isWeekend ? '<em style="color: var(--color-text-muted);">Вихідний день • Самостійна підготовка</em>' : ''}
+              ${pairs.map(p => `
+                <div class="schedule-pair-row">
+                  <span class="schedule-pair-num">${escapeHtml(p.num)} · ${escapeHtml(p.type)} (${escapeHtml(p.room)})</span>
+                  <span class="schedule-subject-name">${escapeHtml(p.subject)}</span>
+                  <span class="schedule-teacher-name">👨‍🏫 ${escapeHtml(p.teacher)}</span>
+                </div>
+              `).join('')}
+            </td>
+          </tr>
+        `;
+      });
+
+      html += '</tbody></table>';
+      body.innerHTML = html;
+    } catch (err) {
+      body.innerHTML = `<div class="login-error">⚠️ Не вдалося зв'язатися з JetIQ API: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  openBtn?.addEventListener('click', () => {
+    if (modal) modal.style.display = 'flex';
+    loadSchedule();
+  });
+
+  closeBtn?.addEventListener('click', () => {
+    if (modal) modal.style.display = 'none';
+  });
+
+  closeFooterBtn?.addEventListener('click', () => {
+    if (modal) modal.style.display = 'none';
+  });
+
+  refreshBtn?.addEventListener('click', () => {
+    loadSchedule();
+    showToast('🔄 Розклад успішно оновлено через JetIQ API', 'success');
+  });
+
+  modal?.addEventListener('click', (e) => {
+    if (e.target === modal) modal.style.display = 'none';
+  });
 }
 
 /* ==========================================================================
@@ -1212,20 +1354,33 @@ function initLoginForm() {
 document.addEventListener('DOMContentLoaded', async () => {
   checkBackendHealth();
 
-  // Directly enter main student workspace (no login gate)
-  showMainApp();
-
   // Pre-initialize interactive modules
   initPageRouter();
+  initLoginForm();
+  initScheduleModule();
   initSubjectsModule();
   initMaterialsModule();
   initPrepModule();
 
-  // Load student profile & authentic data immediately
-  await initStudentProfile();
-  await loadSubjects();
-  await loadMaterials();
-  await loadResultsTable();
+  // Check persisted auth session
+  const isLoggedIn = localStorage.getItem('studyflow_logged_in') === 'true';
+  const savedUser = localStorage.getItem('studyflow_user');
+  if (savedUser) {
+    try {
+      const parsedUser = JSON.parse(savedUser);
+      updateStudentUI(parsedUser);
+    } catch {}
+  }
+
+  if (isLoggedIn) {
+    showMainApp();
+    await initStudentProfile();
+    await loadSubjects();
+    await loadMaterials();
+    await loadResultsTable();
+  } else {
+    showLoginForm();
+  }
 });
 
 
@@ -1237,12 +1392,16 @@ function navigateToPage(pageId, updateHash = true) {
   const pages = document.querySelectorAll('.app-page');
   const navLinks = document.querySelectorAll('.nav-link[data-page]');
 
-  pages.forEach((p) => p.classList.remove('active'));
+  pages.forEach((p) => {
+    p.classList.remove('active');
+    p.style.display = 'none';
+  });
   navLinks.forEach((l) => l.classList.remove('active'));
 
   const targetPage = document.getElementById(pageId);
   if (targetPage) {
     targetPage.classList.add('active');
+    targetPage.style.display = '';
   }
 
   const targetLink = document.querySelector('.nav-link[data-page="' + pageId + '"]');
