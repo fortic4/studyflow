@@ -88,16 +88,11 @@ export class TeacherMaterialsRepository {
    */
   private static async syncMemoryToDb(): Promise<void> {
     try {
-      const rows = await query<[{ count: number }]>("SELECT COUNT(*) as count FROM teacher_materials");
-      const dbCount = Number(rows[0]?.count || 0);
-
-      if (dbCount === 0) {
-        console.log(`[TeacherMaterialsRepo] Seeding ${this.memoryStore.size} authentic teacher materials into MariaDB...`);
-        for (const item of this.memoryStore.values()) {
-          await this.saveToDb(item);
-        }
-        console.log("[TeacherMaterialsRepo] ✅ Seed completed successfully.");
+      console.log(`[TeacherMaterialsRepo] Ensuring ${this.memoryStore.size} authentic teacher materials in MariaDB...`);
+      for (const item of this.memoryStore.values()) {
+        await this.saveToDb(item);
       }
+      console.log("[TeacherMaterialsRepo] ✅ MariaDB sync completed successfully.");
     } catch (e: unknown) {
       console.warn("[TeacherMaterialsRepo] syncMemoryToDb notice:", (e as Error).message);
     }

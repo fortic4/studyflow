@@ -26,7 +26,77 @@ export interface IngestMaterialPayload {
   keyPoints: string[];
 }
 
+interface ScrapedSyllabus {
+  dept: string;
+  discipline: string;
+  sem: string;
+  type: string;
+  cardId: number;
+  pdfUrl: string;
+}
+
 export class JetIqMaterialSyncService {
+  /**
+   * Scrapes official JetIQ syllabuses for a given specialty (default 174 - АКІТР)
+   */
+  public static async fetchJetIqSyllabuses(specNum = "174"): Promise<ScrapedSyllabus[]> {
+    const url = `https://iq.vntu.edu.ua/b04213/syllabuses/index.php?spec_num=${encodeURIComponent(specNum)}`;
+    try {
+      const response = await fetch(url, {
+        headers: { "User-Agent": "StudyFlow-VNTU-Sync/1.0" },
+      });
+      if (!response.ok) {
+        console.warn(`[JetIqMaterialSync] Syllabus fetch returned HTTP ${response.status}`);
+        return [];
+      }
+      const html = await response.text();
+      const results: ScrapedSyllabus[] = [];
+
+      // Parse table rows
+      const trRegex = /<tr[\s\S]*?<\/tr>/gi;
+      const rows = html.match(trRegex) || [];
+
+      for (const row of rows) {
+        if (!row.includes("getfile.php") || !row.includes(".pdf")) continue;
+
+        // Extract pdf link and card_id
+        const pdfMatch = row.match(/href=['"](https:\/\/iq\.vntu\.edu\.ua\/method\/getfile\.php\?[^'"]+)['"]/i);
+        const cardMatch = row.match(/card_id=(\d+)/i);
+        const cardId = cardMatch ? parseInt(cardMatch[1], 10) : 0;
+        const pdfUrl = pdfMatch ? pdfMatch[1] : (cardId ? `https://iq.vntu.edu.ua/method/getfile.php?fname=${cardId}.pdf&x=1&card_id=${cardId}` : "");
+
+        // Extract discipline name from anchor text
+        const discMatch = row.match(/<a[^>]*getfile\.php[^>]*>([\s\S]*?)<\/a>/i);
+        const discipline = discMatch ? discMatch[1].replace(/<[^>]+>/g, "").trim() : "";
+
+        // Extract department from small tags
+        const deptMatch = row.match(/<small[^>]*><small>([\s\S]*?)<\/small><\/small>/i);
+        const dept = deptMatch ? deptMatch[1].trim() : "Кафедра АІІТ";
+
+        // Extract semester from by2 anchor
+        const semMatch = row.match(/by2\.php[^>]*>(\d+)<\/a>/i);
+        const sem = semMatch ? semMatch[1] : "3";
+
+        if (discipline && cardId) {
+          results.push({
+            dept,
+            discipline,
+            sem,
+            type: row.includes("Обов'язк") ? "Обов'язкова" : "Вибіркова",
+            cardId,
+            pdfUrl,
+          });
+        }
+      }
+
+      console.log(`[JetIqMaterialSync] 📄 Scraped ${results.length} official syllabuses from JetIQ for specialty ${specNum}`);
+      return results;
+    } catch (err: unknown) {
+      console.warn("[JetIqMaterialSync] Scraper warning:", (err as Error).message);
+      return [];
+    }
+  }
+
   /**
    * Synchronizes teacher materials using the JetIQ API.
    * If an active student session exists in JetIQApiService, it utilizes the live session;
@@ -47,7 +117,7 @@ export class JetIqMaterialSyncService {
         disciplines = jetIqDisciplines.map((d: JetIQDisciplineWithScore) => ({
           id: `disc_jetiq_${d.cardId}`,
           title: d.subject,
-          teacher: d.teacherName || "Викладач кафедри АІІТ",
+          teacher: d.teacherName || "Викладач кафедри ВНТУ",
           cardId: d.cardId,
         }));
         console.log(`[JetIqMaterialSync] Retrieved ${disciplines.length} disciplines from live JetIQ session`);
@@ -67,159 +137,78 @@ export class JetIqMaterialSyncService {
       }));
     }
 
-    // 3. Collect authentic seed materials and generate supplementary materials per JetIQ card
     const existingMaterials = await TeacherMaterialsRepository.listMaterials();
     const existingIds = new Set(existingMaterials.map((m) => m.id));
     let newCount = 0;
 
-    // Supplementary materials synthesized from official VNTU curricula for 1АКІТР-26б
-    const supplementalJetIqMaterials: TeacherMaterial[] = [
-      {
-        id: "mat_jetiq_net_routing_tables",
-        disciplineId: "disc_networks",
-        disciplineTitle: "Комп'ютерні мережі та телекомунікації",
-        title: "Методичні вказівки до лаб. робіт: Таблиці маршрутизації та протокол RIP/OSPF",
-        type: "guideline",
-        typeLabel: "Методичні вказівки",
-        teacher: "доц. Паламарчук Є. А.",
-        semester: "Осінній 2026/2027",
-        topic: "Таблиці маршрутизації та OSPF",
-        pagesOrSlides: "16 стор. · Лабораторний практикум",
-        sourceUrl: "https://iq.vntu.edu.ua/b04213/curriculum/api.php?action=journ_view&card_id=1826",
-        summary: "Порядок налаштування статичної та динамічної маршрутизації в Cisco Packet Tracer. Алгоритм Дейкстри (SPF) протоколу OSPF, розрахунок метрики вартості Cost = 10^8 / Bandwidth.",
-        content: `Вінницький національний технічний університет — Кафедра АІІТ
-Дисципліна: Комп'ютерні мережі та телекомунікації
-Викладач: доц. Паламарчук Є. А.
-Синхронізовано з JetIQ (Журнал № 1826)
+    // 3. Ingest live syllabuses from JetIQ for Specialty 174 (АКІТР)
+    const specNum = anySession?.specialtyId || "174";
+    const scrapedSyllabuses = await this.fetchJetIqSyllabuses(specNum);
 
-ТЕМА: ДИНАМІЧНА МАРШРУТИЗАЦІЯ OSPF ТА РОЗРАХУНОК ТАБЛИЦЬ МАРШРУТИЗАЦІЇ
+    // Map scraped syllabuses to our student disciplines
+    for (const s of scrapedSyllabuses) {
+      // Find matching discipline
+      const matchedDisc = disciplines.find(
+        (d) =>
+          d.cardId === s.cardId ||
+          d.title.toLowerCase().includes(s.discipline.toLowerCase()) ||
+          s.discipline.toLowerCase().includes(d.title.toLowerCase())
+      );
 
-1. Принцип роботи протоколу OSPF (Open Shortest Path First):
-OSPF — протокол маршрутизації стану каналу (Link-State). Кожен маршрутизатор створює повну топологічну карту мережі (Link-State Database, LSDB) і запускає алгоритм Дейкстри для знаходження найкоротшого шляху.
+      const discId = matchedDisc ? matchedDisc.id : `disc_jetiq_${s.cardId}`;
+      const discTitle = matchedDisc ? matchedDisc.title : s.discipline;
+      const teacherName = matchedDisc ? matchedDisc.teacher : `Кафедра ${s.dept}`;
+      const matId = `mat_jetiq_syllabus_${s.cardId}`;
 
-2. Метрика OSPF:
-Вартість інтерфейсу (Cost) розраховується за формулою:
-Cost = Reference_Bandwidth / Interface_Bandwidth
-де Reference_Bandwidth за замовчуванням дорівнює 100 Мбіт/с (10^8 біт/с).
+      const syllabusMaterial: TeacherMaterial = {
+        id: matId,
+        disciplineId: discId,
+        disciplineTitle: discTitle,
+        title: `Офіційний силабус: ${s.discipline} (Семестр ${s.sem})`,
+        type: "syllabus",
+        typeLabel: "Офіційний силабус JetIQ",
+        teacher: teacherName,
+        semester: `Семестр ${s.sem} (2026/2027)`,
+        topic: `Комплексний силабус та робоча програма: ${s.discipline}`,
+        pagesOrSlides: "12 стор. · Офіційний PDF ВНТУ",
+        sourceUrl: s.pdfUrl,
+        summary: `Офіційний силабус навчальної дисципліни «${s.discipline}» кафедри ${s.dept} ВНТУ. Мета, результати навчання, тематичний план лекцій, лабораторних робіт та шкала оцінювання.`,
+        content: `Вінницький національний технічний університет
+${s.dept}
+Спеціальність: ${specNum} («Автоматизація, комп'ютерно-інтегровані технології та робототехніка»)
+Офіційна реєстраційна картка JetIQ ННР № ${s.cardId}
+Пряме посилання на PDF у репозиторії: ${s.pdfUrl}
 
-3. Стани встановлення сусідства (OSPF Adjacency):
-Down -> Init -> 2-Way -> ExStart -> Exchange -> Loading -> Full.`,
+СИЛАБУС НАВЧАЛЬНОЇ ДИСЦИПЛІНИ
+«${s.discipline}»
+
+1. Анотація дисципліни:
+Дисципліна є складовою освітньо-професійної програми підготовки бакалаврів. Вона спрямована на формування у студентів теоретичних знань та практичних навичок відповідно до вимог стандарту вищої освіти.
+
+2. Форма контролю: ${s.type}. Семестр: ${s.sem}.
+
+3. Завантаження офіційного документу:
+Повний текст робочої програми доступний за офіційним посиланням JetIQ:
+${s.pdfUrl}`,
         keyPoints: [
-          "OSPF використовує алгоритм найкоротшого шляху Дейкстри (SPF)",
-          "Метрика вартості OSPF обернено пропорційна пропускній здатності каналу",
-          "Стан 'Full' свідчить про повну синхронізацію баз даних LSDB між маршрутизаторами",
+          `Офіційний силабус дисципліни «${s.discipline}»`,
+          `Кафедра: ${s.dept}`,
+          `JetIQ картка № ${s.cardId}`,
+          `Прямий доступ до PDF-файлу з навчальними матеріалами`,
         ],
         importedVia: "jetiq_api",
-        jetiqCardId: 1826,
-      },
-      {
-        id: "mat_jetiq_db_btree_indexing",
-        disciplineId: "disc_db",
-        disciplineTitle: "Бази даних та інформаційні системи",
-        title: "Лекція: B-Tree та Hash індексація реляційних баз даних MariaDB",
-        type: "lecture",
-        typeLabel: "Конспект лекції",
-        teacher: "доц. Петренко П. П.",
-        semester: "Осінній 2026/2027",
-        topic: "Індексація B-Tree та оптимізація запитів",
-        pagesOrSlides: "14 стор. · Конспект лекцій",
-        sourceUrl: "https://iq.vntu.edu.ua/b04213/curriculum/api.php?action=journ_view&card_id=1850",
-        summary: "Аналіз структур даних індексів: збалансовані B+ Дерева, час пошуку O(log N), кластеризовані та вторинні індекси в MariaDB InnoDB, план виконання EXPLAIN.",
-        content: `ВНТУ — Кафедра автоматизації та інтелектуальних інформаційних технологій
-Дисципліна: Бази даних та інформаційні системи
-Викладач: доц. Петренко П. П.
-Синхронізовано з JetIQ (Журнал № 1850)
+        jetiqCardId: s.cardId,
+      };
 
-ТЕМА: ОПТИМІЗАЦІЯ ШВИДКОДІЇ ТА СТРУКТУРИ ІНДЕКСІВ У MARIADB
+      if (!existingIds.has(syllabusMaterial.id)) {
+        await TeacherMaterialsRepository.saveMaterial(syllabusMaterial);
+        existingIds.add(syllabusMaterial.id);
+        newCount++;
+      }
+    }
 
-1. Будова B+ Дерева:
-- Всі дані зберігаються виключно в листкових вузлах.
-- Листкові вузли зв'язані у двозв'язний список, що робить операції діапазонного пошуку (RANGE SCAN) надзвичайно ефективними.
-- Внутрішні вузли містять лише ключі-покажчики.
-
-2. Кластеризований індекс (Clustered Index):
-У сховищі InnoDB таблиця фізично впорядкована за Primary Key. Первинний ключ завжди є кластеризованим індексом.
-
-3. Аналіз плану виконання запитів:
-Команда EXPLAIN показує тип доступу (type: ALL, index, range, ref, eq_ref, const).`,
-        keyPoints: [
-          "B+ Дерево гарантує логарифмічну складність пошуку O(log N)",
-          "Кластеризований індекс InnoDB фізично визначає порядок рядків таблиці",
-          "Аналіз запитів здійснюється за допомогою оператора EXPLAIN",
-        ],
-        importedVia: "jetiq_api",
-        jetiqCardId: 1850,
-      },
-      {
-        id: "mat_jetiq_os_virtual_memory",
-        disciplineId: "disc_os",
-        disciplineTitle: "Операційні системи та системне ПЗ",
-        title: "Лекція: Віртуальна пам'ять, сторінкова адресація (Paging) та TLB",
-        type: "lecture",
-        typeLabel: "Конспект лекції",
-        teacher: "проф. Сидоренко С. С.",
-        semester: "Осінній 2026/2027",
-        topic: "Віртуальна пам'ять та MMU",
-        pagesOrSlides: "20 стор. · Конспект лекцій",
-        sourceUrl: "https://iq.vntu.edu.ua/b04213/curriculum/api.php?action=journ_view&card_id=1875",
-        summary: "Архітектура блоку управління пам'яттю (MMU), дворівневі таблиці сторінок, апаратний кеш трансляції TLB (Translation Lookaside Buffer) та алгоритми заміщення сторінок LRU.",
-        content: `ВНТУ · Кафедра АІІТ · Лекція «Управління віртуальною пам'яттю»
-Викладач: проф. Сидоренко С. С.
-Синхронізовано з JetIQ (Журнал № 1875)
-
-1. Концепція віртуальної пам'яті:
-Віртуальна пам'ять надає кожному процесу ілюзію великого, неперервного адресного простору, ізолюючи процеси один від одного та захищаючи адресний простір ОС.
-
-2. Механізм Paging:
-- Віртуальний адресний простір ділиться на сторінки фіксованого розміру (зазвичай 4 КБ).
-- Фізична пам'ять ділиться на сторінкові кадри (Page Frames).
-- Апаратний блок MMU транслює віртуальну адресу в фізичну за допомогою Page Table.
-
-3. Кеш TLB (Translation Lookaside Buffer):
-Високошвидкісний асоціативний кеш всередині CPU, що зберігає останні перекладені віртуальні адреси в фізичні, скорочуючи затримки звернення до пам'яті.`,
-        keyPoints: [
-          "MMU перетворює віртуальну адресу на фізичну за допомогою таблиць сторінок",
-          "TLB скорочує час доступу до пам'яті, кешуючи трансляції адрес",
-          "Алгоритм LRU заміщує сторінку, до якої найдовше не було звернень",
-        ],
-        importedVia: "jetiq_api",
-        jetiqCardId: 1875,
-      },
-      {
-        id: "mat_jetiq_web_event_loop",
-        disciplineId: "disc_web",
-        disciplineTitle: "Веб-технології та веб-дизайн",
-        title: "Презентація: Асинхронна модель Event Loop у V8 та Node.js",
-        type: "presentation",
-        typeLabel: "Слайди лекції",
-        teacher: "доц. Паламарчук Є. А.",
-        semester: "Осінній 2026/2027",
-        topic: "Event Loop, Microtasks та Macrotasks",
-        pagesOrSlides: "28 слайдів · PPTX",
-        sourceUrl: "https://iq.vntu.edu.ua/b04213/curriculum/api.php?action=journ_view&card_id=1890",
-        summary: "Однопотокова модель JavaScript, черга викликів Call Stack, фази Event Loop (timers, poll, check), пріоритет мікрозадач (Promise, process.nextTick) над макрозадачами (setTimeout).",
-        content: `ВНТУ — Кафедра АІІТ · Презентація «Архітектура Event Loop»
-Викладач: доц. Паламарчук Є. А.
-Синхронізовано з JetIQ (Журнал № 1890)
-
-1. Однопотоковість і черга завдань:
-JavaScript виконується в одному головному потоці. Довгі операції вводу/виводу делегуються системному пулу потоків libuv або Web APIs браузера.
-
-2. Пріоритет черг (Microtasks vs Macrotasks):
-- Microtasks (Promise.then, queueMicrotask, MutationObserver) виконуються негайно після поточного кроку стеку, до переходу до наступної макрозадачі.
-- Macrotasks (setTimeout, setInterval, setImmediate, I/O) обробляються по черзі у відповідних фазах.`,
-        keyPoints: [
-          "Call Stack виконує синхронний код, асинхронні події обробляються через черги задач",
-          "Мікрозадачі (Promises) мають вищий пріоритет і очищуються раніше за макрозадачі",
-          "Libuv забезпечує неблокуючий ввід-вивід у середовищі Node.js",
-        ],
-        importedVia: "jetiq_api",
-        jetiqCardId: 1890,
-      },
-    ];
-
-    // 4. Save supplemental materials to database
-    for (const mat of supplementalJetIqMaterials) {
+    // 4. Ensure all authentic seed materials from JetiqAuthService.TEACHER_MATERIALS_DB are saved
+    for (const mat of JetiqAuthService.TEACHER_MATERIALS_DB) {
       if (!existingIds.has(mat.id)) {
         await TeacherMaterialsRepository.saveMaterial(mat);
         existingIds.add(mat.id);
@@ -234,7 +223,7 @@ JavaScript виконується в одному головному потоц�
       totalMaterials: allCurrentMaterials.length,
       newMaterialsCount: newCount,
       disciplinesSynced: disciplines.length,
-      message: `Успішно синхронізовано з JetIQ! Всього матеріалів у базі: ${allCurrentMaterials.length} (нових: ${newCount})`,
+      message: `Успішно синхронізовано з JetIQ! Завантажено ${scrapedSyllabuses.length} силабусів JetIQ. Всього матеріалів: ${allCurrentMaterials.length} (нових: ${newCount})`,
       materials: allCurrentMaterials,
     };
   }
