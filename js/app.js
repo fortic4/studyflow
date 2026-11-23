@@ -425,10 +425,7 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) 
       loadFlashcardDeck(cards, subjectTitle);
 
       if (shouldScroll) {
-        const prepSection = document.getElementById('prep');
-        if (prepSection) {
-          prepSection.scrollIntoView({ behavior: 'smooth' });
-        }
+        navigateToPage('page-prep');
       }
 
       showToast(`🃏 Готово! Завантажено ${cards.length} карток для «${subjectTitle}»`, 'success', 2500);
@@ -991,14 +988,11 @@ async function loadResultsTable() {
    ========================================================================== */
 
 /**
- * Shows the main app sections and hides the login form
+ * Shows the main app sections and navigates to active page
  */
 function showMainApp() {
   const loginSection = document.getElementById('jetiq-login-section');
-  const heroSection = document.getElementById('hero-section');
-
   if (loginSection) loginSection.style.display = 'none';
-  if (heroSection) heroSection.style.display = '';
 
   // Show all app-page containers and activate the first or hash-matched one
   const pages = document.querySelectorAll('.app-page');
@@ -1006,26 +1000,21 @@ function showMainApp() {
 
   // Navigate to hash page or default
   const hash = window.location.hash;
-  const hashMap = { '#/subjects': 'page-subjects', '#/materials': 'page-materials', '#/prep': 'page-prep', '#/results': 'page-results' };
+  const hashMap = {
+    '#/subjects': 'page-subjects',
+    '#/materials': 'page-materials',
+    '#/prep': 'page-prep',
+    '#/results': 'page-results',
+  };
   const targetPage = hashMap[hash] || 'page-subjects';
   navigateToPage(targetPage, false);
 }
 
 /**
- * Hides main app and shows login form
+ * Direct entry — login form disabled per user requirement
  */
 function showLoginForm() {
-  const loginSection = document.getElementById('jetiq-login-section');
-  const heroSection = document.getElementById('hero-section');
-  const pages = document.querySelectorAll('.app-page');
-
-  if (loginSection) loginSection.style.display = '';
-  if (heroSection) heroSection.style.display = 'none';
-
-  pages.forEach((p) => {
-    p.classList.remove('active');
-    p.style.display = 'none';
-  });
+  showMainApp();
 }
 
 /**
@@ -1220,17 +1209,23 @@ function initLoginForm() {
    8. Application Entry Point
    ========================================================================== */
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   checkBackendHealth();
 
-  // Show login form first, hide the rest
-  showLoginForm();
-  initLoginForm();
+  // Directly enter main student workspace (no login gate)
+  showMainApp();
 
-  // Pre-initialize modules (they will be shown after login)
-  initPrepModule();
+  // Pre-initialize interactive modules
   initPageRouter();
+  initSubjectsModule();
   initMaterialsModule();
+  initPrepModule();
+
+  // Load student profile & authentic data immediately
+  await initStudentProfile();
+  await loadSubjects();
+  await loadMaterials();
+  await loadResultsTable();
 });
 
 
