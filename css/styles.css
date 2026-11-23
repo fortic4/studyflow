@@ -2377,3 +2377,107 @@ body {
 .reader-body-container { padding: 1.5rem; overflow-y: auto; flex-grow: 1; background: #fff; }
 .reader-content-text { font-family: var(--font-family); font-size: .92rem; line-height: 1.65; white-space: pre-wrap; word-wrap: break-word; color: #1e293b; margin: 0; }
 .reader-footer { padding: 1rem 1.5rem; border-top: 1px solid var(--color-border); display: flex; justify-content: flex-end; gap: .75rem; background: #f8fafc; }
+
+/* Header Logout & Schedule Buttons */
+.btn-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.85rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--color-border);
+  background: var(--color-surface);
+  color: #ef4444;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-logout:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #dc2626;
+  transform: translateY(-1px);
+}
+
+.nav-btn-schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: var(--radius-md);
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.nav-btn-schedule:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+  transform: translateY(-1px);
+}
+
+/* JetIQ Schedule Table */
+.schedule-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.schedule-table th {
+  background: #f8fafc;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.75rem 1rem;
+  text-align: left;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.schedule-table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.schedule-date-badge {
+  display: inline-block;
+  padding: 0.2rem 0.5rem;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #334155;
+}
+
+.schedule-pair-row {
+  margin-bottom: 0.4rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  background: #f8fafc;
+  border-left: 3px solid var(--color-primary);
+}
+
+.schedule-pair-num {
+  font-weight: 700;
+  font-size: 0.78rem;
+  color: var(--color-primary);
+}
+
+.schedule-subject-name {
+  font-weight: 600;
+  color: var(--color-text-main);
+  display: block;
+}
+
+.schedule-teacher-name {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
