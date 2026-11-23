@@ -141,9 +141,15 @@ export class JetIqMaterialSyncService {
     const existingIds = new Set(existingMaterials.map((m) => m.id));
     let newCount = 0;
 
-    // 3. Ingest live syllabuses from JetIQ for Specialty 174 (АКІТР)
+    // 3. Ingest live syllabuses from JetIQ — try student's specialty first, fallback to 174 (АКІТР)
     const specNum = anySession?.specialtyId || "174";
-    const scrapedSyllabuses = await this.fetchJetIqSyllabuses(specNum);
+    let scrapedSyllabuses = await this.fetchJetIqSyllabuses(specNum);
+
+    // If the student's specialty has no syllabuses in scraper, also try specialty 174 (АКІТР)
+    if (scrapedSyllabuses.length === 0 && specNum !== "174") {
+      console.log(`[JetIqMaterialSync] No syllabuses for spec ${specNum}, trying specialty 174 (АКІТР)...`);
+      scrapedSyllabuses = await this.fetchJetIqSyllabuses("174");
+    }
 
     // Map scraped syllabuses to our student disciplines
     for (const s of scrapedSyllabuses) {
