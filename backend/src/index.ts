@@ -903,14 +903,19 @@ export const createServer = () => {
             if (profile.isRealAuth && profile.disciplines.length > 0) {
               const session = JetIQApiService.getAnyActiveSession();
               if (session) {
-                JetIqMaterialSyncService.syncFromJetIQ(session.sessionToken).then((r) => {
+                try {
+                  const syncRes = await JetIqMaterialSyncService.syncFromJetIQ(session.sessionToken);
                   console.log(
-                    `[Auth] 📚 Auto-sync after login: ${r.newMaterialsCount} new materials for ${profile.displayName}`
+                    `[Auth] 📚 Auto-sync completed: ${syncRes.totalMaterials} materials available for ${profile.displayName}`
                   );
-                }).catch((e: unknown) => {
+                  for (const disc of profile.disciplines) {
+                    const mats = await TeacherMaterialsRepository.listMaterials(disc.id);
+                    disc.materialsCount = mats.length;
+                  }
+                } catch (e: unknown) {
                   const msg = e instanceof Error ? e.message : String(e);
                   console.warn(`[Auth] Auto-sync warning: ${msg}`);
-                });
+                }
               }
             }
           } else {

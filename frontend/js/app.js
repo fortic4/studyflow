@@ -1597,10 +1597,24 @@ function updateMaterialDisciplinePills(materials) {
     disc_cloud: 'Хмарні застосунки',
   };
 
+  const formatDisciplineLabel = (discId, fullTitle) => {
+    if (shortNames[discId]) return shortNames[discId];
+    if (!fullTitle) return discId;
+    const lower = fullTitle.toLowerCase();
+    if (lower.includes('програмування')) return 'КТП (Програмування)';
+    if (lower.includes('вища математика')) return 'Вища математика';
+    if (lower.includes('веб')) return 'Веб-технології';
+    if (lower.includes('автоматизац')) return 'Основи автоматизації';
+    if (lower.includes('графіка')) return 'Комп. графіка';
+    if (lower.includes('спротив')) return 'Нац. спротив';
+    if (lower.includes('іноземна')) return 'Іноземна мова';
+    return fullTitle.length > 22 ? fullTitle.slice(0, 20) + '...' : fullTitle;
+  };
+
   let html = '<button type="button" class="filter-pill ' + (currentMaterialDiscFilter === 'all' ? 'active' : '') + '" data-disc="all">Всі предмети (' + materials.length + ')</button>';
 
   for (const [discId, count] of Object.entries(counts)) {
-    const label = shortNames[discId] || (titles[discId] && titles[discId].length > 20 ? titles[discId].slice(0, 18) + '...' : (titles[discId] || discId));
+    const label = formatDisciplineLabel(discId, titles[discId]);
     const isActive = currentMaterialDiscFilter === discId ? 'active' : '';
     html += '<button type="button" class="filter-pill ' + isActive + '" data-disc="' + escapeHtml(discId) + '">' + escapeHtml(label) + ' (' + count + ')</button>';
   }
@@ -1827,6 +1841,7 @@ function initJetIqMaterialSyncUI() {
         } else {
           await loadMaterials();
         }
+        await loadSubjects();
       } catch (err) {
         showToast('❌ Помилка синхронізації: ' + err.message, 'error');
       } finally {
