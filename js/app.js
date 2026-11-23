@@ -1000,6 +1000,12 @@ function showMainApp() {
   const studentPill = document.getElementById('student-pill');
   if (studentPill) studentPill.style.display = 'inline-flex';
 
+  const schedBtn = document.getElementById('btn-open-schedule-modal');
+  if (schedBtn) schedBtn.style.display = 'inline-flex';
+
+  const navLinks = document.querySelectorAll('.nav .nav-link');
+  navLinks.forEach((link) => { link.style.display = ''; });
+
   // Navigate to hash page or default
   const hash = window.location.hash;
   const hashMap = {
@@ -1021,6 +1027,16 @@ function showLoginForm() {
 
   const logoutBtn = document.getElementById('btn-logout');
   if (logoutBtn) logoutBtn.style.display = 'none';
+
+  const studentPill = document.getElementById('student-pill');
+  if (studentPill) studentPill.style.display = 'none';
+
+  const schedBtn = document.getElementById('btn-open-schedule-modal');
+  if (schedBtn) schedBtn.style.display = 'none';
+
+  // Hide nav links while unauthenticated to keep clean login focus
+  const navLinks = document.querySelectorAll('.nav .nav-link');
+  navLinks.forEach((link) => { link.style.display = 'none'; });
 
   // Hide all app-page containers while unauthenticated
   const pages = document.querySelectorAll('.app-page');
@@ -1726,7 +1742,7 @@ function initJetIqMaterialSyncUI() {
 
       try {
         StudyFlowSound.flip();
-        showToast('🔄 З'єднання з JetIQ API та опитування навчальних журналів...', 'info', 2500);
+        showToast("🔄 З'єднання з JetIQ API та опитування навчальних журналів...", 'info', 2500);
 
         const res = await fetch(API_BASE_URL + '/api/materials/sync-jetiq', {
           method: 'POST',
