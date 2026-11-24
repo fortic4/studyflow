@@ -333,8 +333,8 @@ export class QuizBankService {
 
   /**
    * Optimized single-pass pack generator for /api/subjects/:id/prepare:
-   * Prepares ONE master 20-question pool (cached in shared bank) and slices Quick (5), Focus (10), and Exam (20)
-   * instead of running 3 expensive sequential generations.
+   * Prepares ONE master 25-question pool (cached in shared bank) and slices Quick (10), Focus (15), and Exam (25)
+   * so every quiz tier is substantial.
    */
   public static async prepareDisciplineQuizPack(params: {
     disciplineId: string;
@@ -352,7 +352,7 @@ export class QuizBankService {
       disciplineId: params.disciplineId,
       disciplineTitle: params.disciplineTitle,
       kind: "exam",
-      count: 20,
+      count: 25,
       userId: params.userId,
       weakTopics: params.weakTopics,
       forceNew: params.forceNew,
@@ -360,13 +360,13 @@ export class QuizBankService {
 
     const masterQuestions = masterExam.questions;
 
-    const quickQuestions = masterQuestions.slice(0, 5).map((q, idx) => ({ ...q, id: idx + 1 }));
-    const focusQuestions = masterQuestions.slice(0, 10).map((q, idx) => ({ ...q, id: idx + 1 }));
+    const quickQuestions = masterQuestions.slice(0, 10).map((q, idx) => ({ ...q, id: idx + 1 }));
+    const focusQuestions = masterQuestions.slice(0, 15).map((q, idx) => ({ ...q, id: idx + 1 }));
 
     const quick: QuizBankItem = {
       ...masterExam,
       id: `${masterExam.id}_quick`,
-      title: `${params.disciplineTitle} (Швидкий квіз)`,
+      title: `${params.disciplineTitle} (Базовий блок — 10 питань)`,
       kind: "quick",
       questions: quickQuestions,
     };
@@ -374,7 +374,7 @@ export class QuizBankService {
     const focus: QuizBankItem = {
       ...masterExam,
       id: `${masterExam.id}_focus`,
-      title: `${params.disciplineTitle} (Фокус-квіз)`,
+      title: `${params.disciplineTitle} (Фокус-модуль — 15 питань)`,
       kind: "focus",
       questions: focusQuestions,
     };
