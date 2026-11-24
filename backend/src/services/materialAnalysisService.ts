@@ -4,6 +4,7 @@ import { TeacherMaterialsRepository } from "../repositories/teacherMaterialsRepo
 import { AiCacheRepository } from "../repositories/aiCacheRepository";
 import { LectureQuizQuestion } from "./aiValidation";
 import { AiService } from "./aiService";
+import { DisciplineKnowledgeAnalyzer, cleanMaterialTopic } from "./disciplineKnowledgeAnalyzer";
 
 export interface GlossaryItem {
   term: string;
@@ -1092,8 +1093,14 @@ export class MaterialAnalysisService {
     const usedPrompts = new Set<string>();
     const sourceLabel = `${material.title} — ${material.teacher} (${material.disciplineTitle})`;
 
-    // A. Build questions directly from extracted material glossary definitions
+    // A. Build clean, natural questions from extracted material glossary definitions
+    const cleanTopic = cleanMaterialTopic(material.title, material.disciplineTitle);
     if (glossary.length >= 2) {
+      const stems = [
+        (term: string) => `Яке визначення точно розкриває суть поняття «${term}»?`,
+        (term: string) => `Що означає «${term}» у межах теми «${cleanTopic}»?`,
+        (term: string) => `Оберіть правильну характеристику поняття «${term}»:`,
+      ];
       for (let i = 0; i < glossary.length && questions.length < Math.min(3, targetCount); i++) {
         const current = glossary[i];
         if (current.definition.length < 18) continue;
@@ -1102,7 +1109,7 @@ export class MaterialAnalysisService {
           .filter((_, idx) => idx !== i)
           .map((g) => g.definition);
 
-        const prompt = `Що означає поняття «${current.term}» у контексті матеріалу «${material.title}»?`;
+        const prompt = stems[i % stems.length](current.term);
         if (usedPrompts.has(prompt.toLowerCase())) continue;
         usedPrompts.add(prompt.toLowerCase());
 
@@ -1112,9 +1119,9 @@ export class MaterialAnalysisService {
             question: prompt,
             correct: current.definition,
             distractors: otherDefs.slice(0, 3),
-            explanation: `Згідно з матеріалом «${material.title}», «${current.term}» — це: ${current.definition}`,
+            explanation: `«${current.term}» — ${current.definition}`,
             sourceQuote: sourceLabel,
-            topic: material.topic || material.disciplineTitle,
+            topic: cleanTopic,
           })
         );
       }
@@ -1196,9 +1203,8 @@ export class MaterialAnalysisService {
   }
 
   /**
-   * Generates a rich, authentic, deduplicated pool of multiple-choice quiz questions
-   * grounded in ALL real teacher materials of a discipline (used by QuizBankService
-   * when AI API is unavailable or as high-quality material-grounded generator).
+   * Generates a rich, authentic, globally deduplicated pool of multiple-choice quiz questions
+   * directly from the analyzed DisciplineKnowledgeIndex of all teacher materials.
    */
   public static async synthesizeDisciplineQuizPool(params: {
     disciplineId: string;
@@ -1206,131 +1212,7 @@ export class MaterialAnalysisService {
     count: number;
     weakTopics?: string[];
   }): Promise<LectureQuizQuestion[]> {
-    const materials = await TeacherMaterialsRepository.listMaterials(params.disciplineId);
-    const combinedText = [
-      params.disciplineTitle,
-      ...(params.weakTopics || []),
-      ...materials.slice(0, 12).map((m) => `${m.title} ${m.topic} ${m.summary}`),
-    ].join(" ");
-
-    const matchedDomain = this.matchDomainKnowledge(combinedText);
-    const pool: LectureQuizQuestion[] = [];
-    const seenQuestions = new Set<string>();
-
-    const addUnique = (q: LectureQuizQuestion) => {
-      const key = q.question.trim().toLowerCase();
-      if (!seenQuestions.has(key)) {
-        seenQuestions.add(key);
-        pool.push({ ...q, id: pool.length + 1 });
-      }
-    };
-
-    // 1. Pull real domain questions matched to this discipline first
-    if (matchedDomain) {
-      const teacherRef = materials[0]?.teacher || "Кафедра ВНТУ";
-      for (const dq of shuffleArray(matchedDomain.questionBank)) {
-        addUnique(
-          buildShuffledQuestion({
-            id: pool.length + 1,
-            question: dq.question,
-            correct: dq.correct,
-            distractors: [...dq.distractors],
-            explanation: dq.explanation,
-            sourceQuote: `Курс «${params.disciplineTitle}» (${teacherRef})`,
-            topic: dq.topic,
-          })
-        );
-      }
-
-      // Also create term-definition questions from domain glossary
-      for (let i = 0; i < matchedDomain.glossary.length; i++) {
-        const g = matchedDomain.glossary[i];
-        const otherDefs = matchedDomain.glossary
-          .filter((_, idx) => idx !== i)
-          .map((item) => item.definition);
-        addUnique(
-          buildShuffledQuestion({
-            id: pool.length + 1,
-            question: `Яке визначення найкраще розкриває суть поняття «${g.term}» у курсі «${params.disciplineTitle}»?`,
-            correct: g.definition,
-            distractors: shuffleArray(otherDefs).slice(0, 3),
-            explanation: `${g.term} — ${g.definition}`,
-            sourceQuote: `Теоретичний мінімум курсу «${params.disciplineTitle}»`,
-            topic: g.term,
-          })
-        );
-      }
-    }
-
-    // 2. Extract real content questions from the student's actual JetIQ materials for this discipline
-    const sampleMaterials = shuffleArray(materials).slice(0, 10);
-    for (const mat of sampleMaterials) {
-      if (pool.length >= params.count + 5) break;
-      const analysis = this.buildContentNlpAnalysis(mat);
-      for (const q of analysis.quizQuestions) {
-        addUnique(q);
-      }
-    }
-
-    // 3. Build cross-material comprehension questions from actual lecture titles/topics if more needed
-    if (pool.length < params.count && materials.length >= 4) {
-      const matSample = shuffleArray(materials).slice(0, 12);
-      for (let i = 0; i < matSample.length && pool.length < params.count; i++) {
-        const m = matSample[i];
-        if (!m.summary || m.summary.length < 25) continue;
-        const others = matSample
-          .filter((_, idx) => idx !== i)
-          .map((o) => o.title)
-          .slice(0, 3);
-        if (others.length < 3) continue;
-
-        const cleanSummary = m.summary.length > 140 ? `${m.summary.slice(0, 137)}...` : m.summary;
-        addUnique(
-          buildShuffledQuestion({
-            id: pool.length + 1,
-            question: `Який навчальний матеріал курсу «${params.disciplineTitle}» присвячений наступному змісту: «${cleanSummary}»?`,
-            correct: m.title,
-            distractors: others,
-            explanation: `Цей опис належить матеріалу «${m.title}» (${m.typeLabel}, викладач: ${m.teacher}).`,
-            sourceQuote: `${m.title} · ${m.teacher}`,
-            topic: m.topic || params.disciplineTitle,
-          })
-        );
-      }
-    }
-
-    // 4. Fill any remaining gap with cross-domain VNTU engineering/academic fundamentals
-    if (pool.length < params.count) {
-      for (const entry of VNTU_DOMAIN_KNOWLEDGE) {
-        for (const dq of entry.questionBank) {
-          if (pool.length >= params.count) break;
-          addUnique(
-            buildShuffledQuestion({
-              id: pool.length + 1,
-              question: dq.question,
-              correct: dq.correct,
-              distractors: [...dq.distractors],
-              explanation: dq.explanation,
-              sourceQuote: `База знань ВНТУ · ${params.disciplineTitle}`,
-              topic: dq.topic,
-            })
-          );
-        }
-        if (pool.length >= params.count) break;
-      }
-    }
-
-    // Prioritize weak topics if provided
-    if (params.weakTopics && params.weakTopics.length > 0) {
-      const weakLower = params.weakTopics.map((t) => t.toLowerCase());
-      pool.sort((a, b) => {
-        const aMatch = weakLower.some((w) => a.topic.toLowerCase().includes(w) || a.question.toLowerCase().includes(w)) ? 1 : 0;
-        const bMatch = weakLower.some((w) => b.topic.toLowerCase().includes(w) || b.question.toLowerCase().includes(w)) ? 1 : 0;
-        return bMatch - aMatch;
-      });
-    }
-
-    return pool.slice(0, params.count).map((q, idx) => ({ ...q, id: idx + 1 }));
+    return DisciplineKnowledgeAnalyzer.generateIndexedQuizQuestions(params);
   }
 
   /**
