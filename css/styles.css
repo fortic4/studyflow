@@ -4339,3 +4339,119 @@ body {
     min-height: 40px !important;
   }
 }
+
+
+/* ==========================================================================
+   FLASHCARD BACK & SM-2 DARK MODE + 4-COLUMN GRID FIX
+   ========================================================================== */
+
+/* Restore 4-column SM-2 row on desktop/tablet so "Відмінно" never wraps awkwardly */
+.sm2-buttons-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .sm2-buttons-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+[data-theme="dark"] .flashcard-face,
+[data-theme="dark"] .flashcard-front,
+[data-theme="dark"] .flashcard-back {
+  background: linear-gradient(180deg, #111827 0%, #0f172a 100%) !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .flashcard-answer-box {
+  background: rgba(37, 99, 235, 0.16) !important;
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  border-left: 4px solid #60a5fa !important;
+}
+
+[data-theme="dark"] .flashcard-answer-heading {
+  color: #93c5fd !important;
+}
+
+[data-theme="dark"] .flashcard-answer-text {
+  color: #f8fafc !important;
+}
+
+[data-theme="dark"] .flashcard-explanation-box {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .flashcard-explanation-title {
+  color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .flashcard-explanation-text {
+  color: #e2e8f0 !important;
+}
+
+[data-theme="dark"] .flashcard-source-box {
+  background: #0f172a !important;
+  border: 1px solid #1e293b;
+  border-left: 3px solid #60a5fa !important;
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .fc-hint-box {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.35) !important;
+  color: #fde68a !important;
+}
+
+[data-theme="dark"] .sm2-container {
+  border-top-color: #334155 !important;
+}
+
+[data-theme="dark"] .sm2-title-row {
+  color: #94a3b8 !important;
+}
+
+[data-theme="dark"] .btn-sm2-again {
+  background: rgba(239, 68, 68, 0.18) !important;
+  color: #fca5a5 !important;
+  border: 1.5px solid rgba(239, 68, 68, 0.45) !important;
+}
+
+[data-theme="dark"] .btn-sm2-hard {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+  border: 1.5px solid rgba(245, 158, 11, 0.45) !important;
+}
+
+[data-theme="dark"] .btn-sm2-good {
+  background: rgba(34, 197, 94, 0.18) !important;
+  color: #86efac !important;
+  border: 1.5px solid rgba(34, 197, 94, 0.45) !important;
+}
+
+[data-theme="dark"] .btn-sm2-easy {
+  background: rgba(139, 92, 246, 0.22) !important;
+  color: #d8b4fe !important;
+  border: 1.5px solid rgba(167, 139, 250, 0.5) !important;
+}
+
+[data-theme="dark"] .btn-sound-toggle,
+[data-theme="dark"] .btn-hint-toggle,
+[data-theme="dark"] .key-pill {
+  background: #1e293b !important;
+  color: #e2e8f0 !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .flashcard-difficulty-badge,
+[data-theme="dark"] .card-badge-mini {
+  background: rgba(59, 130, 246, 0.2) !important;
+  color: #93c5fd !important;
+}
+
+[data-theme="dark"] .card-badge-mini.badge-success {
+  background: rgba(34, 197, 94, 0.2) !important;
+  color: #86efac !important;
+}
