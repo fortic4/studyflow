@@ -5171,3 +5171,128 @@ body {
     display: contents !important;
   }
 }
+
+
+/* ==========================================================================
+   MULTI-TOPIC MATERIAL SEGMENTATION & SMART ANKI EXPORT MODAL (LIGHT + DARK)
+   ========================================================================== */
+
+.prep-topic-select {
+  flex: 1;
+  min-width: 220px;
+}
+
+.topic-segments-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 0.75rem;
+}
+
+.topic-segment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.topic-segment-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-primary);
+}
+
+.topic-segment-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74rem;
+}
+
+.topic-segment-num {
+  font-weight: 800;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+  padding: 0.1rem 0.48rem;
+  border-radius: var(--radius-full);
+}
+
+.topic-segment-time {
+  color: var(--color-text-muted);
+}
+
+.topic-segment-title {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--color-text-main);
+  line-height: 1.35;
+}
+
+.topic-segment-desc {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  flex: 1;
+}
+
+.topic-segment-actions {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+}
+
+.quiz-preview-row {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-main);
+}
+
+.anki-check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.86rem;
+  color: var(--color-text-main);
+  cursor: pointer;
+}
+
+.anki-check-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.anki-import-tip {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-light);
+  border: 1px solid var(--color-primary-border);
+  color: var(--color-text-main);
+}
+
+[data-theme="dark"] .topic-segment-card,
+[data-theme="dark"] .quiz-preview-row,
+[data-theme="dark"] .analysis-section-card {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
+}
+
+[data-theme="dark"] .topic-segment-num {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .anki-import-tip {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(59, 130, 246, 0.35);
+  color: #e2e8f0;
+}

@@ -32,6 +32,16 @@ export interface TopicCluster {
   keywords: string[];
 }
 
+export interface MaterialTopicSegment {
+  segmentId: string;
+  index: number;
+  title: string;
+  summary: string;
+  keyTerms: string[];
+  estimatedMinutes: number;
+  sourceExcerpt: string;
+}
+
 export interface AnalyzedConcept {
   conceptKey: string;
   term: string;
@@ -1459,5 +1469,450 @@ export class DisciplineKnowledgeAnalyzer {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Splits a single TeacherMaterial (especially monolithic lecture compendiums, syllabi,
+   * or multi-topic guidelines) into distinct thematic segments so students can launch
+   * a quiz or flashcard deck on ONE specific topic rather than the entire document/subject.
+   */
+  public static segmentMaterialIntoTopics(material: TeacherMaterial): MaterialTopicSegment[] {
+    const raw = (material.content || "").trim();
+    const isJetIqStub = raw.includes("Офіційний ресурс JetIQ (ННР №");
+    const segments: MaterialTopicSegment[] = [];
+    const seenTitles = new Set<string>();
+
+    const boilerplateHeadingRe = /^(призначення матеріалу|посилання на офіційне|рекомендації до вивчення|література|загальні відомості|мета та завдання)$/i;
+
+    // 1. Parse explicit multi-topic headings inside real text documents
+    if (!isJetIqStub && raw.length >= 220) {
+      const lines = raw.split(/\r?\n/);
+      let currentTitle = "";
+      let currentLines: string[] = [];
+
+      const flushBlock = () => {
+        if (!currentTitle) return;
+        const cleanTitle = cleanMaterialTopic(currentTitle, "").trim();
+        if (cleanTitle.length < 4 || boilerplateHeadingRe.test(cleanTitle)) return;
+        const key = cleanTitle.toLowerCase();
+        if (seenTitles.has(key)) return;
+
+        const bodyText = currentLines.join("\n").trim();
+        if (bodyText.length < 25) return;
+
+        const terms: string[] = [];
+        for (const bl of currentLines) {
+          const dm = bl.replace(/^[-•*▪\d.)\s]+/, "").match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+ ]{3,45})\s*(?:—|–|:|\s-\s)\s*(.{15,220})$/);
+          if (dm) {
+            const t = dm[1].trim();
+            if (!HEADING_STOPWORDS.has(t.toLowerCase()) && terms.length < 5) {
+              terms.push(t);
+            }
+          }
+        }
+
+        const compactSummary = bodyText.replace(/\s+/g, " ");
+        const wordCount = compactSummary.split(" ").filter(Boolean).length;
+        seenTitles.add(key);
+        segments.push({
+          segmentId: `seg_${material.id}_${segments.length + 1}`,
+          index: segments.length + 1,
+          title: cleanTitle,
+          summary: compactSummary.length > 155 ? `${compactSummary.slice(0, 152)}...` : compactSummary,
+          keyTerms: terms,
+          estimatedMinutes: Math.max(3, Math.min(20, Math.ceil(wordCount / 120) * 3)),
+          sourceExcerpt: bodyText.slice(0, 1800),
+        });
+      };
+
+      const topicHeadingRe = /^(?:#{1,3}\s*|(?:тема|лекція|розділ|модуль|змістовий модуль|частина|завдання)\s*№?\s*\d*[.:–—-]?\s*|\d+[.)]\s+)(.{4,105})$/i;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const hm = line.match(topicHeadingRe);
+        if (hm && line.length <= 115 && !line.includes("http")) {
+          flushBlock();
+          currentTitle = hm[1].trim();
+          currentLines = [];
+        } else if (currentTitle) {
+          currentLines.push(line);
+        }
+      }
+      flushBlock();
+    }
+
+    // 2. Also parse explicit bullet/keyPoint topics if present (e.g. inside syllabi!)
+    if (segments.length < 2 && Array.isArray(material.keyPoints) && material.keyPoints.length >= 2) {
+      for (const kp of material.keyPoints) {
+        const cleanKp = kp.trim();
+        if (
+          cleanKp.length < 8 ||
+          cleanKp.startsWith("Офіційний навчальний") ||
+          cleanKp.startsWith("Викладач:") ||
+          cleanKp.startsWith("Дисципліна:") ||
+          cleanKp.startsWith("Джерело:")
+        ) {
+          continue;
+        }
+        const shortTitle = cleanMaterialTopic(cleanKp.split(/[—–:;]/)[0] || cleanKp, "");
+        if (shortTitle.length >= 5 && !seenTitles.has(shortTitle.toLowerCase())) {
+          seenTitles.add(shortTitle.toLowerCase());
+          segments.push({
+            segmentId: `seg_${material.id}_${segments.length + 1}`,
+            index: segments.length + 1,
+            title: shortTitle,
+            summary: cleanKp,
+            keyTerms: [shortTitle],
+            estimatedMinutes: 5,
+            sourceExcerpt: `${cleanKp}\n${raw.slice(0, 800)}`,
+          });
+        }
+      }
+    }
+
+    // 3. Monolithic / Course-wide fallback: decompose by matched VNTU curriculum thematic modules
+    //    so even a single JetIQ file like "Опорний конспект лекцій з курсу..." splits into real topics!
+    if (segments.length < 2) {
+      const pack = this.matchSubjectPack(`${material.disciplineTitle} ${material.title} ${raw.slice(0, 600)}`);
+      if (pack) {
+        const byTopic = new Map<string, RichConceptSeed[]>();
+        for (const seed of pack.concepts) {
+          if (!byTopic.has(seed.topic)) byTopic.set(seed.topic, []);
+          byTopic.get(seed.topic)!.push(seed);
+        }
+
+        for (const [topicName, seeds] of byTopic.entries()) {
+          if (seenTitles.has(topicName.toLowerCase())) continue;
+          seenTitles.add(topicName.toLowerCase());
+          const sampleTerms = seeds.slice(0, 4).map((s) => s.front.replace(/^⚠️\s*/, "").slice(0, 45));
+          const excerptLines = seeds.map((s) => `${s.front} — ${s.back}`).join("\n");
+          segments.push({
+            segmentId: `seg_${material.id}_${segments.length + 1}`,
+            index: segments.length + 1,
+            title: topicName,
+            summary: `Охоплює: ${sampleTerms.slice(0, 2).join("; ")}.`,
+            keyTerms: sampleTerms,
+            estimatedMinutes: Math.max(4, seeds.length * 3),
+            sourceExcerpt: excerptLines,
+          });
+        }
+      }
+    }
+
+    // Guarantee at least 1 segment
+    if (segments.length === 0) {
+      const cleanT = cleanMaterialTopic(material.title, material.disciplineTitle);
+      segments.push({
+        segmentId: `seg_${material.id}_1`,
+        index: 1,
+        title: cleanT,
+        summary: material.summary || material.title,
+        keyTerms: material.keyPoints.slice(0, 3),
+        estimatedMinutes: 6,
+        sourceExcerpt: raw.slice(0, 1200),
+      });
+    }
+
+    return segments.slice(0, 10);
+  }
+
+  /**
+   * Returns a clean deduplicated list of selectable study topics for a discipline
+   * (combining extracted concept topics + teacher material topic clusters).
+   */
+  public static async getAvailableTopicsForDiscipline(params: {
+    disciplineId: string;
+    disciplineTitle: string;
+    weakTopics?: string[];
+  }): Promise<Array<{ title: string; conceptCount: number; materialCount: number }>> {
+    const index = await this.buildDisciplineIndex(params);
+    const topicMap = new Map<string, { title: string; conceptCount: number; materialCount: number }>();
+
+    for (const c of index.concepts) {
+      const t = c.topic.trim();
+      if (!t || t.length < 4) continue;
+      const key = t.toLowerCase();
+      const entry = topicMap.get(key) || { title: t, conceptCount: 0, materialCount: 0 };
+      entry.conceptCount += 1;
+      topicMap.set(key, entry);
+    }
+
+    for (const cl of index.clusters) {
+      const t = cl.name.trim();
+      if (!t || t.length < 4) continue;
+      const key = t.toLowerCase();
+      const existing = Array.from(topicMap.entries()).find(
+        ([k]) => k === key || k.includes(key) || key.includes(k)
+      );
+      if (existing) {
+        existing[1].materialCount += cl.materialCount;
+      } else {
+        topicMap.set(key, { title: t, conceptCount: 1, materialCount: cl.materialCount });
+      }
+    }
+
+    return Array.from(topicMap.values())
+      .sort((a, b) => b.conceptCount * 2 + b.materialCount - (a.conceptCount * 2 + a.materialCount))
+      .slice(0, 12);
+  }
+
+  /**
+   * Generates a strictly topic-scoped Quiz + Flashcard deck for ONE chosen topic
+   * (either from a split multi-topic material segment OR from the discipline topic selector),
+   * never bleeding into unrelated chapters of the subject!
+   */
+  public static async generateTopicFocusedPack(params: {
+    disciplineId: string;
+    disciplineTitle: string;
+    topicTitle: string;
+    sourceExcerpt?: string;
+    materialTitle?: string;
+    teacher?: string;
+    count?: number;
+  }): Promise<{
+    topicTitle: string;
+    questions: LectureQuizQuestion[];
+    flashcards: SmartFlashcard[];
+  }> {
+    const targetCount = Math.max(4, Math.min(15, params.count || 6));
+    const cleanTargetTopic = params.topicTitle.trim();
+    const targetLower = cleanTargetTopic.toLowerCase();
+    const topicWords = targetLower
+      .replace(/[^a-zа-яіїєґ0-9\s]/gi, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !HEADING_STOPWORDS.has(w));
+
+    const index = await this.buildDisciplineIndex({
+      disciplineId: params.disciplineId,
+      disciplineTitle: params.disciplineTitle,
+    });
+
+    const sourceCitation = params.materialTitle
+      ? `${params.materialTitle} (${params.teacher || "ВНТУ"}) · Тема «${cleanTargetTopic}»`
+      : `Курс «${params.disciplineTitle}» · Тема «${cleanTargetTopic}»`;
+
+    const topicConcepts: AnalyzedConcept[] = [];
+    const seenKeys = new Set<string>();
+
+    const pushUnique = (c: AnalyzedConcept) => {
+      if (!c.conceptKey || seenKeys.has(c.conceptKey)) return;
+      seenKeys.add(c.conceptKey);
+      topicConcepts.push(c);
+    };
+
+    // 1. Parse definitions directly from the segment's sourceExcerpt first!
+    if (params.sourceExcerpt && params.sourceExcerpt.trim().length > 30) {
+      const lines = params.sourceExcerpt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        const cleanLine = line.replace(/^[-•*▪\d.)\s]+/, "").trim();
+        const dm = cleanLine.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+⚠️ ]{3,58})\s*(?:—|–|:|\s-\s)\s*(.{18,280})$/);
+        if (!dm) continue;
+        const term = dm[1].trim();
+        const def = dm[2].trim();
+        if (HEADING_STOPWORDS.has(term.toLowerCase())) continue;
+        const isFormula = /[=≠<>∫∑∂→]|O\(/i.test(def);
+        const isPitfall = term.startsWith("⚠️") || /помилк|увага|пастк/i.test(term);
+        const ct: FlashcardType = isPitfall ? "pitfall" : isFormula ? "formula" : "term";
+        pushUnique({
+          conceptKey: normalizeConceptKey(term),
+          term,
+          definition: def,
+          explanation: `Положення теми «${cleanTargetTopic}»: ${def}`,
+          topic: cleanTargetTopic,
+          cardType: ct,
+          hint: buildSmartHint(def, cleanTargetTopic, ct),
+          sourceQuote: sourceCitation,
+          difficulty: isFormula ? "Модульний рівень" : "Базовий рівень",
+        });
+      }
+    }
+
+    // 2. Filter DisciplineKnowledgeIndex concepts STRICTLY matching this topic
+    const scoredMatches = index.concepts
+      .map((c) => {
+        const cTopicLow = c.topic.toLowerCase();
+        const hay = `${cTopicLow} ${c.term.toLowerCase()} ${c.definition.toLowerCase()}`;
+        let score = 0;
+        if (cTopicLow === targetLower) score += 10;
+        else if (cTopicLow.includes(targetLower) || targetLower.includes(cTopicLow)) score += 6;
+        for (const w of topicWords) {
+          if (hay.includes(w)) score += 2;
+        }
+        return { concept: c, score };
+      })
+      .filter((x) => x.score >= 2)
+      .sort((a, b) => b.score - a.score);
+
+    for (const { concept } of scoredMatches) {
+      pushUnique({
+        ...concept,
+        topic: cleanTargetTopic,
+        sourceQuote: params.materialTitle ? sourceCitation : concept.sourceQuote,
+      });
+    }
+
+    // 3. Try AI generation strictly scoped to this topic if configured
+    if (params.sourceExcerpt && params.sourceExcerpt.length > 60) {
+      const aiQs = await AiService.generateMaterialGroundedQuiz({
+        disciplineTitle: `${params.disciplineTitle} — ВИКЛЮЧНО тема «${cleanTargetTopic}»`,
+        count: targetCount,
+        materialsDigest: `Тема: ${cleanTargetTopic}\nТекст розділу:\n${params.sourceExcerpt}`,
+      });
+      if (aiQs && aiQs.length >= 3) {
+        const aiCards: SmartFlashcard[] = aiQs.map((q, idx) => ({
+          id: `sf_top_${idx + 1}`,
+          disciplineId: params.disciplineId,
+          disciplineTitle: params.disciplineTitle,
+          cardType: "term",
+          cardTypeLabel: CARD_TYPE_LABELS.term,
+          category: cleanTargetTopic,
+          difficulty: "Модульний рівень",
+          front: q.question,
+          back: q.options[q.correctOptionIndex] || q.explanation,
+          explanation: q.explanation,
+          sourceQuote: sourceCitation,
+          hint: buildSmartHint(q.options[q.correctOptionIndex] || q.explanation, cleanTargetTopic, "term"),
+          repetitions: 0,
+          easeFactor: 2.5,
+          intervalDays: 0,
+        }));
+        return {
+          topicTitle: cleanTargetTopic,
+          questions: aiQs.map((q, i) => ({ ...q, id: i + 1, topic: cleanTargetTopic })),
+          flashcards: aiCards,
+        };
+      }
+    }
+
+    // Fallback if a custom topic had 0 exact matches: take top 3 closest concepts so it never returns empty
+    if (topicConcepts.length === 0) {
+      for (const c of index.concepts.slice(0, 4)) {
+        pushUnique({ ...c, topic: cleanTargetTopic });
+      }
+    }
+
+    // Distractor pool comes from the wider discipline (realistic wrong options!) while questions stay 100% on-topic!
+    const distractorDefs = index.concepts.map((c) => c.definition);
+    const distractorTerms = index.concepts.map((c) => c.term.replace(/^⚠️\s*/, ""));
+
+    const makeQuestion = (q: {
+      prompt: string;
+      correct: string;
+      distractors: string[];
+      explanation: string;
+    }, id: number): LectureQuizQuestion => {
+      const dList = q.distractors
+        .map((d) => d.trim())
+        .filter((d) => d.length > 0 && d.toLowerCase() !== q.correct.trim().toLowerCase())
+        .slice(0, 3);
+
+      for (const b of shuffleArray(distractorDefs)) {
+        if (dList.length >= 3) break;
+        if (b.toLowerCase() !== q.correct.trim().toLowerCase() && !dList.includes(b)) {
+          dList.push(b);
+        }
+      }
+      while (dList.length < 3) {
+        dList.push(`Твердження не стосується теми «${cleanTargetTopic}» (${dList.length + 1})`);
+      }
+
+      const tagged = [
+        { text: q.correct.trim(), isCorrect: true },
+        ...dList.slice(0, 3).map((text) => ({ text, isCorrect: false })),
+      ];
+      const shuffled = shuffleArray(tagged);
+      return {
+        id,
+        question: q.prompt,
+        options: shuffled.map((t) => t.text),
+        correctOptionIndex: Math.max(0, shuffled.findIndex((t) => t.isCorrect)),
+        explanation: q.explanation,
+        sourceQuote: sourceCitation,
+        topic: cleanTargetTopic,
+      };
+    };
+
+    const questions: LectureQuizQuestion[] = [];
+
+    // Angle 1: Primary concept / rule questions for each concept in this topic
+    for (const c of topicConcepts) {
+      if (questions.length >= targetCount) break;
+      if (c.quizPrompt && c.distractors && c.distractors.length >= 3) {
+        const hasExplicitCorrect = c.distractors.length >= 4;
+        questions.push(
+          makeQuestion(
+            {
+              prompt: c.quizPrompt,
+              correct: hasExplicitCorrect ? c.distractors[0] : c.definition,
+              distractors: hasExplicitCorrect ? c.distractors.slice(1, 4) : c.distractors.slice(0, 3),
+              explanation: c.explanation,
+            },
+            questions.length + 1
+          )
+        );
+      } else {
+        const cleanTerm = c.term.replace(/^⚠️\s*/, "");
+        questions.push(
+          makeQuestion(
+            {
+              prompt: `Що у межах теми «${cleanTargetTopic}» визначає поняття «${cleanTerm}»?`,
+              correct: c.definition,
+              distractors: [],
+              explanation: c.explanation,
+            },
+            questions.length + 1
+          )
+        );
+      }
+    }
+
+    // Angle 2: Reverse term-recognition questions on the SAME topic (if topic has 2-4 concepts and we want 5-6 questions!)
+    if (questions.length < targetCount) {
+      for (const c of topicConcepts) {
+        if (questions.length >= targetCount) break;
+        const cleanTerm = c.term.replace(/^⚠️\s*/, "");
+        const shortDef = c.definition.length > 130 ? `${c.definition.slice(0, 127)}...` : c.definition;
+        const termDistractors = shuffleArray(
+          distractorTerms.filter((t) => t.toLowerCase() !== cleanTerm.toLowerCase())
+        ).slice(0, 3);
+
+        questions.push(
+          makeQuestion(
+            {
+              prompt: `Яке ключове поняття теми «${cleanTargetTopic}» відповідає опису: «${shortDef}»?`,
+              correct: cleanTerm,
+              distractors: termDistractors,
+              explanation: `Наведене формулювання належить до поняття «${cleanTerm}» у темі «${cleanTargetTopic}».`,
+            },
+            questions.length + 1
+          )
+        );
+      }
+    }
+
+    const flashcards: SmartFlashcard[] = topicConcepts.map((c, idx) => ({
+      id: `sf_topic_${params.disciplineId}_${idx + 1}`,
+      disciplineId: params.disciplineId,
+      disciplineTitle: params.disciplineTitle,
+      cardType: c.cardType,
+      cardTypeLabel: CARD_TYPE_LABELS[c.cardType],
+      category: cleanTargetTopic,
+      difficulty: c.difficulty,
+      front: c.term,
+      back: c.definition,
+      explanation: c.explanation,
+      sourceQuote: sourceCitation,
+      hint: c.hint,
+      repetitions: 0,
+      easeFactor: 2.5,
+      intervalDays: 0,
+    }));
+
+    return {
+      topicTitle: cleanTargetTopic,
+      questions,
+      flashcards,
+    };
   }
 }
