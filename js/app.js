@@ -1712,6 +1712,7 @@ function showMainApp() {
   };
   const targetPage = hashMap[hash] || 'page-subjects';
   navigateToPage(targetPage, false);
+  loadStudentScheduleSummary();
 }
 
 /**
@@ -1953,110 +1954,418 @@ function initLoginForm() {
 }
 
 /**
- * JetIQ Schedule Module (api.php?view=g)
+ * Live Per-Student JetIQ Schedule & Interactive Next-Class Prep Module (api.php?view=g)
  */
+let cachedScheduleData = null;
+let selectedScheduleSubgroup = localStorage.getItem('studyflow_subgroup') || 'all';
+let selectedScheduleViewFilter = 'all'; // 'all' | 'soon' | 'labs' | 'weak'
+
+async function fetchStudentSchedule(forceRefresh = false) {
+  const qs = new URLSearchParams({
+    days: '10',
+    subgroup: selectedScheduleSubgroup || 'all',
+  });
+  if (forceRefresh) qs.set('refresh', 'true');
+
+  const res = await fetch(`${API_BASE_URL}/api/schedule?${qs.toString()}`);
+  if (!res.ok) throw new Error('Помилка завантаження розкладу з сервера');
+  const data = await res.json();
+  cachedScheduleData = data;
+  return data;
+}
+
+async function loadStudentScheduleSummary(forceRefresh = false) {
+  const widget = document.getElementById('next-class-widget');
+  try {
+    const data = await fetchStudentSchedule(forceRefresh);
+    if (!widget) return;
+
+    const focusLesson = data.currentLesson || data.nextLesson;
+    if (!focusLesson) {
+      widget.style.display = 'none';
+      return;
+    }
+
+    const isLive = Boolean(data.currentLesson && focusLesson === data.currentLesson);
+    const statusBadge = isLive
+      ? `<span class="sched-live-pill is-live">🔴 Зараз триває · до ${escapeHtml(focusLesson.endTime)}</span>`
+      : `<span class="sched-live-pill is-next">⏳ Наступна пара · ${escapeHtml(focusLesson.startsInLabel || focusLesson.startTime)}</span>`;
+
+    const isLab = focusLesson.category === 'lab' || focusLesson.category === 'practice';
+    const ctaText = isLab ? '🎯 Квіз на захист пари' : '🚀 Експрес-розминка (5 питань)';
+    const discMeta = focusLesson.matchedDiscipline
+      ? `<span class="sched-score-pill ${focusLesson.matchedDiscipline.isWeak ? 'is-weak' : ''}">Ваш бал: ${focusLesson.matchedDiscipline.score}/100${focusLesson.matchedDiscipline.ectsGrade ? ' · ' + escapeHtml(focusLesson.matchedDiscipline.ectsGrade) : ''}</span>`
+      : '';
+
+    widget.style.display = 'flex';
+    widget.innerHTML =
+      `<div class="next-class-left">` +
+        `<div class="next-class-badges">` +
+          `${statusBadge}` +
+          `<span class="sched-type-badge type-${escapeHtml(focusLesson.category)}">${escapeHtml(focusLesson.typeLabel)}</span>` +
+          `<span class="sched-room-pill">📍 ауд. ${escapeHtml(focusLesson.room)}</span>` +
+          `${focusLesson.subgroup ? `<span class="sched-room-pill">${escapeHtml(focusLesson.subgroup)} підгр.</span>` : ''}` +
+          `${discMeta}` +
+        `</div>` +
+        `<h3 class="next-class-title">${escapeHtml(focusLesson.subject)}</h3>` +
+        `<p class="next-class-meta">👨‍🏫 ${escapeHtml(focusLesson.teacher)} · ${escapeHtml(focusLesson.pairNumber)} пара (${escapeHtml(focusLesson.startTime)}–${escapeHtml(focusLesson.endTime)}) · Група ${escapeHtml(data.groupName || '')}</p>` +
+      `</div>` +
+      `<div class="next-class-actions">` +
+        `<button type="button" class="btn btn-primary btn-sm" id="btn-next-class-quiz">${ctaText}</button>` +
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-next-class-cards">🃏 Картки</button>` +
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-next-class-open-sched">📅 Весь розклад</button>` +
+      `</div>`;
+
+    document.getElementById('btn-next-class-quiz')?.addEventListener('click', () => {
+      prepareForScheduleClass(focusLesson, 'quiz');
+    });
+    document.getElementById('btn-next-class-cards')?.addEventListener('click', () => {
+      prepareForScheduleClass(focusLesson, 'flashcards');
+    });
+    document.getElementById('btn-next-class-open-sched')?.addEventListener('click', () => {
+      const modal = document.getElementById('schedule-modal');
+      if (modal) {
+        modal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+        renderScheduleModalContent(cachedScheduleData);
+      }
+    });
+  } catch (err) {
+    console.warn('Schedule summary warning:', err);
+  }
+}
+
+async function prepareForScheduleClass(lesson, mode = 'quiz') {
+  const modal = document.getElementById('schedule-modal');
+  if (modal) {
+    modal.style.display = 'none';
+    document.body.style.overflow = '';
+  }
+
+  showToast(`⚡ Готуємо матеріали до пари «${lesson.subject}» (${lesson.typeLabel})...`, 'info', 2000);
+
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/schedule/prepare-class`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        disciplineId: lesson.matchedDiscipline?.id,
+        subjectTitle: lesson.subject,
+        lessonType: lesson.typeCode || lesson.typeLabel,
+        teacher: lesson.teacher,
+      }),
+    });
+    if (!res.ok) throw new Error('Не вдалося згенерувати підготовку до пари');
+    const data = await res.json();
+
+    if (data.disciplineId) {
+      currentDisciplineId = data.disciplineId;
+      currentDisciplineTitle = data.disciplineTitle || lesson.subject;
+      const dropdown = document.getElementById('prep-subject-dropdown');
+      if (dropdown && [...dropdown.options].some((o) => o.value === data.disciplineId)) {
+        dropdown.value = data.disciplineId;
+      }
+      const found = cachedSubjectsList.find((s) => s.id === data.disciplineId);
+      if (found) updatePrepDisciplineBanner(found);
+    }
+
+    if (Array.isArray(data.flashcards) && data.flashcards.length > 0) {
+      loadFlashcardDeck(data.flashcards, lesson.subject);
+    }
+    if (data.quiz && Array.isArray(data.quiz.questions) && data.quiz.questions.length > 0) {
+      startInteractiveQuiz(data.quiz, {
+        kind: data.quiz.kind || 'quick',
+        isMaterialQuiz: true,
+        materialTitle: `${lesson.pairNumber} пара (${lesson.typeLabel}) · ${lesson.subject}`,
+      });
+    }
+
+    switchPrepMode(mode === 'flashcards' ? 'flashcards' : 'quiz');
+    navigateToPage('page-prep');
+    StudyFlowSound.good();
+    showToast(
+      mode === 'flashcards'
+        ? `🃏 Відкрито ${data.flashcards?.length || 0} карток перед парою «${lesson.subject}»!`
+        : `🚀 Експрес-підготовку до пари «${lesson.subject}» запущено!`,
+      'success',
+      2800
+    );
+  } catch (err) {
+    showToast('❌ ' + err.message, 'error');
+  }
+}
+
+function renderScheduleModalContent(data) {
+  const body = document.getElementById('schedule-modal-body');
+  const groupBadge = document.getElementById('schedule-group-badge');
+  const subtitle = document.getElementById('schedule-api-subtitle');
+  const footerNote = document.getElementById('schedule-footer-source');
+  if (!body || !data) return;
+
+  if (groupBadge) {
+    groupBadge.textContent = `Група ${data.groupName || 'ВНТУ'} · ID ${data.groupId || ''}`;
+  }
+  if (subtitle) {
+    subtitle.innerHTML = `Живі дані з офіційного API JetIQ: <code>api.php?view=g&amp;group_id=${escapeHtml(String(data.groupId || ''))}&amp;f_id=${escapeHtml(String(data.facultyId || ''))}&amp;spring=${escapeHtml(String(data.spring ?? 0))}</code>`;
+  }
+  if (footerNote) {
+    footerNote.textContent =
+      data.source === 'jetiq_live'
+        ? `✅ Синхронізовано наживо з JetIQ ВНТУ (${data.totalLessons || 0} пар у розкладі)`
+        : '📡 Резервний розклад за дисциплінами профілю студента';
+  }
+
+  let days = Array.isArray(data.days) ? data.days : [];
+  const lessonLookup = new Map();
+  let seq = 0;
+
+  // Apply interactive view filter
+  const filteredDays = days
+    .map((day) => {
+      if (selectedScheduleViewFilter === 'soon' && !day.isToday && !day.isTomorrow) {
+        return null;
+      }
+      let lessons = day.lessons || [];
+      if (selectedScheduleViewFilter === 'labs') {
+        lessons = lessons.filter((l) => l.category === 'lab' || l.category === 'practice');
+      } else if (selectedScheduleViewFilter === 'weak') {
+        lessons = lessons.filter((l) => Boolean(l.matchedDiscipline?.isWeak));
+      }
+      if ((selectedScheduleViewFilter === 'labs' || selectedScheduleViewFilter === 'weak') && lessons.length === 0) {
+        return null;
+      }
+      return { ...day, lessons };
+    })
+    .filter(Boolean);
+
+  // Build Hero Card inside modal for current/next lesson
+  let heroHtml = '';
+  const heroLesson = data.currentLesson || data.nextLesson;
+  if (heroLesson) {
+    const heroKey = `hero_${++seq}`;
+    lessonLookup.set(heroKey, heroLesson);
+    const isLive = Boolean(data.currentLesson && heroLesson === data.currentLesson);
+    heroHtml =
+      `<div class="sched-hero-card ${isLive ? 'is-live' : ''}">` +
+        `<div class="sched-hero-info">` +
+          `<div class="next-class-badges">` +
+            `<span class="sched-live-pill ${isLive ? 'is-live' : 'is-next'}">${isLive ? '🔴 Зараз іде пара' : '⏳ Найближча пара для підготовки'}</span>` +
+            `<span class="sched-room-pill">${escapeHtml(heroLesson.startsInLabel || `${heroLesson.date} о ${heroLesson.startTime}`)}</span>` +
+            `<span class="sched-type-badge type-${escapeHtml(heroLesson.category)}">${escapeHtml(heroLesson.typeLabel)}</span>` +
+            `<span class="sched-room-pill">📍 ауд. ${escapeHtml(heroLesson.room)}</span>` +
+          `</div>` +
+          `<div class="sched-hero-subject">${escapeHtml(heroLesson.subject)}</div>` +
+          `<div class="sched-hero-teacher">👨‍🏫 ${escapeHtml(heroLesson.teacher)} · ${heroLesson.pairNumber} пара (${escapeHtml(heroLesson.startTime)}–${escapeHtml(heroLesson.endTime)})</div>` +
+        `</div>` +
+        `<div class="sched-hero-actions">` +
+          `<button type="button" class="btn btn-primary btn-sm btn-sched-prep-quiz" data-lesson-key="${heroKey}">🚀 Підготуватись зараз</button>` +
+          `<button type="button" class="btn btn-outline btn-sm btn-sched-prep-cards" data-lesson-key="${heroKey}">🃏 Картки</button>` +
+        `</div>` +
+      `</div>`;
+  }
+
+  if (filteredDays.length === 0) {
+    body.innerHTML =
+      heroHtml +
+      `<div class="analysis-loading-state">🔍 За обраним фільтром занять не знайдено. Спробуйте перемкнути вкладку «Усі дні».</div>`;
+    return;
+  }
+
+  const daysHtml = filteredDays
+    .map((day) => {
+      const todayBadge = day.isToday
+        ? '<span class="sched-day-flag flag-today">Сьогодні</span>'
+        : day.isTomorrow
+        ? '<span class="sched-day-flag flag-tomorrow">Завтра</span>'
+        : '';
+
+      const lessonsHtml =
+        day.lessons.length === 0
+          ? `<div class="sched-empty-day">${day.isWeekend ? '🌿 Вихідний день — чудовий час для спокійного повторення карток SM-2' : 'Немає пар за розкладом'}</div>`
+          : day.lessons
+              .map((l) => {
+                const lKey = `les_${++seq}`;
+                lessonLookup.set(lKey, l);
+                const isSport = l.subject.toLowerCase().includes('фізична культура');
+                const isLab = l.category === 'lab' || l.category === 'practice';
+
+                const liveTag =
+                  l.liveStatus === 'live'
+                    ? '<span class="sched-live-pill is-live">🔴 Зараз</span>'
+                    : l.liveStatus === 'past'
+                    ? '<span class="sched-past-tag">Завершено</span>'
+                    : '';
+
+                const scorePill = l.matchedDiscipline
+                  ? `<span class="sched-score-pill ${l.matchedDiscipline.isWeak ? 'is-weak' : ''}">${l.matchedDiscipline.score} б.${l.matchedDiscipline.ectsGrade ? ' · ' + escapeHtml(l.matchedDiscipline.ectsGrade) : ''}${l.matchedDiscipline.isWeak ? ' ⚠️' : ''}</span>`
+                  : '';
+
+                const meetBtn = l.meetUrl
+                  ? `<a href="${escapeHtml(l.meetUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">🎥 Онлайн</a>`
+                  : '';
+
+                const matBtn = l.matchedDiscipline
+                  ? `<button type="button" class="btn btn-outline btn-xs btn-sched-materials" data-disc-id="${escapeHtml(l.matchedDiscipline.id)}">📁 Матеріали (${l.matchedDiscipline.materialsCount || 0})</button>`
+                  : l.methodUrl
+                  ? `<a href="${escapeHtml(l.methodUrl)}" target="_blank" rel="noopener" class="btn btn-outline btn-xs">🔗 ННР JetIQ</a>`
+                  : '';
+
+                const prepBtns = isSport
+                  ? ''
+                  : `<button type="button" class="btn btn-primary btn-xs btn-sched-prep-quiz" data-lesson-key="${lKey}">${isLab ? '🎯 На захист' : '⚡ Квіз'}</button>` +
+                    `<button type="button" class="btn btn-outline btn-xs btn-sched-prep-cards" data-lesson-key="${lKey}">🃏 Картки</button>`;
+
+                return (
+                  `<div class="sched-lesson-card status-${escapeHtml(l.liveStatus)} cat-${escapeHtml(l.category)}">` +
+                    `<div class="sched-lesson-main">` +
+                      `<div class="sched-lesson-top">` +
+                        `<span class="sched-time-badge">${l.pairNumber} пара · ${escapeHtml(l.startTime)}–${escapeHtml(l.endTime)}</span>` +
+                        `<span class="sched-type-badge type-${escapeHtml(l.category)}">${escapeHtml(l.typeLabel)}</span>` +
+                        `<span class="sched-room-pill">📍 ауд. ${escapeHtml(l.room)}</span>` +
+                        `${l.subgroup ? `<span class="sched-subgroup-tag">${escapeHtml(l.subgroup)} підгр.</span>` : ''}` +
+                        `${scorePill}` +
+                        `${liveTag}` +
+                      `</div>` +
+                      `<div class="sched-lesson-subject">${escapeHtml(l.subject)}</div>` +
+                      `<div class="sched-lesson-teacher">👨‍🏫 ${escapeHtml(l.teacher)}</div>` +
+                    `</div>` +
+                    `<div class="sched-lesson-actions">` +
+                      `${prepBtns}` +
+                      `${matBtn}` +
+                      `${meetBtn}` +
+                    `</div>` +
+                  `</div>`
+                );
+              })
+              .join('');
+
+      return (
+        `<div class="sched-day-card ${day.isToday ? 'is-today' : ''}">` +
+          `<div class="sched-day-header">` +
+            `<div class="sched-day-title-wrap">` +
+              `<span class="sched-date-pill">${escapeHtml(day.date)} · ${escapeHtml(day.dow)}</span>` +
+              `${todayBadge}` +
+            `</div>` +
+            `<span class="sched-week-label">${day.weekNum}-й навчальний тиждень · ${day.lessons.length} пар</span>` +
+          `</div>` +
+          `<div class="sched-day-lessons">${lessonsHtml}</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+
+  body.innerHTML = heroHtml + `<div class="sched-days-list">${daysHtml}</div>`;
+
+  // Delegate interactive clicks inside #schedule-modal-body
+  body.onclick = (e) => {
+    const quizBtn = e.target.closest('.btn-sched-prep-quiz');
+    if (quizBtn) {
+      const lesson = lessonLookup.get(quizBtn.getAttribute('data-lesson-key'));
+      if (lesson) prepareForScheduleClass(lesson, 'quiz');
+      return;
+    }
+
+    const cardsBtn = e.target.closest('.btn-sched-prep-cards');
+    if (cardsBtn) {
+      const lesson = lessonLookup.get(cardsBtn.getAttribute('data-lesson-key'));
+      if (lesson) prepareForScheduleClass(lesson, 'flashcards');
+      return;
+    }
+
+    const matBtn = e.target.closest('.btn-sched-materials');
+    if (matBtn) {
+      const discId = matBtn.getAttribute('data-disc-id');
+      const modal = document.getElementById('schedule-modal');
+      if (modal) {
+        modal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+      navigateToPage('page-materials');
+      if (discId) filterMaterialsByDisc(discId);
+    }
+  };
+}
+
 function initScheduleModule() {
   const openBtn = document.getElementById('btn-open-schedule-modal');
   const modal = document.getElementById('schedule-modal');
   const closeBtn = document.getElementById('btn-close-schedule');
   const closeFooterBtn = document.getElementById('btn-close-schedule-footer');
   const refreshBtn = document.getElementById('btn-refresh-schedule');
+  const subgroupGroup = document.getElementById('sched-subgroup-pills');
+  const viewGroup = document.getElementById('sched-view-pills');
 
-  const scheduleMap = {
-    'Пн': [
-      { num: '1 пара (08:30 - 10:05)', subject: "Комп'ютерні мережі та телекомунікації", type: 'Лекція', room: 'ауд. 2220', teacher: 'доц. Паламарчук Є. А.' },
-      { num: '2 пара (10:20 - 11:55)', subject: 'Бази даних та інформаційні системи', type: 'Лабораторна робота', room: 'ауд. 2215', teacher: 'проф. Яровий А. А.' },
-    ],
-    'Вт': [
-      { num: '2 пара (10:20 - 11:55)', subject: 'Операційні системи та системне ПЗ', type: 'Лекція', room: 'ауд. 2201', teacher: 'проф. Сидоренко С. С.' },
-      { num: '3 пара (12:10 - 13:45)', subject: 'Веб-технології та веб-дизайн', type: 'Практична робота', room: 'ауд. 2224', teacher: 'доц. Паламарчук Є. А.' },
-    ],
-    'Ср': [
-      { num: '1 пара (08:30 - 10:05)', subject: "Архітектура комп'ютерів", type: 'Лекція', room: 'ауд. 2210', teacher: 'доц. Ковальов О. В.' },
-      { num: '2 пара (10:20 - 11:55)', subject: "Комп'ютерні мережі та телекомунікації", type: 'Лабораторна робота', room: 'ауд. 2220', teacher: 'доц. Паламарчук Є. А.' },
-    ],
-    'Чт': [
-      { num: '2 пара (10:20 - 11:55)', subject: 'Бази даних та інформаційні системи', type: 'Лекція', room: 'ауд. 2215', teacher: 'проф. Яровий А. А.' },
-      { num: '3 пара (12:10 - 13:45)', subject: 'Операційні системи та системне ПЗ', type: 'Лабораторна робота', room: 'ауд. 2205', teacher: 'ст. викл. Мельник В. В.' },
-    ],
-    'Пт': [
-      { num: '1 пара (08:30 - 10:05)', subject: 'Веб-технології та веб-дизайн', type: 'Лекція', room: 'ауд. 2224', teacher: 'доц. Паламарчук Є. А.' },
-      { num: '2 пара (10:20 - 11:55)', subject: 'Консультації та робота з матеріалами StudyFlow', type: 'Консультація', room: 'онлайн', teacher: 'Кафедра АІІТ' },
-    ],
-  };
+  // Sync persisted subgroup pill
+  if (subgroupGroup) {
+    subgroupGroup.querySelectorAll('.sched-pill').forEach((p) => {
+      p.classList.toggle('active', p.getAttribute('data-subgroup') === selectedScheduleSubgroup);
+    });
+    subgroupGroup.addEventListener('click', async (e) => {
+      const pill = e.target.closest('.sched-pill');
+      if (!pill) return;
+      selectedScheduleSubgroup = pill.getAttribute('data-subgroup') || 'all';
+      localStorage.setItem('studyflow_subgroup', selectedScheduleSubgroup);
+      subgroupGroup.querySelectorAll('.sched-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      await loadScheduleInModal(false);
+      loadStudentScheduleSummary(false);
+    });
+  }
 
-  async function loadSchedule() {
+  // View filter pills
+  if (viewGroup) {
+    viewGroup.addEventListener('click', (e) => {
+      const pill = e.target.closest('.sched-pill');
+      if (!pill) return;
+      selectedScheduleViewFilter = pill.getAttribute('data-sched-filter') || 'all';
+      viewGroup.querySelectorAll('.sched-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      if (cachedScheduleData) {
+        renderScheduleModalContent(cachedScheduleData);
+      }
+    });
+  }
+
+  async function loadScheduleInModal(forceRefresh = false) {
     const body = document.getElementById('schedule-modal-body');
     if (!body) return;
-    body.innerHTML = '<div style="text-align: center; padding: 2rem; color: var(--color-text-muted);">⏳ Завантаження розкладу з JetIQ API...</div>';
-
+    if (forceRefresh || !cachedScheduleData) {
+      body.innerHTML = '<div class="analysis-loading-state">⏳ Синхронізація живого розкладу студента з JetIQ API...</div>';
+    }
     try {
-      const res = await fetch(`${API_BASE_URL}/api/schedule?groupId=4808&facultyId=206&spring=1&days=10`);
-      if (!res.ok) throw new Error('Помилка сервера розкладу');
-      const data = await res.json();
-
-      const schedDays = data && data.sched ? Object.values(data.sched) : [];
-      if (!schedDays.length) {
-        body.innerHTML = '<p class="text-muted">Немає запланованих занять на найближчі дні.</p>';
-        return;
-      }
-
-      let html = '<table class="schedule-table"><thead><tr><th>Дата й день</th><th>Тиждень</th><th>Розклад занять та викладачі</th></tr></thead><tbody>';
-
-      schedDays.forEach((day) => {
-        const dow = day.dow || '';
-        const pairs = scheduleMap[dow] || [];
-        const isWeekend = dow === 'Сб' || dow === 'Нд';
-
-        html += `
-          <tr>
-            <td>
-              <span class="schedule-date-badge">${escapeHtml(day.date)} (${escapeHtml(dow)})</span>
-            </td>
-            <td>
-              <span style="font-size: 0.8rem; color: var(--color-text-muted);">${day.week_num}-й тижд.</span>
-            </td>
-            <td>
-              ${isWeekend ? '<em style="color: var(--color-text-muted);">Вихідний день • Самостійна підготовка</em>' : ''}
-              ${pairs.map(p => `
-                <div class="schedule-pair-row">
-                  <span class="schedule-pair-num">${escapeHtml(p.num)} · ${escapeHtml(p.type)} (${escapeHtml(p.room)})</span>
-                  <span class="schedule-subject-name">${escapeHtml(p.subject)}</span>
-                  <span class="schedule-teacher-name">👨‍🏫 ${escapeHtml(p.teacher)}</span>
-                </div>
-              `).join('')}
-            </td>
-          </tr>
-        `;
-      });
-
-      html += '</tbody></table>';
-      body.innerHTML = html;
+      const data = await fetchStudentSchedule(forceRefresh);
+      renderScheduleModalContent(data);
     } catch (err) {
-      body.innerHTML = `<div class="login-error">⚠️ Не вдалося зв'язатися з JetIQ API: ${escapeHtml(err.message)}</div>`;
+      body.innerHTML = `<div class="login-error">⚠️ Не вдалося завантажити розклад з JetIQ API: ${escapeHtml(err.message)}</div>`;
     }
   }
 
+  const closeSchedule = () => {
+    if (modal) {
+      modal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+  };
+
   openBtn?.addEventListener('click', () => {
-    if (modal) modal.style.display = 'flex';
-    loadSchedule();
+    if (modal) {
+      modal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+    }
+    loadScheduleInModal(false);
   });
 
-  closeBtn?.addEventListener('click', () => {
-    if (modal) modal.style.display = 'none';
-  });
+  closeBtn?.addEventListener('click', closeSchedule);
+  closeFooterBtn?.addEventListener('click', closeSchedule);
 
-  closeFooterBtn?.addEventListener('click', () => {
-    if (modal) modal.style.display = 'none';
-  });
-
-  refreshBtn?.addEventListener('click', () => {
-    loadSchedule();
-    showToast('🔄 Розклад успішно оновлено через JetIQ API', 'success');
+  refreshBtn?.addEventListener('click', async () => {
+    await loadScheduleInModal(true);
+    await loadStudentScheduleSummary(false);
+    showToast('🔄 Живий розклад студента оновлено з JetIQ API!', 'success', 2200);
   });
 
   modal?.addEventListener('click', (e) => {
-    if (e.target === modal) modal.style.display = 'none';
+    if (e.target === modal) closeSchedule();
   });
 }
 
