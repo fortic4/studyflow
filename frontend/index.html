@@ -2,47 +2,61 @@
 <html lang="uk">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
   <title>StudyFlow — Система інтелектуального тестування студентів ВНТУ</title>
-  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз слабких тем з лекцій викладача, ігрова мотивація з нарахуванням XP і бейджів.">
+  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз матеріалів викладачів, інтервальне повторення SM-2 та ігрова мотивація XP.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <!-- Header -->
   <header class="header">
     <div class="container header-container">
-      <div class="logo">
+      <a href="#/subjects" class="logo" data-nav-target="page-subjects" aria-label="StudyFlow ВНТУ">
         <span class="logo-icon" aria-hidden="true">🎓</span>
-        <span class="logo-accent">Study</span>Flow
-        <span class="logo-badge">Quiz Bank</span>
-      </div>
-      <nav class="nav" aria-label="Основна навігація">
-        <a href="#/subjects" class="nav-link active" data-page="page-subjects">📚 Мої предмети</a>
-        <a href="#/materials" class="nav-link" data-page="page-materials">📁 Матеріали викладачів</a>
-        <a href="#/prep" class="nav-link" data-page="page-prep">🃏 Флеш-картки SM-2</a>
-        <a href="#/results" class="nav-link" data-page="page-results">📊 Журнал повторень</a>
-        <button type="button" class="nav-btn-schedule" id="btn-open-schedule-modal" title="Розклад занять групи 1АКІТР-26б з JetIQ API">
-          📅 Розклад JetIQ
+        <span><span class="logo-accent">Study</span>Flow</span>
+        <span class="logo-badge">ВНТУ</span>
+      </a>
+
+      <!-- Primary Desktop Segmented Nav -->
+      <nav class="nav nav-primary-links" aria-label="Основна навігація">
+        <a href="#/subjects" class="nav-link active" data-page="page-subjects">📚 Предмети</a>
+        <a href="#/materials" class="nav-link" data-page="page-materials">📁 Матеріали</a>
+        <a href="#/prep" class="nav-link" data-page="page-prep">🎯 Квізи</a>
+        <a href="#/results" class="nav-link" data-page="page-results">📊 Журнал</a>
+      </nav>
+
+      <!-- Header Utility Controls -->
+      <div class="header-actions">
+        <button type="button" class="nav-btn-schedule" id="btn-open-schedule-modal" title="Розклад занять з JetIQ API">
+          📅 <span class="hide-sm">Розклад</span>
         </button>
-        
+
         <!-- Student Gamification Pill Widget -->
         <div class="student-pill" id="student-pill" title="Ваш профіль JetIQ та ігровий рівень">
           <span class="student-avatar" aria-hidden="true">🎓</span>
           <span class="student-name" id="student-name">Білан А. Д.</span>
-          <span class="badge-tag" id="student-group">1АКІТР-26б</span>
-          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP · Рівень 2</span>
-          <span class="streak-badge" id="student-streak-badge">🔥 3 дні</span>
+          <span class="badge-tag hide-md" id="student-group">1АКІТР-26б</span>
+          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP</span>
+          <span class="streak-badge hide-sm" id="student-streak-badge">🔥 3</span>
         </div>
 
-        <button type="button" class="btn-logout" id="btn-logout" title="Вийти з акаунта JetIQ" style="display: none;">
-          🚪 Вийти
+        <button type="button" class="btn-icon-ghost" id="btn-theme-toggle" title="Перемкнути світлу/темну тему" aria-label="Перемкнути тему">
+          🌙
         </button>
 
-        <div id="backend-status" class="status-indicator" title="Стан підключення до API">
+        <button type="button" class="btn-logout" id="btn-logout" title="Вийти з акаунта JetIQ" style="display: none;">
+          🚪 <span class="hide-md">Вийти</span>
+        </button>
+
+        <div id="backend-status" class="status-indicator hide-lg" title="Стан підключення до API">
           <span class="status-dot status-unknown"></span>
-          <span class="status-text">Перевірка API...</span>
+          <span class="status-text">API</span>
         </div>
-      </nav>
+      </div>
     </div>
   </header>
 
@@ -193,16 +207,20 @@
 
         <!-- Filter Controls Bar -->
         <div class="materials-filter-bar">
+          <div class="materials-search-row">
+            <input
+              type="search"
+              id="materials-search-input"
+              class="form-input materials-search-input"
+              placeholder="🔍 Миттєвий пошук серед матеріалів за назвою, темою або викладачем..."
+              autocomplete="off"
+            />
+            <span class="materials-count-pill" id="materials-showing-count">0 матеріалів</span>
+          </div>
           <div class="materials-filter-row">
             <span class="filter-label">🎯 Дисципліна:</span>
             <div class="filter-pills-group" id="materials-disc-filters">
-              <button type="button" class="filter-pill active" data-disc="all">Всі предмети (18)</button>
-              <button type="button" class="filter-pill" data-disc="disc_prog">Програмування (4)</button>
-              <button type="button" class="filter-pill" data-disc="disc_testing">Тестування ПЗ (4)</button>
-              <button type="button" class="filter-pill" data-disc="disc_db">Бази даних (3)</button>
-              <button type="button" class="filter-pill" data-disc="disc_ict">ІКТ та моніторинг (3)</button>
-              <button type="button" class="filter-pill" data-disc="disc_math">Вища математика (3)</button>
-              <button type="button" class="filter-pill" data-disc="disc_pm">Управління проєктами (2)</button>
+              <button type="button" class="filter-pill active" data-disc="all">Всі предмети</button>
             </div>
           </div>
           <div class="materials-filter-row">
@@ -217,30 +235,42 @@
           </div>
         </div>
 
+        <!-- Live Discipline Material Analytics Strip -->
+        <div class="materials-analytics-bar" id="materials-analytics-bar" style="display: none;">
+          <!-- Populated dynamically via /api/materials/analytics/overview -->
+        </div>
+
         <!-- Materials Grid -->
         <div class="materials-grid" id="materials-grid">
           <!-- Rendered dynamically via app.js -->
         </div>
+
+        <!-- Paginated Load More Bar -->
+        <div class="materials-pagination" id="materials-pagination" style="display: none;">
+          <button type="button" class="btn btn-outline" id="btn-materials-load-more">
+            ⬇ Показати ще матеріали
+          </button>
+        </div>
       </section>
     </div>
 
-    <!-- PAGE 3: «Флеш-картки SM-2» -->
+    <!-- PAGE 3: «Квізи та флеш-картки» -->
     <div id="page-prep" class="app-page" role="tabpanel" style="display: none;">
-      <!-- SECTION 2: Flashcards SM-2 Arena (TASK-Q-07 / TASK-Q-08) -->
+      <!-- SECTION 2: Interactive Quiz Arena & Flashcards SM-2 (TASK-Q-07 / TASK-Q-08) -->
       <section id="prep" class="feature-section" aria-labelledby="prep-heading">
         <div class="section-badge-wrapper">
-          <span class="card-badge">✨ Наукове інтервальне повторення • Алгоритм SM-2 • База знань ВНТУ</span>
+          <span class="card-badge">🎯 Інтерактивне тестування • Банк квізів ВНТУ • Алгоритм SM-2</span>
         </div>
-        <h2 id="prep-heading" class="section-title">Інтелектуальні флеш-картки</h2>
+        <h2 id="prep-heading" class="section-title">Інтерактивні квізи та флеш-картки</h2>
         <p class="section-desc" id="prep-section-desc">
-          Картки автоматично сформовані за матеріалами викладачів ВНТУ. Алгоритм SuperMemo-2 (SM-2) оптимізує інтервали повторення відповідно до вашого рівня запам'ятовування.
+          Питання автоматично сформовані на основі реальних матеріалів викладачів ВНТУ. Проходьте інтерактивні квізи з оцінкою ECTS або закріплюйте матеріал у флеш-картках SM-2.
         </p>
 
         <!-- Interactive Discipline Selector & Real Score Banner -->
         <div class="prep-discipline-selector-box" id="prep-discipline-selector-box">
           <div class="prep-selector-header">
             <label for="prep-subject-dropdown" class="prep-selector-label">
-              <strong>🎯 Дисципліна для вивчення:</strong>
+              <strong>🎯 Дисципліна для підготовки:</strong>
             </label>
             <span class="prep-live-score-pill" id="prep-selected-score-pill">Поточний бал: 58 / 100 б. (ECTS: E)</span>
           </div>
@@ -249,7 +279,7 @@
               <!-- Dynamically populated via JS -->
             </select>
             <button type="button" class="btn btn-primary" id="btn-prep-generate-now">
-              ⚡ Завантажити картки дисципліни
+              ⚡ Завантажити квіз і картки
             </button>
           </div>
           <div class="prep-discipline-details" id="prep-discipline-details">
@@ -260,8 +290,172 @@
           </div>
         </div>
 
-        <!-- Live Flashcard Arena -->
-        <div class="flashcards-wrapper">
+        <!-- Mode Switcher: Interactive Quiz vs Flashcards SM-2 -->
+        <div class="prep-mode-switcher" role="tablist" aria-label="Режим підготовки">
+          <button type="button" class="prep-mode-btn active" id="btn-mode-quiz" data-prep-mode="quiz" role="tab" aria-selected="true">
+            📝 Інтерактивний Квіз
+            <span class="mode-badge" id="mode-quiz-badge">A / B / C / D</span>
+          </button>
+          <button type="button" class="prep-mode-btn" id="btn-mode-flashcards" data-prep-mode="flashcards" role="tab" aria-selected="false">
+            🃏 Флеш-картки SM-2
+            <span class="mode-badge" id="mode-fc-badge">Повторення</span>
+          </button>
+        </div>
+
+        <!-- INTERACTIVE MULTIPLE-CHOICE QUIZ ARENA -->
+        <div class="quiz-arena-wrapper" id="quiz-arena-wrapper">
+          <!-- Quiz Format & Variant Bar -->
+          <div class="quiz-kind-bar">
+            <div class="quiz-kind-pills" id="quiz-kind-pills">
+              <button type="button" class="quiz-kind-pill active" data-quiz-kind="quick">
+                ⚡ Швидкий <span class="pill-sub">(5 питань)</span>
+              </button>
+              <button type="button" class="quiz-kind-pill" data-quiz-kind="focus">
+                🎯 Фокус <span class="pill-sub">(10 питань)</span>
+              </button>
+              <button type="button" class="quiz-kind-pill" data-quiz-kind="exam">
+                🏆 Екзамен <span class="pill-sub">(20 питань)</span>
+              </button>
+            </div>
+            <div class="quiz-kind-actions">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-timer-toggle" title="Увімкнути або вимкнути таймер на питання">
+                ⏱️ Таймер: Увімк.
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-new-variant" title="Згенерувати новий перемішаний варіант квізу">
+                🔄 Новий варіант
+              </button>
+            </div>
+          </div>
+
+          <!-- Optional Material-Specific Quiz Context Banner -->
+          <div class="quiz-material-banner" id="quiz-material-banner" style="display: none;">
+            <span>📄 <strong>Квіз за матеріалом:</strong> <span id="quiz-material-banner-title"></span></span>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-exit-material">↩ До повного курсу</button>
+          </div>
+
+          <!-- Active Quiz Stage -->
+          <div class="quiz-card" id="quiz-active-view">
+            <!-- Quiz HUD -->
+            <div class="quiz-hud">
+              <div class="quiz-hud-left">
+                <span class="fc-index-badge" id="quiz-counter-badge">Питання 1 з 5</span>
+                <span class="quiz-topic-badge" id="quiz-topic-badge">Тема курсу</span>
+              </div>
+              <div class="quiz-hud-right">
+                <span class="quiz-live-score" id="quiz-live-score">✅ 0 / 0</span>
+                <span class="quiz-combo-badge" id="quiz-combo-badge" style="display: none;">🔥 Комбо x2</span>
+                <span class="quiz-timer-pill" id="quiz-timer-pill">⏱️ 00:45</span>
+                <span class="fc-session-xp-badge" id="quiz-xp-live">⭐ +0 XP</span>
+              </div>
+            </div>
+
+            <!-- Segmented Question Progress Track -->
+            <div class="quiz-progress-segments" id="quiz-progress-segments" aria-label="Прогрес питань квізу">
+              <!-- Populated dynamically -->
+            </div>
+
+            <!-- Question Body -->
+            <div class="quiz-question-box">
+              <h3 class="quiz-question-text" id="quiz-question-text">
+                Оберіть дисципліну вище або натисніть «Завантажити квіз і картки», щоб розпочати тестування.
+              </h3>
+            </div>
+
+            <!-- 4 Interactive Multiple-Choice Options -->
+            <div class="quiz-options-grid" id="quiz-options-grid" role="radiogroup" aria-label="Варіанти відповіді">
+              <!-- Populated dynamically: A, B, C, D -->
+            </div>
+
+            <!-- Instant Explanation & Citation Feedback Panel -->
+            <div class="quiz-feedback-panel" id="quiz-feedback-panel" style="display: none;">
+              <div class="quiz-feedback-header">
+                <span class="quiz-verdict-badge" id="quiz-verdict-badge">✅ Правильно!</span>
+                <div class="quiz-feedback-rate">
+                  <button type="button" class="btn-rate-q" id="btn-quiz-like" title="Якісне та корисне питання">👍</button>
+                  <button type="button" class="btn-rate-q" id="btn-quiz-dislike" title="Повідомити про неточність у питанні">👎</button>
+                </div>
+              </div>
+              <p class="quiz-explanation-text" id="quiz-explanation-text"></p>
+              <div class="quiz-source-box">
+                📖 <strong>Джерело:</strong> <span id="quiz-source-quote"></span>
+              </div>
+              <div class="quiz-next-row">
+                <span class="quiz-kbd-hint">⌨️ Натисніть <span class="key-pill">Enter</span> або <span class="key-pill">Пробіл</span> для продовження</span>
+                <button type="button" class="btn btn-primary" id="btn-quiz-next">
+                  Наступне питання ➡
+                </button>
+              </div>
+            </div>
+
+            <!-- Keyboard Legend for Quiz -->
+            <div class="fc-keyboard-legend" id="quiz-keyboard-legend">
+              <span>⌨️ <strong>Швидке керування:</strong></span>
+              <span class="key-pill">1–4</span> або <span class="key-pill">A–D</span> обрати відповідь ·
+              <span class="key-pill">Enter</span> наступне питання
+            </div>
+          </div>
+
+          <!-- Quiz Completion & Mistake Review View -->
+          <div class="quiz-results-card" id="quiz-results-view" style="display: none;">
+            <div class="quiz-results-hero">
+              <div class="quiz-ects-circle" id="quiz-res-ects-circle">
+                <span class="quiz-ects-letter" id="quiz-res-ects">A</span>
+                <span class="quiz-ects-sub">ECTS</span>
+              </div>
+              <div>
+                <h3 class="completion-title" id="quiz-res-headline">Квіз успішно завершено!</h3>
+                <p class="completion-subtitle" id="quiz-res-subtitle">Результат зафіксовано у журналі успішності.</p>
+              </div>
+            </div>
+
+            <div class="completion-stats-grid">
+              <div class="stat-box">
+                <span class="stat-value" id="quiz-res-score">0 / 5</span>
+                <span class="stat-label">Правильних відповідей</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value" id="quiz-res-pct">0%</span>
+                <span class="stat-label">Точність результату</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value" id="quiz-res-xp">+0 XP</span>
+                <span class="stat-label">Зароблено XP</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value" id="quiz-res-time">00:00</span>
+                <span class="stat-label">Витрачений час</span>
+              </div>
+            </div>
+
+            <div class="quiz-weak-topics-box" id="quiz-res-weak-box" style="display: none;">
+              <div class="quiz-weak-title">⚠️ Теми, що потребують додаткового повторення:</div>
+              <div class="quiz-weak-pills" id="quiz-res-weak-topics"></div>
+            </div>
+
+            <div class="quiz-mistakes-section" id="quiz-res-mistakes-section" style="display: none;">
+              <h4 class="quiz-mistakes-title">🔍 Розбір помилок та пояснення:</h4>
+              <div class="quiz-mistakes-list" id="quiz-res-mistakes-list"></div>
+            </div>
+
+            <div class="completion-actions">
+              <button type="button" class="btn btn-primary" id="btn-quiz-retry-mistakes" style="display: none;">
+                🔁 Відпрацювати лише помилки
+              </button>
+              <button type="button" class="btn btn-primary" id="btn-quiz-retake">
+                🔄 Пройти ще раз
+              </button>
+              <button type="button" class="btn btn-outline" id="btn-quiz-next-variant">
+                ⚡ Новий варіант квізу
+              </button>
+              <button type="button" class="btn btn-outline" id="btn-quiz-to-flashcards">
+                🃏 Закріпити у флеш-картках
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Flashcard Arena (SM-2 Mode) -->
+        <div class="flashcards-wrapper" id="flashcards-arena-wrapper" style="display: none;">
           <!-- Interactive Progress Header -->
           <div class="fc-stats-header">
             <div class="fc-stats-left">
@@ -509,31 +703,73 @@
         <h2 class="reader-title" id="reader-title">Назва навчального матеріалу</h2>
         <div class="reader-teacher-row">
           <span>👨‍🏫 <strong>Викладач:</strong> <span id="reader-teacher">доц. Паламарчук Є. А.</span></span> ·
-          <span>🏛️ Кафедра АІІТ ВНТУ</span> ·
+          <span>🏛️ ВНТУ</span> ·
           <a href="#" target="_blank" id="reader-source-link" class="reader-source-link">🔗 Офіційний репозиторій ВНТУ</a>
         </div>
 
-        <!-- Key Points Takeaways Box -->
-        <div class="reader-key-points-box" id="reader-key-points-box">
-          <div class="key-points-title">💡 Ключові тези лекції:</div>
-          <ul id="reader-key-points-list" class="key-points-list">
-            <!-- Populated dynamically -->
-          </ul>
+        <!-- Reader Modal Tabs: Content | AI Analysis | Material Quiz -->
+        <div class="reader-tabs" id="reader-tabs" role="tablist">
+          <button type="button" class="reader-tab-btn active" data-reader-tab="content" role="tab" aria-selected="true">
+            📄 Конспект / Матеріал
+          </button>
+          <button type="button" class="reader-tab-btn" data-reader-tab="analysis" role="tab" aria-selected="false">
+            🧠 AI-Аналіз (Глосарій, Захист, Пастки)
+          </button>
+          <button type="button" class="reader-tab-btn" data-reader-tab="quiz" role="tab" aria-selected="false">
+            🎯 Квіз за темою
+          </button>
         </div>
 
-        <!-- Main Lecture Content -->
-        <div class="reader-body-container">
-          <pre class="reader-content-text" id="reader-content-text"><!-- Formatted text --></pre>
+        <!-- TAB 1: Original Material Content -->
+        <div class="reader-tab-panel active" id="reader-tab-content">
+          <!-- Key Points Takeaways Box -->
+          <div class="reader-key-points-box" id="reader-key-points-box">
+            <div class="key-points-title">💡 Ключові тези лекції:</div>
+            <ul id="reader-key-points-list" class="key-points-list">
+              <!-- Populated dynamically -->
+            </ul>
+          </div>
+
+          <!-- Main Lecture Content -->
+          <div class="reader-body-container">
+            <pre class="reader-content-text" id="reader-content-text"><!-- Formatted text --></pre>
+          </div>
+        </div>
+
+        <!-- TAB 2: Deep Material Analysis -->
+        <div class="reader-tab-panel" id="reader-tab-analysis" style="display: none;">
+          <div id="reader-analysis-body" class="reader-analysis-body">
+            <div class="analysis-loading-state">
+              ⏳ Натисніть «Аналізувати» або відкрийте цю вкладку для глибокого розбору матеріалу...
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Targeted Material Quiz Preview & Launch -->
+        <div class="reader-tab-panel" id="reader-tab-quiz" style="display: none;">
+          <div id="reader-quiz-body" class="reader-quiz-body">
+            <div class="analysis-loading-state">
+              🎯 Формуємо персоналізовані тестові питання за цим матеріалом...
+            </div>
+          </div>
         </div>
 
         <!-- Modal Footer -->
         <div class="reader-footer">
           <button type="button" class="btn btn-outline" id="btn-reader-close-footer">
-            Закрити перегляд
+            Закрити
           </button>
-          <button type="button" class="btn btn-primary" id="btn-reader-start-flashcards">
-            🃏 Вчити флеш-картки за цим матеріалом ➡
-          </button>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline" id="btn-reader-open-analysis">
+              🧠 Аналізувати матеріал
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-reader-start-quiz">
+              🎯 Пройти квіз за темою
+            </button>
+            <button type="button" class="btn btn-outline" id="btn-reader-start-flashcards">
+              🃏 Флеш-картки
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -654,6 +890,26 @@
       </div>
     </div>
   </main>
+
+  <!-- Mobile Sticky Bottom Tab Navigation (visible <= 860px) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Мобільна навігація">
+    <a href="#/subjects" class="mobile-nav-item active" data-page="page-subjects">
+      <span class="mobile-nav-icon">📚</span>
+      <span class="mobile-nav-label">Предмети</span>
+    </a>
+    <a href="#/materials" class="mobile-nav-item" data-page="page-materials">
+      <span class="mobile-nav-icon">📁</span>
+      <span class="mobile-nav-label">Матеріали</span>
+    </a>
+    <a href="#/prep" class="mobile-nav-item" data-page="page-prep">
+      <span class="mobile-nav-icon">🎯</span>
+      <span class="mobile-nav-label">Квізи</span>
+    </a>
+    <a href="#/results" class="mobile-nav-item" data-page="page-results">
+      <span class="mobile-nav-icon">📊</span>
+      <span class="mobile-nav-label">Журнал</span>
+    </a>
+  </nav>
 
   <!-- Global Toast Notifications Container -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
