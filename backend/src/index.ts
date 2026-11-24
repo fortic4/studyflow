@@ -1049,15 +1049,110 @@ export const createServer = () => {
         return;
       }
 
-      // JetIQ API Group Schedule & Teachers Endpoint (api.php?view=g)
+      // JetIQ API Per-Student Group Schedule & Next-Class Intelligence (api.php?view=g)
       if (method === "GET" && cleanUrl === "/api/schedule") {
-        const groupId = reqUrl.searchParams.get("groupId") || reqUrl.searchParams.get("group_id") || "4808";
-        const facultyId = reqUrl.searchParams.get("facultyId") || reqUrl.searchParams.get("f_id") || "206";
-        const spring = reqUrl.searchParams.get("spring") === "1" ? 1 : 0;
-        const days = Number(reqUrl.searchParams.get("days")) || 10;
+        const profile = JetiqAuthService.getStudentProfile();
+        const activeSession = JetIQApiService.getAnyActiveSession();
 
-        const schedule = await JetIQApiService.getGroupSchedule(groupId, facultyId, spring, days);
-        sendJsonResponse(res, 200, schedule);
+        const groupId =
+          reqUrl.searchParams.get("groupId") ||
+          reqUrl.searchParams.get("group_id") ||
+          activeSession?.groupId ||
+          profile.groupId ||
+          "11457";
+        const facultyId =
+          reqUrl.searchParams.get("facultyId") ||
+          reqUrl.searchParams.get("f_id") ||
+          activeSession?.facultyId ||
+          profile.facultyId ||
+          "206";
+        const explicitSpring = reqUrl.searchParams.get("spring");
+        const isSpring =
+          explicitSpring !== null
+            ? explicitSpring === "1"
+            : activeSession
+            ? activeSession.isSpring
+            : Boolean(profile.isSpring);
+        const days = Number(reqUrl.searchParams.get("days")) || 10;
+        const subgroupFilter = reqUrl.searchParams.get("subgroup") || undefined;
+        const forceRefresh = reqUrl.searchParams.get("refresh") === "true";
+
+        const enriched = await JetIQApiService.getEnrichedStudentSchedule({
+          groupId: String(groupId),
+          groupName: activeSession?.groupName || profile.groupName || "1АКІТР-26б",
+          facultyId: String(facultyId),
+          isSpring,
+          days,
+          subgroupFilter,
+          forceRefresh,
+          disciplines: profile.disciplines,
+        });
+        sendJsonResponse(res, 200, enriched, req);
+        return;
+      }
+
+      // Interactive Schedule Action: Prepare Express Quiz + Flashcards for Upcoming Class!
+      if (method === "POST" && cleanUrl === "/api/schedule/prepare-class") {
+        const body = await parseJsonBody<{
+          disciplineId?: string;
+          subjectTitle?: string;
+          lessonType?: string;
+          teacher?: string;
+        }>(req);
+
+        const profile = JetiqAuthService.getStudentProfile();
+        const subjectTitle = typeof body.subjectTitle === "string" && body.subjectTitle.trim()
+          ? body.subjectTitle.trim()
+          : "Навчальне заняття ВНТУ";
+        const lessonType = typeof body.lessonType === "string" ? body.lessonType.trim() : "ЛК";
+        const isLabOrPractice = lessonType === "ЛР" || lessonType === "ПЗ" || lessonType.toLowerCase().includes("лаб") || lessonType.toLowerCase().includes("практ");
+
+        // Try matching existing student discipline first
+        let disc = body.disciplineId ? JetiqAuthService.getDisciplineById(body.disciplineId) : undefined;
+        if (!disc) {
+          const lower = subjectTitle.toLowerCase().replace(/[`'’"]/g, "");
+          disc = profile.disciplines.find((d) => {
+            const dt = d.title.toLowerCase().replace(/[`'’"]/g, "");
+            return dt === lower || dt.includes(lower) || lower.includes(dt);
+          });
+        }
+
+        const effectiveDiscId = disc ? disc.id : `sched_subj_${Buffer.from(subjectTitle).toString("hex").slice(0, 12)}`;
+        const effectiveTitle = disc ? disc.title : subjectTitle;
+        const targetCount = isLabOrPractice ? 7 : 5;
+
+        const [questions, flashcardPack] = await Promise.all([
+          DisciplineKnowledgeAnalyzer.generateIndexedQuizQuestions({
+            disciplineId: effectiveDiscId,
+            disciplineTitle: effectiveTitle,
+            count: targetCount,
+            weakTopics: disc?.weakTopics,
+          }),
+          DisciplineKnowledgeAnalyzer.generateDisciplineFlashcards({
+            disciplineId: effectiveDiscId,
+            disciplineTitle: effectiveTitle,
+            weakTopics: disc?.weakTopics,
+            count: 10,
+          }),
+        ]);
+
+        const prepLabel = isLabOrPractice
+          ? `Підготовка до захисту (${lessonType}): ${subjectTitle}`
+          : `Експрес-розминка перед парою (${lessonType}): ${subjectTitle}`;
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          disciplineId: disc?.id || effectiveDiscId,
+          disciplineTitle: effectiveTitle,
+          isMatchedDiscipline: Boolean(disc),
+          quiz: {
+            id: `classprep_${Date.now()}`,
+            title: prepLabel,
+            kind: isLabOrPractice ? "focus" : "quick",
+            questions,
+          },
+          flashcards: flashcardPack.flashcards,
+        }, req);
         return;
       }
 

@@ -416,27 +416,48 @@ export class JetIQApiService {
 
   /**
    * Fetches academic schedule and teachers for a student group from JetIQ.
-   * Endpoint: api.php?view=g&group_id=4808&f_id=206&spring=1&days=10
+   * Endpoint: api.php?view=g&group_id=11457&f_id=206&spring=0&days=10
    */
+  private static scheduleCache = new Map<string, { expiresAt: number; raw: Record<string, unknown> }>();
+
   public static async getGroupSchedule(
-    groupId: number | string = 4808,
+    groupId: number | string = 11457,
     facultyId: number | string = 206,
     spring: number | boolean = 0,
-    days = 10
-  ): Promise<any> {
+    days = 10,
+    forceRefresh = false
+  ): Promise<Record<string, unknown>> {
     const isSpringVal = typeof spring === "boolean" ? (spring ? 1 : 0) : Number(spring) || 0;
-    const url = `${this.BASE_URL}${this.API_PATH}?view=g&group_id=${groupId}&f_id=${facultyId}&spring=${isSpringVal}&days=${days}`;
+    const cacheKey = `${groupId}:${facultyId}:${isSpringVal}:${days}`;
+    const now = Date.now();
+
+    if (!forceRefresh) {
+      const hit = this.scheduleCache.get(cacheKey);
+      if (hit && hit.expiresAt > now) {
+        return hit.raw;
+      }
+    }
+
+    const activeSess = this.getAnyActiveSession();
+    const sessParam = activeSess?.sessionToken ? `&session=${encodeURIComponent(activeSess.sessionToken)}` : "";
+    const url = `${this.BASE_URL}${this.API_PATH}?view=g&group_id=${encodeURIComponent(String(groupId))}&f_id=${encodeURIComponent(String(facultyId))}&spring=${isSpringVal}&days=${days}${sessParam}`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
 
     try {
+      const headers: Record<string, string> = {
+        "User-Agent": "StudyFlow-VNTU/1.0",
+        Accept: "application/json",
+        Referer: "https://iq.vntu.edu.ua/",
+      };
+      if (activeSess?.sessionToken) {
+        headers.Cookie = `PHPSESSID=${activeSess.sessionToken}`;
+      }
+
       const response = await fetch(url, {
         method: "GET",
-        headers: {
-          "User-Agent": "StudyFlow-VNTU/1.0",
-          "Accept": "application/json",
-        },
+        headers,
         signal: controller.signal,
       });
 
@@ -444,12 +465,376 @@ export class JetIQApiService {
         throw new Error(`JetIQ schedule returned HTTP ${response.status}`);
       }
 
-      return await response.json();
+      const data = (await response.json()) as Record<string, unknown>;
+      this.scheduleCache.set(cacheKey, { expiresAt: now + 5 * 60 * 1000, raw: data });
+      return data;
     } catch (err: unknown) {
       console.warn("[JetIQ API] Schedule fetch warning:", (err as Error).message);
       return { sched: {} };
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  /**
+   * Parses raw JetIQ schedule for a student, matches every lesson to StudyFlow disciplines,
+   * and computes real-time currentLesson & nextLesson in Europe/Kyiv time.
+   */
+  public static async getEnrichedStudentSchedule(params: {
+    groupId: string;
+    groupName: string;
+    facultyId: string;
+    isSpring: boolean;
+    days?: number;
+    subgroupFilter?: string;
+    forceRefresh?: boolean;
+    disciplines: Array<{
+      id: string;
+      title: string;
+      teacher: string;
+      score: number;
+      ectsGrade?: string | null;
+      isWeak: boolean;
+      materialsCount?: number;
+    }>;
+  }) {
+    const daysCount = Math.max(5, Math.min(14, params.days || 10));
+    let rawData = await this.getGroupSchedule(
+      params.groupId,
+      params.facultyId,
+      params.isSpring ? 1 : 0,
+      daysCount,
+      Boolean(params.forceRefresh)
+    );
+
+    // Auto-detect semester flip if JetIQ returned days with zero lessons for current spring flag
+    const hasLessonsInRaw = (obj: Record<string, unknown>): boolean => {
+      const sched = obj?.sched as Record<string, Record<string, unknown>> | undefined;
+      if (!sched || typeof sched !== "object") return false;
+      return Object.values(sched).some((day) =>
+        Object.keys(day || {}).some((k) => !["date", "dow", "week_num", "weeks_shift"].includes(k))
+      );
+    };
+
+    let effectiveSpring = params.isSpring ? 1 : 0;
+    if (!hasLessonsInRaw(rawData)) {
+      const altSpring = effectiveSpring === 1 ? 0 : 1;
+      const altData = await this.getGroupSchedule(
+        params.groupId,
+        params.facultyId,
+        altSpring,
+        daysCount,
+        Boolean(params.forceRefresh)
+      );
+      if (hasLessonsInRaw(altData)) {
+        rawData = altData;
+        effectiveSpring = altSpring;
+      }
+    }
+
+    const formatJetIqTime = (rawTime?: string): string => {
+      if (!rawTime) return "";
+      const parts = String(rawTime).split(/[,:]/);
+      if (parts.length >= 2) {
+        return `${parts[0].padStart(2, "0")}:${parts[1].padStart(2, "0")}`;
+      }
+      return rawTime;
+    };
+
+    const mapLessonType = (rawType?: string): { code: string; label: string; category: "lecture" | "lab" | "practice" | "other" } => {
+      const t = (rawType || "").trim().toUpperCase();
+      if (t === "ЛК" || t.includes("ЛЕК")) return { code: "ЛК", label: "Лекція", category: "lecture" };
+      if (t === "ЛР" || t.includes("ЛАБ")) return { code: "ЛР", label: "Лабораторна", category: "lab" };
+      if (t === "ПЗ" || t.includes("ПРАКТ")) return { code: "ПЗ", label: "Практична", category: "practice" };
+      if (t.includes("ЕКЗ")) return { code: "Екз", label: "Екзамен", category: "other" };
+      if (t.includes("КОНС")) return { code: "Конс", label: "Консультація", category: "other" };
+      return { code: rawType || "Зан", label: rawType || "Заняття", category: "other" };
+    };
+
+    const matchDiscipline = (subjectName: string) => {
+      const cleanSubj = subjectName.toLowerCase().replace(/[`'’"]/g, "").trim();
+      if (!cleanSubj) return undefined;
+
+      // 1. Direct or substring match
+      const direct = params.disciplines.find((d) => {
+        const dt = d.title.toLowerCase().replace(/[`'’"]/g, "").trim();
+        return dt === cleanSubj || dt.includes(cleanSubj) || cleanSubj.includes(dt);
+      });
+      if (direct) return direct;
+
+      // 2. Keyword stem match (e.g., "Комп'ютерні технології та програмування" <-> "Програмування")
+      const stems = ["веб", "математик", "програмуван", "автоматизац", "графік", "іноземн", "спротив", "бази даних", "тестуван", "мереж"];
+      for (const stem of stems) {
+        if (cleanSubj.includes(stem)) {
+          const found = params.disciplines.find((d) => d.title.toLowerCase().includes(stem));
+          if (found) return found;
+        }
+      }
+      return undefined;
+    };
+
+    // Current Kyiv date & minutes since midnight
+    const nowKyiv = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Kyiv" }));
+    const todayDdMm = `${String(nowKyiv.getDate()).padStart(2, "0")}.${String(nowKyiv.getMonth() + 1).padStart(2, "0")}`;
+    const nowMinutes = nowKyiv.getHours() * 60 + nowKyiv.getMinutes();
+
+    const toMinutes = (hhmm: string): number => {
+      const [h, m] = hhmm.split(":").map((n) => parseInt(n, 10));
+      if (Number.isNaN(h) || Number.isNaN(m)) return -1;
+      return h * 60 + m;
+    };
+
+    interface EnrichedLesson {
+      pairNumber: number;
+      subgroup: string;
+      startTime: string;
+      endTime: string;
+      typeCode: string;
+      typeLabel: string;
+      category: "lecture" | "lab" | "practice" | "other";
+      subject: string;
+      teacher: string;
+      room: string;
+      cardId?: string;
+      methodUrl?: string;
+      meetUrl?: string;
+      liveStatus: "past" | "live" | "upcoming";
+      date: string;
+      dow: string;
+      dayOffset: number;
+      startsInMinutes?: number;
+      startsInLabel?: string;
+      matchedDiscipline?: {
+        id: string;
+        title: string;
+        score: number;
+        ectsGrade?: string | null;
+        isWeak: boolean;
+        materialsCount: number;
+      };
+    }
+
+    interface EnrichedDay {
+      date: string;
+      dow: string;
+      weekNum: number;
+      isToday: boolean;
+      isTomorrow: boolean;
+      isWeekend: boolean;
+      lessons: EnrichedLesson[];
+    }
+
+    const schedObj = (rawData?.sched || {}) as Record<string, Record<string, unknown>>;
+    const dayEntries = Object.entries(schedObj).sort((a, b) => Number(a[0]) - Number(b[0]));
+
+    // Find index of today in JetIQ response (JetIQ usually starts from Monday of current week!)
+    let todayIdx = dayEntries.findIndex(([_, d]) => String(d?.date || "") === todayDdMm);
+    if (todayIdx < 0) todayIdx = 0;
+
+    const days: EnrichedDay[] = [];
+    let currentLesson: EnrichedLesson | null = null;
+    let nextLesson: EnrichedLesson | null = null;
+
+    dayEntries.forEach(([_, rawDay], idx) => {
+      if (!rawDay || typeof rawDay !== "object") return;
+      const dateStr = String(rawDay.date || "");
+      const dowStr = String(rawDay.dow || "");
+      const weekNum = Number(rawDay.week_num) || 1;
+      const dayOffset = idx - todayIdx;
+      const isToday = dateStr === todayDdMm;
+      const isTomorrow = dayOffset === 1;
+      const isWeekend = dowStr === "Сб" || dowStr === "Нд";
+
+      // Skip days strictly in the past before today? Keep full current week for context, mark past lessons as "past"
+      const lessons: EnrichedLesson[] = [];
+
+      for (const [pairKey, pairVal] of Object.entries(rawDay)) {
+        if (["date", "dow", "week_num", "weeks_shift"].includes(pairKey)) continue;
+        if (!pairVal || typeof pairVal !== "object") continue;
+
+        for (const [subKey, rawItem] of Object.entries(pairVal as Record<string, Record<string, unknown>>)) {
+          if (!rawItem || typeof rawItem !== "object") continue;
+          if (params.subgroupFilter && params.subgroupFilter !== "all" && subKey && subKey !== params.subgroupFilter) {
+            continue;
+          }
+
+          const subject = String(rawItem.subject || "").trim();
+          if (!subject) continue;
+
+          const pairNum = Number(rawItem.num_lesson) || Number(pairKey) || 1;
+          const startTime = formatJetIqTime(String(rawItem.l_beg || ""));
+          const endTime = formatJetIqTime(String(rawItem.l_end || ""));
+          const typeInfo = mapLessonType(String(rawItem.type || ""));
+          const room = String(rawItem.aud || "").trim() || "онлайн";
+          const teacher = String(rawItem.t_name || "").trim() || "Викладач ВНТУ";
+          const cardId = rawItem.card_id ? String(rawItem.card_id) : undefined;
+          const rawMeet = typeof rawItem.meet_url === "string" && rawItem.meet_url.trim() ? rawItem.meet_url.trim() : "";
+          const meetUrl = rawMeet
+            ? rawMeet.startsWith("http")
+              ? rawMeet
+              : `${this.BASE_URL}${rawMeet.startsWith("/") ? "" : "/"}${rawMeet}`
+            : undefined;
+          const methodUrl = cardId ? `${this.BASE_URL}/method/by2.php?card_id=${encodeURIComponent(cardId)}` : undefined;
+
+          // Compute liveStatus
+          let liveStatus: "past" | "live" | "upcoming" = "upcoming";
+          let startsInMinutes: number | undefined;
+          let startsInLabel: string | undefined;
+
+          const begMin = toMinutes(startTime);
+          const endMin = toMinutes(endTime);
+
+          if (dayOffset < 0) {
+            liveStatus = "past";
+          } else if (isToday && begMin >= 0 && endMin >= 0) {
+            if (nowMinutes > endMin) {
+              liveStatus = "past";
+            } else if (nowMinutes >= begMin && nowMinutes <= endMin) {
+              liveStatus = "live";
+              startsInMinutes = 0;
+              startsInLabel = `Зараз триває · до ${endTime} (${Math.max(1, endMin - nowMinutes)} хв до кінця)`;
+            } else {
+              liveStatus = "upcoming";
+              startsInMinutes = begMin - nowMinutes;
+              startsInLabel =
+                startsInMinutes <= 90
+                  ? `Сьогодні через ${startsInMinutes} хв (о ${startTime})`
+                  : `Сьогодні о ${startTime}`;
+            }
+          } else if (dayOffset > 0) {
+            liveStatus = "upcoming";
+            startsInMinutes = dayOffset * 1440 + Math.max(0, begMin - nowMinutes);
+            startsInLabel = isTomorrow ? `Завтра (${dateStr}) о ${startTime}` : `${dowStr} (${dateStr}) о ${startTime}`;
+          }
+
+          const matched = matchDiscipline(subject);
+          const lessonObj: EnrichedLesson = {
+            pairNumber: pairNum,
+            subgroup: subKey || "",
+            startTime,
+            endTime,
+            typeCode: typeInfo.code,
+            typeLabel: typeInfo.label,
+            category: typeInfo.category,
+            subject,
+            teacher,
+            room,
+            cardId,
+            methodUrl,
+            meetUrl,
+            liveStatus,
+            date: dateStr,
+            dow: dowStr,
+            dayOffset,
+            startsInMinutes,
+            startsInLabel,
+            matchedDiscipline: matched
+              ? {
+                  id: matched.id,
+                  title: matched.title,
+                  score: matched.score,
+                  ectsGrade: matched.ectsGrade,
+                  isWeak: matched.isWeak,
+                  materialsCount: matched.materialsCount || 0,
+                }
+              : undefined,
+          };
+
+          lessons.push(lessonObj);
+
+          const isNonPrepSport = subject.toLowerCase().includes("фізична культура");
+          if (liveStatus === "live" && !currentLesson) {
+            currentLesson = lessonObj;
+          } else if (liveStatus === "upcoming" && !nextLesson && !isNonPrepSport) {
+            nextLesson = lessonObj;
+          }
+        }
+      }
+
+      lessons.sort((a, b) => a.pairNumber - b.pairNumber || a.subgroup.localeCompare(b.subgroup));
+
+      days.push({
+        date: dateStr,
+        dow: dowStr,
+        weekNum,
+        isToday,
+        isTomorrow,
+        isWeekend,
+        lessons,
+      });
+    });
+
+    // Offline fallback ONLY if JetIQ returned zero lessons across all days (e.g. no internet)
+    const totalLessonsCount = days.reduce((acc, d) => acc + d.lessons.length, 0);
+    let sourceMode: "jetiq_live" | "student_disciplines_fallback" = "jetiq_live";
+
+    if (totalLessonsCount === 0 && params.disciplines.length > 0) {
+      sourceMode = "student_disciplines_fallback";
+      const dows = ["Пн", "Вт", "Ср", "Чт", "Пт"];
+      const slots = [
+        { pair: 1, beg: "08:15", end: "09:00" },
+        { pair: 2, beg: "09:15", end: "10:00" },
+        { pair: 3, beg: "10:15", end: "11:00" },
+      ];
+      days.length = 0;
+      dows.forEach((dow, dIdx) => {
+        const dt = new Date(nowKyiv.getTime() + dIdx * 86400000);
+        const dateStr = `${String(dt.getDate()).padStart(2, "0")}.${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        const dayLessons: EnrichedLesson[] = slots.slice(0, 2).map((sl, sIdx) => {
+          const disc = params.disciplines[(dIdx * 2 + sIdx) % params.disciplines.length];
+          const isLab = (dIdx + sIdx) % 2 === 1;
+          return {
+            pairNumber: sl.pair,
+            subgroup: "",
+            startTime: sl.beg,
+            endTime: sl.end,
+            typeCode: isLab ? "ЛР" : "ЛК",
+            typeLabel: isLab ? "Лабораторна" : "Лекція",
+            category: isLab ? "lab" : "lecture",
+            subject: disc.title,
+            teacher: disc.teacher,
+            room: isLab ? "5125" : "5104",
+            liveStatus: "upcoming",
+            date: dateStr,
+            dow,
+            dayOffset: dIdx,
+            startsInLabel: dIdx === 0 ? `Сьогодні о ${sl.beg}` : `${dow} (${dateStr}) о ${sl.beg}`,
+            matchedDiscipline: {
+              id: disc.id,
+              title: disc.title,
+              score: disc.score,
+              ectsGrade: disc.ectsGrade,
+              isWeak: disc.isWeak,
+              materialsCount: disc.materialsCount || 0,
+            },
+          };
+        });
+        if (!nextLesson && dayLessons[0]) nextLesson = dayLessons[0];
+        days.push({
+          date: dateStr,
+          dow,
+          weekNum: 1,
+          isToday: dIdx === 0,
+          isTomorrow: dIdx === 1,
+          isWeekend: false,
+          lessons: dayLessons,
+        });
+      });
+    }
+
+    return {
+      success: true,
+      source: sourceMode,
+      groupName: params.groupName,
+      groupId: params.groupId,
+      facultyId: params.facultyId,
+      spring: effectiveSpring,
+      todayDate: todayDdMm,
+      totalLessons: days.reduce((acc, d) => acc + d.lessons.length, 0),
+      currentLesson,
+      nextLesson,
+      days,
+      rawSched: rawData?.sched || {},
+    };
   }
 }
