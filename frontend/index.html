@@ -2,47 +2,61 @@
 <html lang="uk">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
   <title>StudyFlow — Система інтелектуального тестування студентів ВНТУ</title>
-  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз слабких тем з лекцій викладача, ігрова мотивація з нарахуванням XP і бейджів.">
+  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз матеріалів викладачів, інтервальне повторення SM-2 та ігрова мотивація XP.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <!-- Header -->
   <header class="header">
     <div class="container header-container">
-      <div class="logo">
+      <a href="#/subjects" class="logo" data-nav-target="page-subjects" aria-label="StudyFlow ВНТУ">
         <span class="logo-icon" aria-hidden="true">🎓</span>
-        <span class="logo-accent">Study</span>Flow
-        <span class="logo-badge">Quiz Bank</span>
-      </div>
-      <nav class="nav" aria-label="Основна навігація">
-        <a href="#/subjects" class="nav-link active" data-page="page-subjects">📚 Мої предмети</a>
-        <a href="#/materials" class="nav-link" data-page="page-materials">📁 Матеріали та аналіз</a>
-        <a href="#/prep" class="nav-link" data-page="page-prep">🎯 Квізи та картки</a>
-        <a href="#/results" class="nav-link" data-page="page-results">📊 Журнал результатів</a>
-        <button type="button" class="nav-btn-schedule" id="btn-open-schedule-modal" title="Розклад занять групи 1АКІТР-26б з JetIQ API">
-          📅 Розклад JetIQ
+        <span><span class="logo-accent">Study</span>Flow</span>
+        <span class="logo-badge">ВНТУ</span>
+      </a>
+
+      <!-- Primary Desktop Segmented Nav -->
+      <nav class="nav nav-primary-links" aria-label="Основна навігація">
+        <a href="#/subjects" class="nav-link active" data-page="page-subjects">📚 Предмети</a>
+        <a href="#/materials" class="nav-link" data-page="page-materials">📁 Матеріали</a>
+        <a href="#/prep" class="nav-link" data-page="page-prep">🎯 Квізи</a>
+        <a href="#/results" class="nav-link" data-page="page-results">📊 Журнал</a>
+      </nav>
+
+      <!-- Header Utility Controls -->
+      <div class="header-actions">
+        <button type="button" class="nav-btn-schedule" id="btn-open-schedule-modal" title="Розклад занять з JetIQ API">
+          📅 <span class="hide-sm">Розклад</span>
         </button>
-        
+
         <!-- Student Gamification Pill Widget -->
         <div class="student-pill" id="student-pill" title="Ваш профіль JetIQ та ігровий рівень">
           <span class="student-avatar" aria-hidden="true">🎓</span>
           <span class="student-name" id="student-name">Білан А. Д.</span>
-          <span class="badge-tag" id="student-group">1АКІТР-26б</span>
-          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP · Рівень 2</span>
-          <span class="streak-badge" id="student-streak-badge">🔥 3 дні</span>
+          <span class="badge-tag hide-md" id="student-group">1АКІТР-26б</span>
+          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP</span>
+          <span class="streak-badge hide-sm" id="student-streak-badge">🔥 3</span>
         </div>
 
-        <button type="button" class="btn-logout" id="btn-logout" title="Вийти з акаунта JetIQ" style="display: none;">
-          🚪 Вийти
+        <button type="button" class="btn-icon-ghost" id="btn-theme-toggle" title="Перемкнути світлу/темну тему" aria-label="Перемкнути тему">
+          🌙
         </button>
 
-        <div id="backend-status" class="status-indicator" title="Стан підключення до API">
+        <button type="button" class="btn-logout" id="btn-logout" title="Вийти з акаунта JetIQ" style="display: none;">
+          🚪 <span class="hide-md">Вийти</span>
+        </button>
+
+        <div id="backend-status" class="status-indicator hide-lg" title="Стан підключення до API">
           <span class="status-dot status-unknown"></span>
-          <span class="status-text">Перевірка API...</span>
+          <span class="status-text">API</span>
         </div>
-      </nav>
+      </div>
     </div>
   </header>
 
@@ -876,6 +890,26 @@
       </div>
     </div>
   </main>
+
+  <!-- Mobile Sticky Bottom Tab Navigation (visible <= 860px) -->
+  <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Мобільна навігація">
+    <a href="#/subjects" class="mobile-nav-item active" data-page="page-subjects">
+      <span class="mobile-nav-icon">📚</span>
+      <span class="mobile-nav-label">Предмети</span>
+    </a>
+    <a href="#/materials" class="mobile-nav-item" data-page="page-materials">
+      <span class="mobile-nav-icon">📁</span>
+      <span class="mobile-nav-label">Матеріали</span>
+    </a>
+    <a href="#/prep" class="mobile-nav-item" data-page="page-prep">
+      <span class="mobile-nav-icon">🎯</span>
+      <span class="mobile-nav-label">Квізи</span>
+    </a>
+    <a href="#/results" class="mobile-nav-item" data-page="page-results">
+      <span class="mobile-nav-icon">📊</span>
+      <span class="mobile-nav-label">Журнал</span>
+    </a>
+  </nav>
 
   <!-- Global Toast Notifications Container -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>

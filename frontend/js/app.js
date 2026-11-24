@@ -119,10 +119,10 @@ function updateStudentUI(student, game) {
 
   if (game) {
     if (xpBadge) {
-      xpBadge.textContent = `⭐ ${game.totalXp} XP · Рівень ${game.level || 1}`;
+      xpBadge.textContent = `⭐ ${game.totalXp} XP · L${game.level || 1}`;
     }
     if (streakBadge) {
-      streakBadge.textContent = `🔥 ${game.streakDays || 1} дні`;
+      streakBadge.textContent = `🔥 ${game.streakDays || 1} дн.`;
     }
   }
 }
@@ -1573,8 +1573,7 @@ function initPrepModule() {
     }
   });
 
-  // Auto-load initial discipline quiz + deck
-  prepareSubjectQuiz('disc_prog', 'Програмування та алгоритмічні мови', false);
+  // Initial discipline quiz + deck is auto-loaded by loadSubjects() for the authenticated student
 }
 
 /* ==========================================================================
@@ -1619,6 +1618,7 @@ async function loadResultsTable() {
  * Shows the main app sections and navigates to active page
  */
 function showMainApp() {
+  document.body.classList.add('is-authenticated');
   const loginSection = document.getElementById('jetiq-login-section');
   if (loginSection) loginSection.style.display = 'none';
 
@@ -1650,6 +1650,7 @@ function showMainApp() {
  * Shows the JetIQ login form and hides student pages
  */
 function showLoginForm() {
+  document.body.classList.remove('is-authenticated');
   const loginSection = document.getElementById('jetiq-login-section');
   if (loginSection) loginSection.style.display = 'flex';
 
@@ -1995,7 +1996,38 @@ function initScheduleModule() {
    8. Application Entry Point
    ========================================================================== */
 
+function initThemeToggle() {
+  const btn = document.getElementById('btn-theme-toggle');
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+
+  const applyTheme = (theme) => {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (btn) {
+      btn.textContent = isDark ? '☀️' : '🌙';
+      btn.setAttribute('title', isDark ? 'Увімкнути світлу тему' : 'Увімкнути темну тему');
+    }
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#0f172a' : '#2563eb');
+    }
+  };
+
+  const saved = localStorage.getItem('studyflow_theme');
+  const initialTheme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  applyTheme(initialTheme);
+
+  btn?.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    const next = current === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('studyflow_theme', next);
+    applyTheme(next);
+    StudyFlowSound.flip();
+    showToast(next === 'dark' ? '🌙 Темну тему активовано' : '☀️ Світлу тему активовано', 'info', 1500);
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+  initThemeToggle();
   checkBackendHealth();
 
   // Pre-initialize interactive modules
@@ -2034,7 +2066,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 function navigateToPage(pageId, updateHash = true) {
   const pages = document.querySelectorAll('.app-page');
-  const navLinks = document.querySelectorAll('.nav-link[data-page]');
+  const navLinks = document.querySelectorAll('.nav-link[data-page], .mobile-nav-item[data-page]');
 
   pages.forEach((p) => {
     p.classList.remove('active');
@@ -2048,10 +2080,9 @@ function navigateToPage(pageId, updateHash = true) {
     targetPage.style.display = '';
   }
 
-  const targetLink = document.querySelector('.nav-link[data-page="' + pageId + '"]');
-  if (targetLink) {
-    targetLink.classList.add('active');
-  }
+  document.querySelectorAll('[data-page="' + pageId + '"]').forEach((link) => {
+    link.classList.add('active');
+  });
 
   const hashMap = {
     'page-subjects': '#/subjects',
@@ -2063,6 +2094,9 @@ function navigateToPage(pageId, updateHash = true) {
     history.replaceState(null, '', hashMap[pageId]);
   }
 
+  // Smooth scroll to top on page change
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
   // Auto-load materials when switching to that page
   if (pageId === 'page-materials' && !materialsLoaded) {
     loadMaterials();
@@ -2070,8 +2104,8 @@ function navigateToPage(pageId, updateHash = true) {
 }
 
 function initPageRouter() {
-  // Nav link clicks
-  document.querySelectorAll('.nav-link[data-page]').forEach((link) => {
+  // Desktop & Mobile Bottom Nav link clicks
+  document.querySelectorAll('.nav-link[data-page], .mobile-nav-item[data-page]').forEach((link) => {
     link.addEventListener('click', (e) => {
       e.preventDefault();
       const pageId = link.getAttribute('data-page');
