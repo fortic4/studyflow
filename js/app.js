@@ -918,16 +918,79 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true, 
       loadFlashcardDeck(cards, subjectTitle);
     }
 
+    // Render Discipline Material Analysis Summary Strip (analyzed materials + topic filter chips)
+    renderPrepAnalysisStrip(data?.analysisSummary, subjectId, subjectTitle);
+
     if (shouldScroll) {
       switchPrepMode('quiz');
       navigateToPage('page-prep');
     }
 
     const qCount = quizState.questions.length;
-    showToast(`🎯 Готово! Квіз (${qCount} питань) та ${cards.length} карток для «${subjectTitle}»`, 'success', 2500);
+    showToast(`🎯 Готово! Квіз (${qCount} питань) та ${cards.length} оптимізованих карток для «${subjectTitle}»`, 'success', 2500);
   } catch (err) {
     showToast(`Помилка завантаження підготовки: ${err.message}`, 'error');
   }
+}
+
+function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
+  const strip = document.getElementById('prep-analysis-strip');
+  if (!strip) return;
+  if (!summary) {
+    strip.style.display = 'none';
+    return;
+  }
+
+  const clusters = Array.isArray(summary.clusters) ? summary.clusters : [];
+  const topicChips = clusters
+    .slice(0, 5)
+    .map(
+      (c) =>
+        `<button type="button" class="prep-topic-chip" data-topic-filter="${escapeHtml(c.name)}" title="Фільтрувати флеш-картки за цією темою">` +
+          `${escapeHtml(c.name)} <span style="opacity:0.7;">(${c.materialCount})</span>` +
+        `</button>`
+    )
+    .join('');
+
+  strip.style.display = 'flex';
+  strip.innerHTML =
+    `<div class="prep-analysis-meta">` +
+      `<span>🧠 <strong>Аналіз бази матеріалів:</strong> проаналізовано <strong>${summary.totalMaterials}</strong> матеріалів · витягнуто <strong>${summary.conceptsCount}</strong> унікальних концептів · покриття <strong>${summary.coverageScore}%</strong></span>` +
+    `</div>` +
+    (topicChips
+      ? `<div class="prep-topic-chips-row">` +
+          `<button type="button" class="prep-topic-chip active" data-topic-filter="">Всі теми</button>` +
+          `${topicChips}` +
+        `</div>`
+      : '');
+
+  strip.querySelectorAll('.prep-topic-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      strip.querySelectorAll('.prep-topic-chip').forEach((c) => c.classList.remove('active'));
+      chip.classList.add('active');
+      const topicFilter = chip.getAttribute('data-topic-filter') || '';
+      if (!topicFilter) {
+        loadFlashcardDeck(originalDeck, subjectTitle);
+        showToast('📚 Показано повну колоду дисципліни', 'info', 1600);
+      } else {
+        const lower = topicFilter.toLowerCase();
+        const keywords = lower.split(/\s+/).filter((w) => w.length >= 4);
+        const matched = originalDeck.filter((c) => {
+          const hay = `${c.category} ${c.front} ${c.sourceQuote}`.toLowerCase();
+          return hay.includes(lower) || keywords.some((k) => hay.includes(k));
+        });
+        if (matched.length > 0) {
+          cardDeck = matched;
+          currentCardIndex = 0;
+          isHintShown = false;
+          renderCurrentCard();
+          showToast(`🎯 Відібрано ${matched.length} карток за темою «${topicFilter}»`, 'success', 2000);
+        } else {
+          prepareSubjectQuiz(subjectId, subjectTitle, false, false);
+        }
+      }
+    });
+  });
 }
 
 function loadFlashcardDeck(cards, subjectTitle) {
@@ -971,6 +1034,7 @@ function renderCurrentCard() {
   if (sessionXpEl) sessionXpEl.textContent = `⭐ +${sessionXp} XP`;
 
   // Front Face
+  const typeBadgeEl = document.getElementById('fc-card-type-badge');
   const catEl = document.getElementById('fc-category');
   const diffEl = document.getElementById('fc-difficulty');
   const qEl = document.getElementById('fc-question');
@@ -978,6 +1042,10 @@ function renderCurrentCard() {
   const hintWrapper = document.getElementById('fc-hint-wrapper');
   const hintText = document.getElementById('fc-hint-text');
 
+  if (typeBadgeEl) {
+    typeBadgeEl.textContent = card.cardTypeLabel || '📘 Поняття';
+    typeBadgeEl.setAttribute('data-card-type', card.cardType || 'term');
+  }
   if (catEl) catEl.textContent = card.category || 'Теорія';
   if (diffEl) diffEl.textContent = card.difficulty || 'Модульний рівень';
   if (qEl) qEl.textContent = card.front;
@@ -2290,19 +2358,21 @@ function initMaterialsModule() {
     }
   });
 
-  // "Learn flashcards from this material" button
+  // "Learn flashcards from this material" button — generates targeted SM-2 deck from THIS material!
   document.getElementById('btn-reader-start-flashcards')?.addEventListener('click', () => {
+    const matId = activeReaderMaterial?.id;
     const discId = document.getElementById('btn-reader-start-flashcards')?.getAttribute('data-disc-id');
     closeReaderModal();
+    if (matId) {
+      launchMaterialFlashcards(matId);
+      return;
+    }
     if (discId) {
       const found = cachedSubjectsList.find((s) => s.id === discId);
-      if (found) {
-        prepareSubjectQuiz(found.id, found.title, false);
-      }
+      if (found) prepareSubjectQuiz(found.id, found.title, false);
     }
     switchPrepMode('flashcards');
     navigateToPage('page-prep');
-    showToast('🃏 Перехід до флеш-карток SM-2 за обраною дисципліною', 'info');
   });
 }
 
@@ -2755,6 +2825,37 @@ async function launchMaterialQuiz(materialId) {
     });
     StudyFlowSound.good();
     showToast(`🚀 Квіз запущено! ${data.quiz.questions.length} питань за обраним матеріалом.`, 'success', 2500);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'error');
+  }
+}
+
+async function launchMaterialFlashcards(materialId) {
+  showToast('🃏 Формуємо оптимізовані флеш-картки SM-2 за матеріалом...', 'info', 1800);
+  try {
+    const res = await fetch(API_BASE_URL + '/api/materials/' + encodeURIComponent(materialId) + '/flashcards', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new Error('Не вдалося сформувати флеш-картки за матеріалом');
+    const data = await res.json();
+    if (!data?.flashcards?.length) throw new Error('Картки відсутні');
+
+    if (data.disciplineId) {
+      currentDisciplineId = data.disciplineId;
+      currentDisciplineTitle = data.disciplineTitle || currentDisciplineTitle;
+      const dropdown = document.getElementById('prep-subject-dropdown');
+      if (dropdown) dropdown.value = data.disciplineId;
+      const found = cachedSubjectsList.find((s) => s.id === data.disciplineId);
+      if (found) updatePrepDisciplineBanner(found);
+    }
+
+    loadFlashcardDeck(data.flashcards, `${data.disciplineTitle || currentDisciplineTitle} · ${data.materialTitle || ''}`);
+    switchPrepMode('flashcards');
+    navigateToPage('page-prep');
+    StudyFlowSound.good();
+    showToast(`🃏 Готово! ${data.flashcards.length} флеш-карток за матеріалом «${data.materialTitle || ''}»`, 'success', 2800);
   } catch (err) {
     showToast('❌ ' + err.message, 'error');
   }
