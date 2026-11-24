@@ -4,7 +4,7 @@ import { TeacherMaterialsRepository } from "../repositories/teacherMaterialsRepo
 import { AiCacheRepository } from "../repositories/aiCacheRepository";
 import { LectureQuizQuestion } from "./aiValidation";
 import { AiService } from "./aiService";
-import { DisciplineKnowledgeAnalyzer, cleanMaterialTopic } from "./disciplineKnowledgeAnalyzer";
+import { DisciplineKnowledgeAnalyzer, MaterialTopicSegment, cleanMaterialTopic } from "./disciplineKnowledgeAnalyzer";
 
 export interface GlossaryItem {
   term: string;
@@ -42,6 +42,8 @@ export interface MaterialAnalysis {
   defenseQuestions: DefenseQuestion[];
   pitfalls: string[];
   studyPlan: string[];
+  isMultiTopic: boolean;
+  topicSegments: MaterialTopicSegment[];
   quizQuestions: LectureQuizQuestion[];
 }
 
@@ -1048,13 +1050,17 @@ export class MaterialAnalysisService {
       `Пройдіть інтерактивний квіз за цим матеріалом (мета — не менше 80% правильних відповідей).`,
     ];
 
-    // 8. Synthesize genuine multiple-choice quiz questions grounded in extracted glossary + domain bank
+    // 8. Segment material into distinct sub-topics (supports monolithic multi-topic lectures/syllabi!)
+    const topicSegments = DisciplineKnowledgeAnalyzer.segmentMaterialIntoTopics(material);
+    const isMultiTopic = topicSegments.length > 1;
+
+    // 9. Synthesize genuine multiple-choice quiz questions grounded in extracted glossary + domain bank
     const quizQuestions = this.synthesizeQuestionsFromMaterial(material, glossary, domain, 6);
 
     const executiveSummary =
       material.summary && material.summary.length > 40
-        ? `${material.summary} Матеріал охоплює ${structureOutline.length} ключових блоків та ${glossary.length} базових понять курсу «${material.disciplineTitle}» (викладач: ${material.teacher}).`
-        : `Навчальний матеріал «${material.title}» (${material.typeLabel.toLowerCase()}) з дисципліни «${material.disciplineTitle}» містить базові положення для підготовки до модульного контролю та захисту робіт.`;
+        ? `${material.summary} Матеріал розбито на ${topicSegments.length} тематичних розділів та ${glossary.length} базових понять курсу «${material.disciplineTitle}» (викладач: ${material.teacher}).`
+        : `Навчальний матеріал «${material.title}» (${material.typeLabel.toLowerCase()}) з дисципліни «${material.disciplineTitle}» містить ${topicSegments.length} тематичних блоків для цільової підготовки.`;
 
     return {
       materialId: material.id,
@@ -1076,6 +1082,8 @@ export class MaterialAnalysisService {
       defenseQuestions: defenseQuestions.slice(0, 5),
       pitfalls: pitfalls.slice(0, 5),
       studyPlan,
+      isMultiTopic,
+      topicSegments,
       quizQuestions,
     };
   }

@@ -280,11 +280,14 @@
             <span class="prep-live-score-pill" id="prep-selected-score-pill">Поточний бал: 58 / 100 б. (ECTS: E)</span>
           </div>
           <div class="prep-selector-controls">
-            <select id="prep-subject-dropdown" class="form-input prep-select">
+            <select id="prep-subject-dropdown" class="form-input prep-select" aria-label="Дисципліна">
               <!-- Dynamically populated via JS -->
             </select>
+            <select id="prep-topic-dropdown" class="form-input prep-topic-select" aria-label="Окрема тема для квізу або карток">
+              <option value="">📚 Усі теми курсу (загальний зріз)</option>
+            </select>
             <button type="button" class="btn btn-primary" id="btn-prep-generate-now">
-              ⚡ Завантажити квіз і картки
+              ⚡ Сформувати квіз
             </button>
           </div>
           <div class="prep-discipline-details" id="prep-discipline-details">
@@ -447,6 +450,9 @@
             <div class="completion-actions">
               <button type="button" class="btn btn-primary" id="btn-quiz-retry-mistakes" style="display: none;">
                 🔁 Відпрацювати лише помилки
+              </button>
+              <button type="button" class="btn btn-outline" id="btn-quiz-mistakes-anki" style="display: none;">
+                📥 Помилки в Anki
               </button>
               <button type="button" class="btn btn-primary" id="btn-quiz-retake">
                 🔄 Пройти ще раз
@@ -771,15 +777,74 @@
           </button>
           <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" id="btn-reader-open-analysis">
-              🧠 Аналізувати матеріал
+              🧠 Аналіз і теми
             </button>
             <button type="button" class="btn btn-primary" id="btn-reader-start-quiz">
-              🎯 Пройти квіз за темою
+              🎯 Квіз за матеріалом
             </button>
             <button type="button" class="btn btn-outline" id="btn-reader-start-flashcards">
-              🃏 Флеш-картки
+              🃏 Картки
+            </button>
+            <button type="button" class="btn btn-outline" id="btn-reader-export-anki" title="Експортувати картки цього матеріалу у формат Anki">
+              📥 Anki
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Smart Anki Export Configuration Modal -->
+    <div id="anki-export-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="anki-modal-title">
+      <div class="material-reader-content anki-export-dialog" style="max-width: 560px;">
+        <div class="reader-header schedule-modal-header">
+          <div>
+            <div class="reader-badge-row" style="display:flex;align-items:center;gap:0.45rem;margin-bottom:0.3rem;">
+              <span class="material-type-badge material-type-lecture">📥 Експорт в Anki 24+</span>
+              <span class="material-pages">UTF-8 BOM · Авто-колоди</span>
+            </div>
+            <h2 class="reader-title" id="anki-modal-title">Налаштування експорту в Anki</h2>
+            <p class="reader-meta" id="anki-deck-preview-label">Колода в Anki: <code>StudyFlow ВНТУ::Дисципліна</code></p>
+          </div>
+          <button type="button" class="modal-close-btn" id="btn-close-anki-modal" aria-label="Закрити">✕</button>
+        </div>
+
+        <div class="anki-modal-body" style="padding: 1.2rem 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+          <div class="form-group">
+            <label for="anki-scope-select" class="form-label"><strong>📚 Які картки експортувати:</strong></label>
+            <select id="anki-scope-select" class="form-input">
+              <option value="current">Поточна відібрана колода</option>
+              <option value="all">Уся колода дисципліни (без дублікатів)</option>
+              <option value="hard">Лише складні картки (потребують повторення)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="anki-format-select" class="form-label"><strong>📄 Формат файлу:</strong></label>
+            <select id="anki-format-select" class="form-input">
+              <option value="csv">CSV з розділювачем «;» (сумісно з Anki + Excel)</option>
+              <option value="tsv">TXT Tab-separated (нативний Anki Desktop / AnkiDroid)</option>
+            </select>
+          </div>
+
+          <div class="anki-checkboxes" style="display:flex;flex-direction:column;gap:0.55rem;">
+            <label class="anki-check-row">
+              <input type="checkbox" id="anki-opt-hints" checked />
+              <span>💡 Додати інтерактивну підказку (розгортається по кліку в Anki)</span>
+            </label>
+            <label class="anki-check-row">
+              <input type="checkbox" id="anki-opt-explanations" checked />
+              <span>📚 Додати детальне пояснення та джерело ВНТУ на зворотній стороні</span>
+            </label>
+          </div>
+
+          <div class="anki-import-tip">
+            ✨ Файл уже містить директиви <code>#deck</code>, <code>#html:true</code> та <code>#columns</code> — у Anki просто натисніть <strong>Файл → Імпорт</strong>, колода та теги налаштуються автоматично!
+          </div>
+        </div>
+
+        <div class="reader-footer schedule-modal-footer">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-anki-modal">Скасувати</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-anki-download">📥 Завантажити файл Anki</button>
         </div>
       </div>
     </div>

@@ -553,33 +553,61 @@ export const createServer = () => {
         }
       }
 
-      // TASK-S2-09: Export flashcards to Anki CSV format (GET /api/prep/cards/:courseId/export-anki-csv)
+      // TASK-S2-09: Export flashcards to Anki CSV/TSV format (GET /api/prep/cards/:courseId/export-anki-csv)
       const ankiGetMatch = cleanUrl.match(/^\/api\/prep\/cards\/([^/]+)\/export-anki-csv$/);
       if (method === "GET" && ankiGetMatch) {
         const rawCourseId = decodeURIComponent(ankiGetMatch[1]);
         const topicParam = reqUrl.searchParams.get("topic") || undefined;
-        const countParam = Number(reqUrl.searchParams.get("count")) || 5;
+        const countParam = Number(reqUrl.searchParams.get("count")) || 12;
+        const isTsv = reqUrl.searchParams.get("format") === "tsv";
         const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
 
         try {
-          const result = await AiService.getOrGenerateCourseFlashcards({
-            courseId: rawCourseId,
-            topic: topicParam,
-            count: countParam,
-            userIdentifier: userId,
-          });
+          const matchedDisc = JetiqAuthService.getDisciplineById(rawCourseId);
+          let cardsToExport: import("./services/ankiService").AnkiFlashcardItem[] = [];
+          let resolvedTitle = matchedDisc?.title || topicParam || rawCourseId;
 
-          const csvBuffer = AnkiService.exportToAnkiCsvBuffer(result.cards, {
+          if (matchedDisc) {
+            const pack = await DisciplineKnowledgeAnalyzer.generateDisciplineFlashcards({
+              disciplineId: matchedDisc.id,
+              disciplineTitle: matchedDisc.title,
+              weakTopics: matchedDisc.weakTopics,
+              count: countParam,
+              topicFilter: topicParam,
+            });
+            cardsToExport = pack.flashcards.map((c) => ({
+              front: c.front,
+              back: c.back,
+              explanation: c.explanation,
+              hint: c.hint,
+              sourceQuote: c.sourceQuote,
+              cardType: c.cardType,
+              cardTypeLabel: c.cardTypeLabel,
+              difficulty: c.difficulty,
+              topic: c.category,
+            }));
+          } else {
+            const result = await AiService.getOrGenerateCourseFlashcards({
+              courseId: rawCourseId,
+              topic: topicParam,
+              count: countParam,
+              userIdentifier: userId,
+            });
+            resolvedTitle = result.courseTitle || resolvedTitle;
+            cardsToExport = result.cards;
+          }
+
+          const ext: "csv" | "txt" = isTsv ? "txt" : "csv";
+          const csvBuffer = AnkiService.exportToAnkiCsvBuffer(cardsToExport, {
+            delimiter: isTsv ? "\t" : ";",
             courseId: rawCourseId,
-            courseTitle: result.courseTitle,
+            courseTitle: resolvedTitle,
             defaultTags: ["StudyFlow", "ВНТУ", rawCourseId],
           });
 
-          const filename = AnkiService.getSafeFilename(rawCourseId);
-
           setCorsHeaders(res);
-          res.setHeader("Content-Type", "text/csv; charset=utf-8");
-          res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+          res.setHeader("Content-Type", isTsv ? "text/tab-separated-values; charset=utf-8" : "text/csv; charset=utf-8");
+          res.setHeader("Content-Disposition", AnkiService.buildContentDisposition(resolvedTitle, ext));
           res.setHeader("Content-Length", Buffer.byteLength(csvBuffer));
           res.writeHead(200);
           res.end(csvBuffer);
@@ -604,32 +632,41 @@ export const createServer = () => {
         }
       }
 
-      // TASK-S2-09: Direct POST export of in-memory flashcards to Anki CSV
+      // TASK-S2-09: Direct POST export of in-memory flashcards to Anki CSV / TSV
       if (method === "POST" && cleanUrl === "/api/prep/cards/export-anki-csv") {
         const body = await parseJsonBody<{
           cards?: unknown;
           courseId?: unknown;
           courseTitle?: unknown;
           topic?: unknown;
+          format?: unknown;
+          includeHints?: unknown;
+          includeExplanations?: unknown;
         }>(req);
 
-        let cardsToExport: Array<{ front: string; back: string; topic?: string }> = [];
+        let cardsToExport: import("./services/ankiService").AnkiFlashcardItem[] = [];
 
         if (Array.isArray(body.cards) && body.cards.length > 0) {
           cardsToExport = body.cards
             .filter(
-              (c) =>
+              (c): c is Record<string, unknown> =>
                 typeof c === "object" &&
                 c !== null &&
-                typeof (c as any).front === "string" &&
-                typeof (c as any).back === "string"
+                typeof (c as Record<string, unknown>).front === "string" &&
+                typeof (c as Record<string, unknown>).back === "string"
             )
             .map((c) => ({
-              front: String((c as any).front),
-              back: String((c as any).back),
+              front: String(c.front),
+              back: String(c.back),
+              explanation: typeof c.explanation === "string" ? c.explanation : undefined,
+              hint: typeof c.hint === "string" ? c.hint : undefined,
+              sourceQuote: typeof c.sourceQuote === "string" ? c.sourceQuote : undefined,
+              cardType: typeof c.cardType === "string" ? c.cardType : undefined,
+              cardTypeLabel: typeof c.cardTypeLabel === "string" ? c.cardTypeLabel : undefined,
+              difficulty: typeof c.difficulty === "string" ? c.difficulty : undefined,
               topic:
-                typeof (c as any).topic === "string"
-                  ? String((c as any).topic)
+                typeof c.topic === "string"
+                  ? c.topic
                   : typeof body.topic === "string"
                   ? body.topic
                   : undefined,
@@ -641,6 +678,7 @@ export const createServer = () => {
             ? body.courseId.trim()
             : "flashcards";
         const courseTitleStr = typeof body.courseTitle === "string" ? body.courseTitle : undefined;
+        const isTsv = body.format === "tsv";
 
         if (cardsToExport.length === 0) {
           try {
@@ -663,17 +701,19 @@ export const createServer = () => {
           }
         }
 
+        const ext: "csv" | "txt" = isTsv ? "txt" : "csv";
         const csvBuffer = AnkiService.exportToAnkiCsvBuffer(cardsToExport, {
+          delimiter: isTsv ? "\t" : ";",
+          includeHints: body.includeHints !== false,
+          includeExplanations: body.includeExplanations !== false,
           courseId: courseIdStr,
           courseTitle: courseTitleStr,
           defaultTags: ["StudyFlow", "ВНТУ", courseIdStr],
         });
 
-        const filename = AnkiService.getSafeFilename(courseIdStr);
-
         setCorsHeaders(res);
-        res.setHeader("Content-Type", "text/csv; charset=utf-8");
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Type", isTsv ? "text/tab-separated-values; charset=utf-8" : "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", AnkiService.buildContentDisposition(courseTitleStr || courseIdStr, ext));
         res.setHeader("Content-Length", Buffer.byteLength(csvBuffer));
         res.writeHead(200);
         res.end(csvBuffer);
@@ -1313,6 +1353,51 @@ export const createServer = () => {
         return;
       }
 
+      // Material Anki Direct Export: GET /api/materials/:id/export-anki
+      const materialAnkiMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/export-anki$/);
+      if (method === "GET" && materialAnkiMatch) {
+        const matId = decodeURIComponent(materialAnkiMatch[1]);
+        const isTsv = reqUrl.searchParams.get("format") === "tsv";
+        const deckRes = await DisciplineKnowledgeAnalyzer.generateMaterialFlashcards(matId);
+        if (!deckRes) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено для експорту в Anki`,
+          });
+          return;
+        }
+
+        const ankiCards = deckRes.flashcards.map((c) => ({
+          front: c.front,
+          back: c.back,
+          explanation: c.explanation,
+          hint: c.hint,
+          sourceQuote: c.sourceQuote,
+          cardType: c.cardType,
+          cardTypeLabel: c.cardTypeLabel,
+          difficulty: c.difficulty,
+          topic: c.category,
+        }));
+
+        const ext: "csv" | "txt" = isTsv ? "txt" : "csv";
+        const deckName = `${deckRes.material.disciplineTitle}::${deckRes.material.title.slice(0, 48)}`;
+        const buf = AnkiService.exportToAnkiCsvBuffer(ankiCards, {
+          delimiter: isTsv ? "\t" : ";",
+          richHtml: true,
+          deckName,
+          courseId: deckRes.material.disciplineId,
+          defaultTags: ["StudyFlow", "ВНТУ", deckRes.material.disciplineTitle],
+        });
+
+        setCorsHeaders(res);
+        res.setHeader("Content-Type", isTsv ? "text/tab-separated-values; charset=utf-8" : "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", AnkiService.buildContentDisposition(deckRes.material.title, ext));
+        res.setHeader("Content-Length", Buffer.byteLength(buf));
+        res.writeHead(200);
+        res.end(buf);
+        return;
+      }
+
       // Material Flashcards: POST generate targeted SM-2 Active Recall deck specifically from this material
       const materialFlashcardsMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/flashcards$/);
       if (method === "POST" && materialFlashcardsMatch) {
@@ -1359,6 +1444,99 @@ export const createServer = () => {
         sendJsonResponse(res, 200, {
           success: true,
           analysis,
+        }, req);
+        return;
+      }
+
+      // Per-Topic Quiz & Flashcards from inside a Multi-Topic Material: POST /api/materials/:id/topic-quiz
+      const materialTopicQuizMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/topic-quiz$/);
+      if (method === "POST" && materialTopicQuizMatch) {
+        const matId = decodeURIComponent(materialTopicQuizMatch[1]);
+        const body = await parseJsonBody<{ segmentId?: string; topicTitle?: string; count?: number }>(req);
+        const mat = await TeacherMaterialsRepository.getMaterialById(matId);
+
+        if (!mat) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено`,
+          });
+          return;
+        }
+
+        const segments = DisciplineKnowledgeAnalyzer.segmentMaterialIntoTopics(mat);
+        const matchedSeg =
+          segments.find((s) => s.segmentId === body.segmentId) ||
+          segments.find((s) => body.topicTitle && s.title.toLowerCase() === body.topicTitle.trim().toLowerCase()) ||
+          segments[0];
+
+        const chosenTopic = (body.topicTitle && body.topicTitle.trim()) || matchedSeg?.title || mat.topic || mat.title;
+        const pack = await DisciplineKnowledgeAnalyzer.generateTopicFocusedPack({
+          disciplineId: mat.disciplineId,
+          disciplineTitle: mat.disciplineTitle,
+          topicTitle: chosenTopic,
+          sourceExcerpt: matchedSeg?.sourceExcerpt || mat.content,
+          materialTitle: mat.title,
+          teacher: mat.teacher,
+          count: Number(body.count) || 6,
+        });
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          materialId: mat.id,
+          materialTitle: mat.title,
+          disciplineId: mat.disciplineId,
+          disciplineTitle: mat.disciplineTitle,
+          topicTitle: pack.topicTitle,
+          quiz: {
+            id: `topicquiz_${mat.id}_${Date.now()}`,
+            title: `Тема: ${pack.topicTitle}`,
+            kind: "quick",
+            questions: pack.questions,
+          },
+          flashcards: pack.flashcards,
+        }, req);
+        return;
+      }
+
+      // Per-Topic Quiz & Flashcards for a Specific Topic of a Subject: POST /api/subjects/:id/topic-quiz
+      const subjectTopicQuizMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/topic-quiz$/);
+      if (method === "POST" && subjectTopicQuizMatch) {
+        const disciplineId = decodeURIComponent(subjectTopicQuizMatch[1]);
+        const body = await parseJsonBody<{ topicTitle?: string; count?: number }>(req);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+
+        if (!disc) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Дисципліну '${disciplineId}' не знайдено`,
+          });
+          return;
+        }
+
+        const topicTitle = typeof body.topicTitle === "string" && body.topicTitle.trim()
+          ? body.topicTitle.trim()
+          : disc.title;
+
+        const pack = await DisciplineKnowledgeAnalyzer.generateTopicFocusedPack({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          topicTitle,
+          teacher: disc.teacher,
+          count: Number(body.count) || 7,
+        });
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          topicTitle: pack.topicTitle,
+          quiz: {
+            id: `subjtopic_${disc.id}_${Date.now()}`,
+            title: `${disc.title} — Тема: ${pack.topicTitle}`,
+            kind: "focus",
+            questions: pack.questions,
+          },
+          flashcards: pack.flashcards,
         }, req);
         return;
       }
@@ -1419,10 +1597,16 @@ export const createServer = () => {
 
         const { quick: quickQuiz, focus: focusQuiz, exam: examQuiz } = quizPack;
         const { flashcards, analysisIndex } = flashcardPack;
+        const availableTopics = await DisciplineKnowledgeAnalyzer.getAvailableTopicsForDiscipline({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          weakTopics: disc.weakTopics,
+        });
 
         sendJsonResponse(res, 200, {
           discipline: disc,
           flashcards,
+          availableTopics,
           analysisSummary: {
             totalMaterials: analysisIndex.totalMaterials,
             richTextMaterials: analysisIndex.richTextMaterials,
@@ -1549,25 +1733,52 @@ export const createServer = () => {
         return;
       }
 
-      // Flashcards Export to Anki CSV Endpoint
+      // Flashcards Export to Anki CSV / TSV Endpoint (with rich HTML, hints, deduplication & subdecks)
       if (method === "POST" && cleanUrl === "/api/cards/export-anki") {
         const body = await parseJsonBody<{
-          cards: Array<{ front: string; back: string; topic?: string }>;
+          cards?: Array<{
+            front: string;
+            back: string;
+            explanation?: string;
+            hint?: string;
+            sourceQuote?: string;
+            cardType?: string;
+            cardTypeLabel?: string;
+            difficulty?: string;
+            topic?: string;
+            tags?: string[] | string;
+          }>;
+          disciplineId?: string;
           disciplineTitle?: string;
+          deckName?: string;
+          format?: "csv" | "tsv";
+          includeHints?: boolean;
+          includeExplanations?: boolean;
         }>(req);
 
         const cards = Array.isArray(body.cards) ? body.cards : [];
-        const csvData = AnkiService.exportToAnkiCsv(cards, {
-          courseId: body.disciplineTitle || "StudyFlow ВНТУ",
-          defaultTags: ["StudyFlow", "VNTU", "SM2"],
+        const isTsv = body.format === "tsv";
+        const ext: "csv" | "txt" = isTsv ? "txt" : "csv";
+        const label = body.deckName || body.disciplineTitle || "StudyFlow_VNTU";
+
+        const buf = AnkiService.exportToAnkiCsvBuffer(cards, {
+          delimiter: isTsv ? "\t" : ";",
+          richHtml: true,
+          includeHints: body.includeHints !== false,
+          includeExplanations: body.includeExplanations !== false,
+          deckName: label,
+          courseTitle: body.disciplineTitle || "Навчальний курс",
+          courseId: body.disciplineId,
+          defaultTags: ["StudyFlow", "ВНТУ", "SM2"],
         });
 
+        setCorsHeaders(res);
         res.writeHead(200, {
-          "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="StudyFlow_Anki_${Date.now()}.csv"`,
-          "Access-Control-Allow-Origin": "*",
+          "Content-Type": isTsv ? "text/tab-separated-values; charset=utf-8" : "text/csv; charset=utf-8",
+          "Content-Disposition": AnkiService.buildContentDisposition(label, ext),
+          "Content-Length": Buffer.byteLength(buf),
         });
-        res.end(csvData);
+        res.end(buf);
         return;
       }
 

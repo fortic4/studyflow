@@ -781,10 +781,17 @@ async function finishInteractiveQuiz() {
       retryMistakesBtn.style.display = 'inline-flex';
       retryMistakesBtn.textContent = `🔁 Відпрацювати помилки (${mistakes.length})`;
     }
+    const mistakesAnkiBtn = document.getElementById('btn-quiz-mistakes-anki');
+    if (mistakesAnkiBtn) {
+      mistakesAnkiBtn.style.display = 'inline-flex';
+      mistakesAnkiBtn.textContent = `📥 Помилки в Anki (${mistakes.length})`;
+    }
   } else {
     if (weakBox) weakBox.style.display = 'none';
     if (mistakesSection) mistakesSection.style.display = 'none';
     if (retryMistakesBtn) retryMistakesBtn.style.display = 'none';
+    const mistakesAnkiBtn = document.getElementById('btn-quiz-mistakes-anki');
+    if (mistakesAnkiBtn) mistakesAnkiBtn.style.display = 'none';
   }
 
   StudyFlowSound.fanfare();
@@ -918,6 +925,9 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true, 
       loadFlashcardDeck(cards, subjectTitle);
     }
 
+    // Populate Topic Selector dropdown so students can take a quiz on a single topic!
+    populatePrepTopicDropdown(data?.availableTopics || [], data?.analysisSummary?.clusters || []);
+
     // Render Discipline Material Analysis Summary Strip (analyzed materials + topic filter chips)
     renderPrepAnalysisStrip(data?.analysisSummary, subjectId, subjectTitle);
 
@@ -933,6 +943,62 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true, 
   }
 }
 
+function populatePrepTopicDropdown(availableTopics, clusters) {
+  const topicSelect = document.getElementById('prep-topic-dropdown');
+  if (!topicSelect) return;
+
+  const topics = Array.isArray(availableTopics) && availableTopics.length > 0
+    ? availableTopics.map((t) => t.title)
+    : (clusters || []).map((c) => c.name);
+
+  let html = '<option value="">📚 Усі теми курсу (загальний зріз)</option>';
+  const seen = new Set();
+  topics.forEach((t) => {
+    if (!t || seen.has(t.toLowerCase())) return;
+    seen.add(t.toLowerCase());
+    html += `<option value="${escapeHtml(t)}">📌 Тема: ${escapeHtml(t)}</option>`;
+  });
+  topicSelect.innerHTML = html;
+}
+
+async function launchSubjectTopicQuiz(subjectId, subjectTitle, topicTitle) {
+  if (!topicTitle) {
+    return prepareSubjectQuiz(subjectId, subjectTitle, false, false);
+  }
+
+  showToast(`🎯 Формуємо цільовий квіз і картки виключно за темою «${topicTitle}»...`, 'info', 1800);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/subjects/${encodeURIComponent(subjectId)}/topic-quiz`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topicTitle, count: 6 }),
+    });
+    if (!res.ok) throw new Error('Не вдалося сформувати квіз за обраною темою');
+    const data = await res.json();
+
+    if (Array.isArray(data.flashcards) && data.flashcards.length > 0) {
+      loadFlashcardDeck(data.flashcards, `${subjectTitle} · ${data.topicTitle}`);
+    }
+    if (data.quiz && Array.isArray(data.quiz.questions) && data.quiz.questions.length > 0) {
+      startInteractiveQuiz(data.quiz, {
+        kind: 'focus',
+        isMaterialQuiz: true,
+        materialTitle: `Окрема тема: ${data.topicTitle}`,
+      });
+    }
+
+    const topicSelect = document.getElementById('prep-topic-dropdown');
+    if (topicSelect && [...topicSelect.options].some((o) => o.value === topicTitle)) {
+      topicSelect.value = topicTitle;
+    }
+
+    StudyFlowSound.good();
+    showToast(`🎯 Тему «${data.topicTitle}» завантажено (${data.quiz?.questions?.length || 0} питань · ${data.flashcards?.length || 0} карток)!`, 'success', 2600);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'error');
+  }
+}
+
 function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
   const strip = document.getElementById('prep-analysis-strip');
   if (!strip) return;
@@ -943,10 +1009,10 @@ function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
 
   const clusters = Array.isArray(summary.clusters) ? summary.clusters : [];
   const topicChips = clusters
-    .slice(0, 5)
+    .slice(0, 6)
     .map(
       (c) =>
-        `<button type="button" class="prep-topic-chip" data-topic-filter="${escapeHtml(c.name)}" title="Фільтрувати флеш-картки за цією темою">` +
+        `<button type="button" class="prep-topic-chip" data-topic-filter="${escapeHtml(c.name)}" title="Створити квіз і картки лише за цією темою">` +
           `${escapeHtml(c.name)} <span style="opacity:0.7;">(${c.materialCount})</span>` +
         `</button>`
     )
@@ -955,11 +1021,11 @@ function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
   strip.style.display = 'flex';
   strip.innerHTML =
     `<div class="prep-analysis-meta">` +
-      `<span>🧠 <strong>Аналіз бази матеріалів:</strong> проаналізовано <strong>${summary.totalMaterials}</strong> матеріалів · витягнуто <strong>${summary.conceptsCount}</strong> унікальних концептів · покриття <strong>${summary.coverageScore}%</strong></span>` +
+      `<span>🧠 <strong>Аналіз матеріалів викладача:</strong> проаналізовано <strong>${summary.totalMaterials}</strong> джерел · витягнуто <strong>${summary.conceptsCount}</strong> унікальних понять · оберіть вузьку тему нижче для точкового квізу:</span>` +
     `</div>` +
     (topicChips
       ? `<div class="prep-topic-chips-row">` +
-          `<button type="button" class="prep-topic-chip active" data-topic-filter="">Всі теми</button>` +
+          `<button type="button" class="prep-topic-chip active" data-topic-filter="">📚 Увесь предмет</button>` +
           `${topicChips}` +
         `</div>`
       : '');
@@ -970,24 +1036,11 @@ function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
       chip.classList.add('active');
       const topicFilter = chip.getAttribute('data-topic-filter') || '';
       if (!topicFilter) {
-        loadFlashcardDeck(originalDeck, subjectTitle);
-        showToast('📚 Показано повну колоду дисципліни', 'info', 1600);
+        const topicSelect = document.getElementById('prep-topic-dropdown');
+        if (topicSelect) topicSelect.value = '';
+        prepareSubjectQuiz(subjectId, subjectTitle, false, false);
       } else {
-        const lower = topicFilter.toLowerCase();
-        const keywords = lower.split(/\s+/).filter((w) => w.length >= 4);
-        const matched = originalDeck.filter((c) => {
-          const hay = `${c.category} ${c.front} ${c.sourceQuote}`.toLowerCase();
-          return hay.includes(lower) || keywords.some((k) => hay.includes(k));
-        });
-        if (matched.length > 0) {
-          cardDeck = matched;
-          currentCardIndex = 0;
-          isHintShown = false;
-          renderCurrentCard();
-          showToast(`🎯 Відібрано ${matched.length} карток за темою «${topicFilter}»`, 'success', 2000);
-        } else {
-          prepareSubjectQuiz(subjectId, subjectTitle, false, false);
-        }
+        launchSubjectTopicQuiz(subjectId, subjectTitle, topicFilter);
       }
     });
   });
@@ -1263,19 +1316,76 @@ function filterHardCards() {
   renderCurrentCard();
 }
 
-async function exportAnkiCsv() {
-  if (cardDeck.length === 0) {
+function openAnkiExportModal() {
+  if (cardDeck.length === 0 && originalDeck.length === 0) {
     showToast('Колода порожня', 'warning');
     return;
   }
 
-  showToast('Формуємо Anki CSV-файл...', 'info', 1500);
+  const modal = document.getElementById('anki-export-modal');
+  const scopeSelect = document.getElementById('anki-scope-select');
+  const deckPreview = document.getElementById('anki-deck-preview-label');
+
+  if (scopeSelect) {
+    const hardCount = originalDeck.filter((c) => hardCards.has(c.id)).length;
+    scopeSelect.innerHTML =
+      `<option value="current">Поточна відібрана колода (${cardDeck.length} шт.)</option>` +
+      `<option value="all">Уся колода дисципліни без дублікатів (${originalDeck.length} шт.)</option>` +
+      (hardCount > 0
+        ? `<option value="hard">⚠️ Лише складні картки (${hardCount} шт.)</option>`
+        : '');
+  }
+
+  if (deckPreview) {
+    deckPreview.innerHTML = `Автоматична колода в Anki: <code>StudyFlow ВНТУ::${escapeHtml(currentDisciplineTitle || 'Курс')}</code>`;
+  }
+
+  if (modal) {
+    modal.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+  } else {
+    executeAnkiExport({ scope: 'current', format: 'csv', includeHints: true, includeExplanations: true });
+  }
+}
+
+async function executeAnkiExport(opts = {}) {
+  const scope = opts.scope || 'current';
+  const format = opts.format === 'tsv' ? 'tsv' : 'csv';
+  const includeHints = opts.includeHints !== false;
+  const includeExplanations = opts.includeExplanations !== false;
+
+  let sourceCards = opts.customCards || (scope === 'all' ? originalDeck : scope === 'hard' ? originalDeck.filter((c) => hardCards.has(c.id)) : cardDeck);
+
+  // Deduplicate by front prompt so repeated SM-2 retry cards never duplicate in Anki!
+  const seenFronts = new Set();
+  const uniqueCards = [];
+  sourceCards.forEach((c) => {
+    const key = String(c.front || '').trim().toLowerCase();
+    if (key && !seenFronts.has(key)) {
+      seenFronts.add(key);
+      uniqueCards.push(c);
+    }
+  });
+
+  if (uniqueCards.length === 0) {
+    showToast('Немає карток для вибраного режиму експорту', 'warning');
+    return;
+  }
+
+  const deckLabel = opts.deckName || currentDisciplineTitle || 'StudyFlow_VNTU';
+  showToast(`📥 Формуємо Anki-колоду (${uniqueCards.length} унікальних карток)...`, 'info', 1600);
 
   try {
-    const payloadCards = cardDeck.map((c) => ({
+    const payloadCards = uniqueCards.map((c) => ({
       front: c.front,
-      back: `${c.back}\n\n📚 Пояснення: ${c.explanation || ''}`,
-      topic: c.category || currentDisciplineTitle,
+      back: c.back,
+      explanation: c.explanation || '',
+      hint: c.hint || '',
+      sourceQuote: c.sourceQuote || '',
+      cardType: c.cardType || 'term',
+      cardTypeLabel: c.cardTypeLabel || '',
+      difficulty: c.difficulty || '',
+      topic: c.category || c.topic || currentDisciplineTitle,
     }));
 
     const res = await fetch(`${API_BASE_URL}/api/cards/export-anki`, {
@@ -1283,26 +1393,43 @@ async function exportAnkiCsv() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         cards: payloadCards,
+        disciplineId: currentDisciplineId,
         disciplineTitle: currentDisciplineTitle,
+        deckName: deckLabel,
+        format,
+        includeHints,
+        includeExplanations,
       }),
     });
 
     if (!res.ok) throw new Error('Export error');
     const blob = await res.blob();
+    const ext = format === 'tsv' ? 'txt' : 'csv';
+    const safeName = String(deckLabel).replace(/[\\/:*?"<>|;\s]+/g, '_').slice(0, 48);
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `StudyFlow_${currentDisciplineId}_Anki.csv`;
+    a.download = `StudyFlow_${safeName}_Anki.${ext}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
 
+    const modal = document.getElementById('anki-export-modal');
+    if (modal) {
+      modal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+
     StudyFlowSound.good();
-    showToast('📥 Файл Anki (.csv) успішно завантажено!', 'success', 3000);
+    showToast(`✅ Завантажено ${uniqueCards.length} карток у формат Anki (.${ext})!`, 'success', 3000);
   } catch (err) {
-    showToast(`Помилка експорту: ${err.message}`, 'error');
+    showToast(`Помилка експорту в Anki: ${err.message}`, 'error');
   }
+}
+
+function exportAnkiCsv() {
+  openAnkiExportModal();
 }
 
 async function showDeckCompletion() {
@@ -1359,22 +1486,82 @@ async function showDeckCompletion() {
 function initPrepModule() {
   // Dropdown selector change
   const dropdown = document.getElementById('prep-subject-dropdown');
+  const topicDropdown = document.getElementById('prep-topic-dropdown');
+
   dropdown?.addEventListener('change', (e) => {
     const selectedId = e.target.value;
     const found = cachedSubjectsList.find((s) => s.id === selectedId);
     if (found) {
+      if (topicDropdown) topicDropdown.value = '';
       prepareSubjectQuiz(found.id, found.title, false);
     }
   });
 
-  // "Завантажити картки дисципліни" button
+  // Topic dropdown change — launch targeted quiz + flashcards strictly on that single topic!
+  topicDropdown?.addEventListener('change', (e) => {
+    const chosenTopic = e.target.value;
+    if (!chosenTopic) {
+      prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false);
+    } else {
+      launchSubjectTopicQuiz(currentDisciplineId, currentDisciplineTitle, chosenTopic);
+    }
+  });
+
+  // "Сформувати квіз" button (respects selected topic if one is picked!)
   const generateBtn = document.getElementById('btn-prep-generate-now');
   generateBtn?.addEventListener('click', () => {
     const selectedId = dropdown?.value || currentDisciplineId;
+    const chosenTopic = topicDropdown?.value || '';
     const found = cachedSubjectsList.find((s) => s.id === selectedId);
     if (found) {
-      prepareSubjectQuiz(found.id, found.title, true);
+      if (chosenTopic) {
+        launchSubjectTopicQuiz(found.id, found.title, chosenTopic);
+      } else {
+        prepareSubjectQuiz(found.id, found.title, true, true);
+      }
     }
+  });
+
+  // Smart Anki Modal buttons + Quiz Mistakes -> Anki export
+  const closeAnkiModal = () => {
+    const m = document.getElementById('anki-export-modal');
+    if (m) {
+      m.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+  };
+  document.getElementById('btn-close-anki-modal')?.addEventListener('click', closeAnkiModal);
+  document.getElementById('btn-cancel-anki-modal')?.addEventListener('click', closeAnkiModal);
+  document.getElementById('anki-export-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'anki-export-modal') closeAnkiModal();
+  });
+  document.getElementById('btn-confirm-anki-download')?.addEventListener('click', () => {
+    const scope = document.getElementById('anki-scope-select')?.value || 'current';
+    const format = document.getElementById('anki-format-select')?.value || 'csv';
+    const includeHints = Boolean(document.getElementById('anki-opt-hints')?.checked);
+    const includeExplanations = Boolean(document.getElementById('anki-opt-explanations')?.checked);
+    executeAnkiExport({ scope, format, includeHints, includeExplanations });
+  });
+
+  document.getElementById('btn-quiz-mistakes-anki')?.addEventListener('click', () => {
+    const mistakes = quizState.answers.filter((a) => !a.isCorrect);
+    if (mistakes.length === 0) return;
+    const mistakeCards = mistakes.map((m) => ({
+      front: m.question,
+      back: m.options[m.correctOptionIndex] || '',
+      explanation: m.explanation || '',
+      sourceQuote: m.sourceQuote || '',
+      cardType: 'pitfall',
+      cardTypeLabel: '⚠️ Робота над помилками',
+      category: m.topic || currentDisciplineTitle,
+    }));
+    executeAnkiExport({
+      customCards: mistakeCards,
+      deckName: `${currentDisciplineTitle}::Помилки квізу`,
+      format: 'csv',
+      includeHints: false,
+      includeExplanations: true,
+    });
   });
 
   // Sound toggle button
@@ -1578,6 +1765,11 @@ function initPrepModule() {
         schedModal.style.display = 'none';
         document.body.style.overflow = '';
       }
+      const ankiModal = document.getElementById('anki-export-modal');
+      if (ankiModal && ankiModal.style.display !== 'none') {
+        ankiModal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
       return;
     }
 
@@ -1587,7 +1779,8 @@ function initPrepModule() {
     const readerOpen = document.getElementById('material-reader-modal')?.style.display === 'flex';
     const addOpen = document.getElementById('add-material-modal')?.style.display === 'flex';
     const schedOpen = document.getElementById('schedule-modal')?.style.display === 'flex';
-    if (readerOpen || addOpen || schedOpen) return;
+    const ankiOpen = document.getElementById('anki-export-modal')?.style.display === 'flex';
+    if (readerOpen || addOpen || schedOpen || ankiOpen) return;
 
     const prepPage = document.getElementById('page-prep');
     if (!prepPage || prepPage.style.display === 'none' || !prepPage.classList.contains('active')) return;
@@ -2667,6 +2860,14 @@ function initMaterialsModule() {
     }
   });
 
+  // Direct 1-click Anki download from Material Reader footer
+  document.getElementById('btn-reader-export-anki')?.addEventListener('click', () => {
+    if (!activeReaderMaterial?.id) return;
+    window.open(`${API_BASE_URL}/api/materials/${encodeURIComponent(activeReaderMaterial.id)}/export-anki`, '_blank');
+    StudyFlowSound.good();
+    showToast('📥 Завантажуємо Anki-колоду за цим матеріалом...', 'success', 2400);
+  });
+
   // "Learn flashcards from this material" button — generates targeted SM-2 deck from THIS material!
   document.getElementById('btn-reader-start-flashcards')?.addEventListener('click', () => {
     const matId = activeReaderMaterial?.id;
@@ -2987,12 +3188,105 @@ async function loadMaterialAnalysis(materialId, forceRefresh = false) {
   }
 }
 
+function buildTopicSegmentsHtml(a) {
+  const segs = Array.isArray(a.topicSegments) ? a.topicSegments : [];
+  if (segs.length === 0) return '';
+
+  const cardsHtml = segs
+    .map(
+      (s) =>
+        `<div class="topic-segment-card">` +
+          `<div class="topic-segment-head">` +
+            `<span class="topic-segment-num">Тема ${s.index}</span>` +
+            `<span class="topic-segment-time">⏱️ ~${s.estimatedMinutes || 5} хв</span>` +
+          `</div>` +
+          `<div class="topic-segment-title">${escapeHtml(s.title)}</div>` +
+          `<div class="topic-segment-desc">${escapeHtml(s.summary)}</div>` +
+          `<div class="topic-segment-actions">` +
+            `<button type="button" class="btn btn-primary btn-xs btn-launch-seg-quiz" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🎯 Квіз за темою</button>` +
+            `<button type="button" class="btn btn-outline btn-xs btn-launch-seg-cards" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🃏 Картки</button>` +
+          `</div>` +
+        `</div>`
+    )
+    .join('');
+
+  return (
+    `<div class="analysis-section-card">` +
+      `<div class="analysis-section-title">🧩 Розбиття матеріалу на окремі теми (${segs.length} тем) — оберіть потрібну для точкового квізу:</div>` +
+      `<div class="topic-segments-grid">${cardsHtml}</div>` +
+    `</div>`
+  );
+}
+
+function bindTopicSegmentButtons(container) {
+  if (!container) return;
+  container.querySelectorAll('.btn-launch-seg-quiz').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const matId = btn.getAttribute('data-mat-id');
+      const segId = btn.getAttribute('data-seg-id');
+      const segTitle = btn.getAttribute('data-seg-title');
+      closeReaderModal();
+      launchMaterialTopicSegment(matId, segId, segTitle, 'quiz');
+    });
+  });
+  container.querySelectorAll('.btn-launch-seg-cards').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const matId = btn.getAttribute('data-mat-id');
+      const segId = btn.getAttribute('data-seg-id');
+      const segTitle = btn.getAttribute('data-seg-title');
+      closeReaderModal();
+      launchMaterialTopicSegment(matId, segId, segTitle, 'flashcards');
+    });
+  });
+}
+
+async function launchMaterialTopicSegment(materialId, segmentId, topicTitle, mode = 'quiz') {
+  showToast(`🎯 Формуємо ${mode === 'flashcards' ? 'картки' : 'квіз'} виключно за темою «${topicTitle}»...`, 'info', 2000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/materials/${encodeURIComponent(materialId)}/topic-quiz`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ segmentId, topicTitle, count: 6 }),
+    });
+    if (!res.ok) throw new Error('Не вдалося сформувати завдання за обраною темою');
+    const data = await res.json();
+
+    if (data.disciplineId) {
+      currentDisciplineId = data.disciplineId;
+      currentDisciplineTitle = data.disciplineTitle || currentDisciplineTitle;
+      const dropdown = document.getElementById('prep-subject-dropdown');
+      if (dropdown) dropdown.value = data.disciplineId;
+      const found = cachedSubjectsList.find((s) => s.id === data.disciplineId);
+      if (found) updatePrepDisciplineBanner(found);
+    }
+
+    if (Array.isArray(data.flashcards) && data.flashcards.length > 0) {
+      loadFlashcardDeck(data.flashcards, `${data.disciplineTitle || ''} · ${data.topicTitle}`);
+    }
+    if (data.quiz && Array.isArray(data.quiz.questions) && data.quiz.questions.length > 0) {
+      startInteractiveQuiz(data.quiz, {
+        kind: 'quick',
+        isMaterialQuiz: true,
+        materialTitle: `${data.materialTitle || ''} → Тема «${data.topicTitle}»`,
+      });
+    }
+
+    switchPrepMode(mode === 'flashcards' ? 'flashcards' : 'quiz');
+    navigateToPage('page-prep');
+    StudyFlowSound.good();
+    showToast(`🚀 Готово! Запущено тему «${data.topicTitle}» (${data.quiz?.questions?.length || 0} питань)`, 'success', 2600);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'error');
+  }
+}
+
 function renderMaterialAnalysisPanel(a) {
   const body = document.getElementById('reader-analysis-body');
   if (!body || !a) return;
 
   const stars = '★'.repeat(a.difficultyLevel || 2) + '☆'.repeat(5 - (a.difficultyLevel || 2));
   const sourceBadge = a.analysisSource === 'ai' ? '✨ Qwen AI Аналіз' : '⚡ Інтелектуальний NLP-аналіз';
+  const topicSegmentsHtml = buildTopicSegmentsHtml(a);
 
   const outlineHtml = (a.structureOutline || [])
     .map(
@@ -3046,6 +3340,7 @@ function renderMaterialAnalysisPanel(a) {
       `</div>` +
       `<p style="font-size:0.92rem;color:var(--color-text-main);line-height:1.55;">${escapeHtml(a.executiveSummary)}</p>` +
     `</div>` +
+    `${topicSegmentsHtml}` +
     `<div class="analysis-section-card">` +
       `<div class="analysis-section-title">📚 Глосарій ключових понять (${(a.glossary || []).length})</div>` +
       `<div class="glossary-grid">${glossaryHtml}</div>` +
@@ -3067,6 +3362,7 @@ function renderMaterialAnalysisPanel(a) {
   document.getElementById('btn-refresh-material-analysis')?.addEventListener('click', () => {
     loadMaterialAnalysis(a.materialId, true);
   });
+  bindTopicSegmentButtons(body);
 }
 
 function renderMaterialQuizTab(a) {
@@ -3074,11 +3370,12 @@ function renderMaterialQuizTab(a) {
   if (!body || !a) return;
 
   const qs = a.quizQuestions || [];
+  const topicSegmentsHtml = buildTopicSegmentsHtml(a);
   const previewItems = qs
     .slice(0, 4)
     .map(
       (q, i) =>
-        `<div style="padding:0.65rem 0.85rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:#ffffff;">` +
+        `<div class="quiz-preview-row">` +
           `<strong>${i + 1}. ${escapeHtml(q.question)}</strong>` +
           `<div style="font-size:0.8rem;color:var(--color-text-muted);margin-top:0.2rem;">4 варіанти відповіді · Тема: ${escapeHtml(q.topic || a.title)}</div>` +
         `</div>`
@@ -3088,13 +3385,14 @@ function renderMaterialQuizTab(a) {
   body.innerHTML =
     `<div class="analysis-summary-banner" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">` +
       `<div>` +
-        `<strong>🎯 Готовий інтерактивний квіз за матеріалом (${qs.length} питань)</strong>` +
-        `<div style="font-size:0.84rem;color:var(--color-text-muted);">Формат A/B/C/D · Миттєві пояснення · Оцінка ECTS · Нарахування XP</div>` +
+        `<strong>🎯 Загальний квіз за всім матеріалом (${qs.length} питань)</strong>` +
+        `<div style="font-size:0.84rem;color:var(--color-text-muted);">Або оберіть окрему тему нижче, якщо у файлі викладача зібрано декілька лекцій/тем</div>` +
       `</div>` +
-      `<button type="button" class="btn btn-primary" id="btn-launch-material-quiz-tab">🚀 Запустити квіз зараз</button>` +
+      `<button type="button" class="btn btn-primary" id="btn-launch-material-quiz-tab">🚀 Квіз за всім матеріалом</button>` +
     `</div>` +
+    `${topicSegmentsHtml}` +
     `<div style="display:flex;flex-direction:column;gap:0.55rem;">` +
-      `<div style="font-weight:600;font-size:0.88rem;color:var(--color-text-muted);">Попередній перегляд запитань:</div>` +
+      `<div style="font-weight:600;font-size:0.88rem;color:var(--color-text-muted);">Приклади запитань матеріалу:</div>` +
       `${previewItems}` +
     `</div>`;
 
@@ -3102,6 +3400,7 @@ function renderMaterialQuizTab(a) {
     closeReaderModal();
     launchMaterialQuiz(a.materialId);
   });
+  bindTopicSegmentButtons(body);
 }
 
 async function launchMaterialQuiz(materialId) {
