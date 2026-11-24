@@ -166,6 +166,11 @@
           </div>
         </div>
 
+        <!-- Live Next / Current Class Smart Prep Widget (from JetIQ Schedule API) -->
+        <div class="next-class-widget" id="next-class-widget" style="display: none;">
+          <!-- Populated dynamically via loadStudentScheduleSummary() -->
+        </div>
+
         <!-- Warning Callout for Weak Subjects -->
         <div class="alert-box alert-warning-custom" id="weak-subjects-alert" role="alert">
           <span class="alert-icon">⚠️</span>
@@ -862,34 +867,49 @@
       </div>
     </div>
 
-    <!-- JetIQ Schedule Modal (api.php?view=g) -->
+    <!-- JetIQ Interactive Schedule Modal (api.php?view=g) -->
     <div id="schedule-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
-      <div class="material-reader-content" style="max-width: 820px;">
-        <div class="reader-header">
+      <div class="material-reader-content schedule-modal-dialog" style="max-width: 900px;">
+        <div class="reader-header schedule-modal-header">
           <div>
-            <div class="reader-badge-row">
-              <span class="material-type-badge material-type-lecture">📅 Розклад JetIQ API</span>
-              <span class="material-pages">Група 1АКІТР-26б · 10 днів</span>
+            <div class="reader-badge-row" style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.35rem;">
+              <span class="material-type-badge material-type-lecture">📅 Живий розклад JetIQ</span>
+              <span class="material-pages" id="schedule-group-badge">Група 1АКІТР-26б · 10 днів</span>
             </div>
-            <h2 class="reader-title" id="schedule-modal-title">Розклад навчальних занять</h2>
-            <p class="reader-meta">Актуальні пари та викладачі за запитом до <code>api.php?view=g&group_id=4808</code></p>
+            <h2 class="reader-title" id="schedule-modal-title">Розклад занять та підготовка до пар</h2>
+            <p class="reader-meta" id="schedule-api-subtitle">Актуальні пари, викладачі й аудиторії з офіційного API JetIQ ВНТУ</p>
           </div>
-          <button type="button" class="modal-close-btn" id="btn-close-schedule" aria-label="Закрити">&times;</button>
+          <button type="button" class="modal-close-btn" id="btn-close-schedule" aria-label="Закрити">✕</button>
         </div>
 
-        <div class="schedule-modal-body" id="schedule-modal-body" style="padding: 1.5rem; max-height: 60vh; overflow-y: auto;">
-          <div style="text-align: center; padding: 2rem; color: var(--color-text-muted);">
-            ⏳ Завантаження розкладу з JetIQ API...
+        <!-- Interactive Subgroup & Day/Type Filters -->
+        <div class="sched-toolbar" id="schedule-toolbar">
+          <div class="sched-subgroup-group" id="sched-subgroup-pills" role="group" aria-label="Підгрупа">
+            <button type="button" class="sched-pill active" data-subgroup="all">Усі підгр.</button>
+            <button type="button" class="sched-pill" data-subgroup="1">1 підгр.</button>
+            <button type="button" class="sched-pill" data-subgroup="2">2 підгр.</button>
+          </div>
+          <div class="sched-filter-group" id="sched-view-pills" role="group" aria-label="Фільтр занять">
+            <button type="button" class="sched-pill active" data-sched-filter="all">📅 Усі дні</button>
+            <button type="button" class="sched-pill" data-sched-filter="soon">⚡ Сьогодні / Завтра</button>
+            <button type="button" class="sched-pill" data-sched-filter="labs">🔬 ЛР та ПЗ (на захист)</button>
+            <button type="button" class="sched-pill" data-sched-filter="weak">⚠️ Слабкі предмети</button>
           </div>
         </div>
 
-        <div class="reader-footer" style="padding: 1rem 1.5rem; display: flex; justify-content: space-between; align-items: center;">
-          <span style="font-size: 0.8rem; color: var(--color-text-muted);">
-            💡 Джерело: Офіційний API JetIQ ВНТУ
+        <div class="schedule-modal-body" id="schedule-modal-body">
+          <div class="analysis-loading-state">
+            ⏳ Завантаження актуального розкладу студента з JetIQ API...
+          </div>
+        </div>
+
+        <div class="reader-footer schedule-modal-footer">
+          <span class="sched-footer-note" id="schedule-footer-source">
+            💡 Натисніть «Підготуватись» біля будь-якої пари для запуску експрес-квізу або карток
           </span>
-          <div style="display: flex; gap: 0.75rem;">
-            <button type="button" class="btn btn-outline" id="btn-refresh-schedule">🔄 Оновити з JetIQ</button>
-            <button type="button" class="btn btn-primary" id="btn-close-schedule-footer">Зрозуміло</button>
+          <div style="display: flex; gap: 0.6rem;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-schedule">🔄 Оновити з JetIQ</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-close-schedule-footer">Закрити</button>
           </div>
         </div>
       </div>

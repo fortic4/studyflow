@@ -74,6 +74,12 @@ export interface StudentProfile {
   jetiqUserId: string;
   displayName: string;
   groupName: string;
+  /** JetIQ numeric group ID (gr_id) used for api.php?view=g schedule queries */
+  groupId?: string;
+  /** JetIQ numeric faculty ID (f_id) */
+  facultyId?: string;
+  /** Semester season flag from JetIQ: true = spring (1), false = autumn (0) */
+  isSpring?: boolean;
   courseNumber: number;
   semester: string;
   /** Student photo URL from JetIQ or Google */
@@ -155,6 +161,9 @@ export class JetiqAuthService {
         jetiqUserId: session.login,
         displayName: session.displayName,
         groupName: session.groupName,
+        groupId: session.groupId || "11457",
+        facultyId: session.facultyId || "206",
+        isSpring: session.isSpring,
         courseNumber: session.courseNumber,
         semester: semLabel,
         photoUrl: session.photoUrl,
@@ -205,6 +214,9 @@ export class JetiqAuthService {
           jetiqUserId: cleanLogin,
           displayName: cleanLogin === "01-26-061" ? "Білан Андрій Дмитрович" : `Студент ВНТУ (${cleanLogin})`,
           groupName: "1АКІТР-26б",
+          groupId: "11457",
+          facultyId: "206",
+          isSpring: false,
           courseNumber: 3,
           semester: `Осінній ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
           email: `${cleanLogin.toLowerCase().replace(/[^a-z0-9]/g, ".")}@vntu.edu.ua`,
@@ -268,6 +280,9 @@ export class JetiqAuthService {
         jetiqUserId: normalizedEmail.split("@")[0],
         displayName: dynamicName,
         groupName: "1АКІТР-26б",
+        groupId: "11457",
+        facultyId: "206",
+        isSpring: false,
         courseNumber: 3,
         semester: `Осінній ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
         email: normalizedEmail,
@@ -1258,6 +1273,9 @@ I ≈ (h / 3) * [ y_0 + y_2m + 4*sum(непарні) + 2*sum(парні) ]
     });
 
     return {
+      groupId: "11457",
+      facultyId: "206",
+      isSpring: false,
       ...rawStudent,
       disciplines: sortedDisciplines,
     };
