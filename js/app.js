@@ -166,7 +166,7 @@ async function loadSubjects() {
       populatePrepDisciplineDropdown(data.subjects);
 
       // Auto-load initial quiz for the weakest subject if not yet prepared
-      if (!preparedQuizzes) {
+      if (!cachedPreparedQuizzes) {
         prepareSubjectQuiz(data.subjects[0].id, data.subjects[0].title, false);
       }
     }
@@ -179,7 +179,7 @@ function renderSubjectsGrid(subjects) {
   const grid = document.getElementById('subjects-grid');
   if (!grid) return;
 
-  grid.innerHTML = '';
+  const frag = document.createDocumentFragment();
   subjects.forEach((s) => {
     const card = document.createElement('div');
     card.className = `subject-card ${s.isWeak ? 'is-weak' : ''}`;
@@ -215,20 +215,23 @@ function renderSubjectsGrid(subjects) {
 
       <div class="subject-meta-row">
         <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми опрацьовано'}</span>
-        <span class="bank-tag">${s.quizzesAvailableCount || 12} карток у банку</span>
+        <span class="bank-tag">Квізи 5 / 10 / 20</span>
       </div>
       <div class="subject-actions-row">
         <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
-          🃏 Флеш-картки
+          🎯 Пройти квіз
         </button>
         <button type="button" class="btn btn-outline btn-materials-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
-          📁 Матеріали (${s.materialsCount || 3})
+          📁 Матеріали (${s.materialsCount || 0})
         </button>
       </div>
     `;
 
-    grid.appendChild(card);
+    frag.appendChild(card);
   });
+
+  grid.innerHTML = '';
+  grid.appendChild(frag);
 }
 
 function populatePrepDisciplineDropdown(subjects) {
@@ -350,8 +353,28 @@ const StudyFlowSound = (() => {
 })();
 
 /* ==========================================================================
-   4. SECTION: Interactive Flashcards & SM-2 Spaced Repetition Engine
+   4. SECTION: Interactive Multiple-Choice Quiz Arena & SM-2 Flashcards Engine
    ========================================================================== */
+
+let activePrepMode = 'quiz'; // 'quiz' | 'flashcards'
+let cachedPreparedQuizzes = null; // { quick, focus, exam }
+let quizState = {
+  quizId: null,
+  title: '',
+  kind: 'quick',
+  isMaterialQuiz: false,
+  materialTitle: '',
+  questions: [],
+  currentIndex: 0,
+  answers: [], // { questionId, selectedOptionIndex, correctOptionIndex, isCorrect, topic, question, options, explanation }
+  answeredCurrent: false,
+  combo: 0,
+  sessionXp: 0,
+  startedAtMs: 0,
+  timerEnabled: true,
+  secondsLeft: 45,
+  timerInterval: null,
+};
 
 let cardDeck = [];
 let originalDeck = [];
@@ -362,7 +385,466 @@ const hardCards = new Set();
 let isHintShown = false;
 let isFilterHardOnly = false;
 
-async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) {
+function switchPrepMode(mode) {
+  activePrepMode = mode === 'flashcards' ? 'flashcards' : 'quiz';
+  const quizWrapper = document.getElementById('quiz-arena-wrapper');
+  const fcWrapper = document.getElementById('flashcards-arena-wrapper');
+  const btnQuiz = document.getElementById('btn-mode-quiz');
+  const btnFc = document.getElementById('btn-mode-flashcards');
+
+  if (activePrepMode === 'quiz') {
+    if (quizWrapper) quizWrapper.style.display = 'flex';
+    if (fcWrapper) fcWrapper.style.display = 'none';
+    btnQuiz?.classList.add('active');
+    btnQuiz?.setAttribute('aria-selected', 'true');
+    btnFc?.classList.remove('active');
+    btnFc?.setAttribute('aria-selected', 'false');
+  } else {
+    stopQuizTimer();
+    if (quizWrapper) quizWrapper.style.display = 'none';
+    if (fcWrapper) fcWrapper.style.display = 'block';
+    btnFc?.classList.add('active');
+    btnFc?.setAttribute('aria-selected', 'true');
+    btnQuiz?.classList.remove('active');
+    btnQuiz?.setAttribute('aria-selected', 'false');
+  }
+}
+
+function stopQuizTimer() {
+  if (quizState.timerInterval) {
+    clearInterval(quizState.timerInterval);
+    quizState.timerInterval = null;
+  }
+}
+
+function startQuestionTimer() {
+  stopQuizTimer();
+  const pill = document.getElementById('quiz-timer-pill');
+  if (!quizState.timerEnabled) {
+    if (pill) {
+      pill.textContent = '⏱️ Без ліміту';
+      pill.classList.remove('timer-warning');
+    }
+    return;
+  }
+
+  quizState.secondsLeft = 45;
+  const renderTimer = () => {
+    if (!pill) return;
+    const secs = Math.max(0, quizState.secondsLeft);
+    pill.textContent = `⏱️ 00:${String(secs).padStart(2, '0')}`;
+    if (secs <= 10) pill.classList.add('timer-warning');
+    else pill.classList.remove('timer-warning');
+  };
+
+  renderTimer();
+  quizState.timerInterval = setInterval(() => {
+    if (quizState.answeredCurrent || activePrepMode !== 'quiz') {
+      stopQuizTimer();
+      return;
+    }
+    quizState.secondsLeft -= 1;
+    renderTimer();
+    if (quizState.secondsLeft <= 0) {
+      stopQuizTimer();
+      handleQuizOptionSelect(-1, true); // Timed out
+    }
+  }, 1000);
+}
+
+function startInteractiveQuiz(quizObj, options = {}) {
+  const questions = Array.isArray(quizObj?.questions) ? quizObj.questions : [];
+  if (questions.length === 0) {
+    showToast('Немає питань для запуску квізу', 'warning');
+    return;
+  }
+
+  stopQuizTimer();
+  quizState = {
+    quizId: quizObj.id || `quiz_${Date.now()}`,
+    title: quizObj.title || `${currentDisciplineTitle} — Квіз`,
+    kind: options.kind || quizObj.kind || 'quick',
+    isMaterialQuiz: Boolean(options.isMaterialQuiz),
+    materialTitle: options.materialTitle || '',
+    questions: questions.map((q, idx) => ({ ...q, id: q.id || idx + 1 })),
+    currentIndex: 0,
+    answers: [],
+    answeredCurrent: false,
+    combo: 0,
+    sessionXp: 0,
+    startedAtMs: Date.now(),
+    timerEnabled: quizState.timerEnabled,
+    secondsLeft: 45,
+    timerInterval: null,
+  };
+
+  // Sync kind pills UI
+  document.querySelectorAll('.quiz-kind-pill').forEach((p) => {
+    p.classList.toggle('active', !quizState.isMaterialQuiz && p.getAttribute('data-quiz-kind') === quizState.kind);
+  });
+
+  // Material banner
+  const matBanner = document.getElementById('quiz-material-banner');
+  const matBannerTitle = document.getElementById('quiz-material-banner-title');
+  if (matBanner) {
+    if (quizState.isMaterialQuiz && quizState.materialTitle) {
+      matBanner.style.display = 'flex';
+      if (matBannerTitle) matBannerTitle.textContent = quizState.materialTitle;
+    } else {
+      matBanner.style.display = 'none';
+    }
+  }
+
+  const activeView = document.getElementById('quiz-active-view');
+  const resultsView = document.getElementById('quiz-results-view');
+  if (activeView) activeView.style.display = 'flex';
+  if (resultsView) resultsView.style.display = 'none';
+
+  const desc = document.getElementById('prep-section-desc');
+  if (desc) {
+    if (quizState.isMaterialQuiz && quizState.materialTitle) {
+      desc.innerHTML = `Дисципліна: <strong>${escapeHtml(currentDisciplineTitle)}</strong> · Прицільний квіз за матеріалом «${escapeHtml(quizState.materialTitle)}»:`;
+    } else if (currentDisciplineTitle) {
+      desc.innerHTML = `Обрано дисципліну: <strong>${escapeHtml(currentDisciplineTitle)}</strong>. Проходьте інтерактивний квіз або закріплюйте матеріал у флеш-картках SM-2:`;
+    }
+  }
+
+  renderCurrentQuizQuestion();
+}
+
+function renderCurrentQuizQuestion() {
+  const q = quizState.questions[quizState.currentIndex];
+  const total = quizState.questions.length;
+  if (!q || total === 0) return;
+
+  quizState.answeredCurrent = false;
+
+  // HUD updates
+  const counterEl = document.getElementById('quiz-counter-badge');
+  const topicEl = document.getElementById('quiz-topic-badge');
+  const liveScoreEl = document.getElementById('quiz-live-score');
+  const comboEl = document.getElementById('quiz-combo-badge');
+  const xpEl = document.getElementById('quiz-xp-live');
+
+  const correctSoFar = quizState.answers.filter((a) => a.isCorrect).length;
+  if (counterEl) counterEl.textContent = `Питання ${quizState.currentIndex + 1} з ${total}`;
+  if (topicEl) topicEl.textContent = q.topic || currentDisciplineTitle || 'Тема курсу';
+  if (liveScoreEl) liveScoreEl.textContent = `✅ ${correctSoFar} / ${quizState.answers.length}`;
+  if (xpEl) xpEl.textContent = `⭐ +${quizState.sessionXp} XP`;
+  if (comboEl) {
+    if (quizState.combo >= 2) {
+      comboEl.style.display = 'inline-flex';
+      comboEl.textContent = `🔥 Комбо x${quizState.combo}`;
+    } else {
+      comboEl.style.display = 'none';
+    }
+  }
+
+  // Segmented progress bar
+  const segContainer = document.getElementById('quiz-progress-segments');
+  if (segContainer) {
+    let segHtml = '';
+    for (let i = 0; i < total; i++) {
+      let cls = 'quiz-seg';
+      if (i < quizState.answers.length) {
+        cls += quizState.answers[i].isCorrect ? ' seg-correct' : ' seg-wrong';
+      } else if (i === quizState.currentIndex) {
+        cls += ' seg-current';
+      }
+      segHtml += `<span class="${cls}"></span>`;
+    }
+    segContainer.innerHTML = segHtml;
+  }
+
+  // Question prompt
+  const qTextEl = document.getElementById('quiz-question-text');
+  if (qTextEl) qTextEl.textContent = q.question;
+
+  // Options A, B, C, D
+  const optionsGrid = document.getElementById('quiz-options-grid');
+  const letters = ['A', 'B', 'C', 'D'];
+  if (optionsGrid) {
+    optionsGrid.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    (q.options || []).forEach((optText, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiz-option-btn';
+      btn.setAttribute('data-option-index', String(idx));
+      btn.innerHTML =
+        `<span class="quiz-option-letter">${letters[idx] || idx + 1}</span>` +
+        `<span class="quiz-option-text">${escapeHtml(optText)}</span>`;
+      btn.addEventListener('click', () => handleQuizOptionSelect(idx, false));
+      frag.appendChild(btn);
+    });
+    optionsGrid.appendChild(frag);
+  }
+
+  // Hide feedback panel
+  const feedbackPanel = document.getElementById('quiz-feedback-panel');
+  if (feedbackPanel) {
+    feedbackPanel.style.display = 'none';
+    feedbackPanel.classList.remove('feedback-correct', 'feedback-wrong');
+  }
+  document.getElementById('btn-quiz-like')?.classList.remove('rated');
+  document.getElementById('btn-quiz-dislike')?.classList.remove('rated');
+
+  startQuestionTimer();
+}
+
+function handleQuizOptionSelect(selectedIndex, timedOut = false) {
+  if (quizState.answeredCurrent) return;
+  const q = quizState.questions[quizState.currentIndex];
+  if (!q) return;
+
+  stopQuizTimer();
+  quizState.answeredCurrent = true;
+
+  const isCorrect = !timedOut && selectedIndex === q.correctOptionIndex;
+  if (isCorrect) {
+    quizState.combo += 1;
+    const bonus = quizState.combo >= 3 ? 5 : 0;
+    quizState.sessionXp += 15 + bonus;
+    StudyFlowSound.good();
+  } else {
+    quizState.combo = 0;
+    StudyFlowSound.again();
+  }
+
+  quizState.answers.push({
+    questionId: q.id || quizState.currentIndex + 1,
+    selectedOptionIndex: selectedIndex,
+    correctOptionIndex: q.correctOptionIndex,
+    isCorrect,
+    topic: q.topic || currentDisciplineTitle,
+    question: q.question,
+    options: q.options || [],
+    explanation: q.explanation || '',
+    sourceQuote: q.sourceQuote || '',
+  });
+
+  // Update option buttons visual state
+  const optionBtns = document.querySelectorAll('#quiz-options-grid .quiz-option-btn');
+  optionBtns.forEach((btn) => {
+    const idx = Number(btn.getAttribute('data-option-index'));
+    btn.disabled = true;
+    if (idx === q.correctOptionIndex) {
+      btn.classList.add('opt-correct');
+    } else if (idx === selectedIndex && !isCorrect) {
+      btn.classList.add('opt-wrong');
+    } else {
+      btn.classList.add('opt-dimmed');
+    }
+  });
+
+  // Update HUD score & progress segment immediately
+  const correctSoFar = quizState.answers.filter((a) => a.isCorrect).length;
+  const liveScoreEl = document.getElementById('quiz-live-score');
+  const xpEl = document.getElementById('quiz-xp-live');
+  const comboEl = document.getElementById('quiz-combo-badge');
+  if (liveScoreEl) liveScoreEl.textContent = `✅ ${correctSoFar} / ${quizState.answers.length}`;
+  if (xpEl) xpEl.textContent = `⭐ +${quizState.sessionXp} XP`;
+  if (comboEl) {
+    if (quizState.combo >= 2) {
+      comboEl.style.display = 'inline-flex';
+      comboEl.textContent = `🔥 Комбо x${quizState.combo}`;
+    } else {
+      comboEl.style.display = 'none';
+    }
+  }
+
+  const segs = document.querySelectorAll('#quiz-progress-segments .quiz-seg');
+  const curSeg = segs[quizState.currentIndex];
+  if (curSeg) {
+    curSeg.classList.remove('seg-current');
+    curSeg.classList.add(isCorrect ? 'seg-correct' : 'seg-wrong');
+  }
+
+  // Reveal feedback & explanation panel
+  const feedbackPanel = document.getElementById('quiz-feedback-panel');
+  const verdictEl = document.getElementById('quiz-verdict-badge');
+  const expEl = document.getElementById('quiz-explanation-text');
+  const srcEl = document.getElementById('quiz-source-quote');
+  const nextBtn = document.getElementById('btn-quiz-next');
+
+  if (feedbackPanel) {
+    feedbackPanel.style.display = 'flex';
+    feedbackPanel.classList.add(isCorrect ? 'feedback-correct' : 'feedback-wrong');
+  }
+  if (verdictEl) {
+    if (timedOut) {
+      verdictEl.textContent = '⏱️ Час вийшов! Правильний варіант виділено зеленим.';
+    } else if (isCorrect) {
+      const bonusTxt = quizState.combo >= 3 ? ` (+5 XP комбо!)` : '';
+      verdictEl.textContent = `✅ Правильно! +15 XP${bonusTxt}`;
+    } else {
+      verdictEl.textContent = '❌ Неправильна відповідь. Перегляньте пояснення нижче:';
+    }
+  }
+  if (expEl) expEl.textContent = q.explanation || 'Пояснення наведене у матеріалах курсу ВНТУ.';
+  if (srcEl) srcEl.textContent = q.sourceQuote || `Навчальний курс ВНТУ «${currentDisciplineTitle}»`;
+
+  const isLast = quizState.currentIndex >= quizState.questions.length - 1;
+  if (nextBtn) {
+    nextBtn.textContent = isLast ? 'Завершити квіз і переглянути результат 🏁' : 'Наступне питання ➡';
+  }
+}
+
+function advanceQuizQuestion() {
+  if (!quizState.answeredCurrent) return;
+  if (quizState.currentIndex < quizState.questions.length - 1) {
+    quizState.currentIndex += 1;
+    renderCurrentQuizQuestion();
+  } else {
+    finishInteractiveQuiz();
+  }
+}
+
+async function finishInteractiveQuiz() {
+  stopQuizTimer();
+  const activeView = document.getElementById('quiz-active-view');
+  const resultsView = document.getElementById('quiz-results-view');
+  if (activeView) activeView.style.display = 'none';
+  if (resultsView) {
+    resultsView.style.display = 'flex';
+    resultsView.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  const total = Math.max(1, quizState.answers.length);
+  const correctCount = quizState.answers.filter((a) => a.isCorrect).length;
+  const pct = Math.round((correctCount / total) * 100);
+  const durationSeconds = Math.max(1, Math.round((Date.now() - quizState.startedAtMs) / 1000));
+  const mins = Math.floor(durationSeconds / 60);
+  const secs = durationSeconds % 60;
+
+  // Local immediate ECTS calculation before server confirms
+  const localEcts = pct >= 90 ? 'A' : pct >= 82 ? 'B' : pct >= 74 ? 'C' : pct >= 64 ? 'D' : pct >= 60 ? 'E' : pct >= 35 ? 'FX' : 'F';
+
+  const ectsEl = document.getElementById('quiz-res-ects');
+  const ectsCircle = document.getElementById('quiz-res-ects-circle');
+  const headlineEl = document.getElementById('quiz-res-headline');
+  const subtitleEl = document.getElementById('quiz-res-subtitle');
+  const scoreEl = document.getElementById('quiz-res-score');
+  const pctEl = document.getElementById('quiz-res-pct');
+  const xpEl = document.getElementById('quiz-res-xp');
+  const timeEl = document.getElementById('quiz-res-time');
+
+  if (ectsEl) ectsEl.textContent = localEcts;
+  if (ectsCircle) {
+    ectsCircle.classList.remove('ects-pass', 'ects-fail');
+    ectsCircle.classList.add(pct >= 60 ? 'ects-pass' : 'ects-fail');
+  }
+  if (headlineEl) {
+    headlineEl.textContent = pct >= 82 ? '🏆 Блискучий результат!' : pct >= 60 ? '✅ Квіз успішно складено!' : '⚠️ Потрібне додаткове повторення';
+  }
+  if (subtitleEl) subtitleEl.textContent = `${quizState.title} · Оцінка за шкалою ECTS: ${localEcts}`;
+  if (scoreEl) scoreEl.textContent = `${correctCount} / ${total}`;
+  if (pctEl) pctEl.textContent = `${pct}%`;
+  if (xpEl) xpEl.textContent = `+${quizState.sessionXp} XP`;
+  if (timeEl) timeEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  // Build weak topics & detailed mistake review list
+  const mistakes = quizState.answers.filter((a) => !a.isCorrect);
+  const weakBox = document.getElementById('quiz-res-weak-box');
+  const weakPills = document.getElementById('quiz-res-weak-topics');
+  const mistakesSection = document.getElementById('quiz-res-mistakes-section');
+  const mistakesList = document.getElementById('quiz-res-mistakes-list');
+  const retryMistakesBtn = document.getElementById('btn-quiz-retry-mistakes');
+
+  if (mistakes.length > 0) {
+    const uniqueTopics = [...new Set(mistakes.map((m) => m.topic).filter(Boolean))];
+    if (weakBox && weakPills) {
+      weakBox.style.display = 'block';
+      weakPills.innerHTML = uniqueTopics.map((t) => `<span class="quiz-weak-pill">${escapeHtml(t)}</span>`).join('');
+    }
+    if (mistakesSection && mistakesList) {
+      mistakesSection.style.display = 'flex';
+      const letters = ['A', 'B', 'C', 'D'];
+      mistakesList.innerHTML = mistakes
+        .map((m) => {
+          const userAns = m.selectedOptionIndex >= 0
+            ? `${letters[m.selectedOptionIndex]}. ${m.options[m.selectedOptionIndex] || ''}`
+            : 'Час вийшов (відповідь не обрано)';
+          const rightAns = `${letters[m.correctOptionIndex]}. ${m.options[m.correctOptionIndex] || ''}`;
+          return (
+            `<div class="quiz-mistake-item">` +
+              `<div class="quiz-mistake-q">❓ ${escapeHtml(m.question)}</div>` +
+              `<div class="quiz-mistake-wrong">❌ Ваша відповідь: ${escapeHtml(userAns)}</div>` +
+              `<div class="quiz-mistake-right">✅ Правильна відповідь: ${escapeHtml(rightAns)}</div>` +
+              `<div class="quiz-mistake-exp">💡 ${escapeHtml(m.explanation)}</div>` +
+            `</div>`
+          );
+        })
+        .join('');
+    }
+    if (retryMistakesBtn) {
+      retryMistakesBtn.style.display = 'inline-flex';
+      retryMistakesBtn.textContent = `🔁 Відпрацювати помилки (${mistakes.length})`;
+    }
+  } else {
+    if (weakBox) weakBox.style.display = 'none';
+    if (mistakesSection) mistakesSection.style.display = 'none';
+    if (retryMistakesBtn) retryMistakesBtn.style.display = 'none';
+  }
+
+  StudyFlowSound.fanfare();
+
+  // Submit to backend /api/quiz/submit for XP, streak, badges, and results history
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/quiz/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        disciplineId: currentDisciplineId,
+        quizId: quizState.quizId,
+        quizTitle: quizState.title,
+        quizKind: quizState.isMaterialQuiz ? 'material' : quizState.kind,
+        durationSeconds,
+        answers: quizState.answers.map((a) => ({
+          questionId: a.questionId,
+          selectedOptionIndex: a.selectedOptionIndex,
+          isCorrect: a.isCorrect,
+        })),
+      }),
+    });
+    const data = await res.json();
+    if (data && data.success) {
+      const awardedXp = data.xpBreakdown?.finalAwardedXp ?? quizState.sessionXp;
+      if (xpEl) xpEl.textContent = `+${awardedXp} XP`;
+      if (ectsEl && data.ectsGrade) ectsEl.textContent = data.ectsGrade;
+      if (subtitleEl && data.ectsGrade) {
+        subtitleEl.textContent = `${quizState.title} · ECTS: ${data.ectsGrade} (${data.ectsLabel || ''})`;
+      }
+      showToast(`🎉 Квіз завершено: ${pct}% (ECTS ${data.ectsGrade || localEcts}) · +${awardedXp} XP!`, 'success', 3500);
+      initStudentProfile();
+      loadResultsTable();
+      loadSubjects();
+    }
+  } catch (err) {
+    console.warn('Quiz submit fallback:', err);
+  }
+}
+
+async function rateCurrentQuizQuestion(rating) {
+  const q = quizState.questions[quizState.currentIndex];
+  if (!q) return;
+  const qId = `${quizState.quizId}_${q.id || quizState.currentIndex + 1}`;
+  document.getElementById('btn-quiz-like')?.classList.toggle('rated', rating === 'like');
+  document.getElementById('btn-quiz-dislike')?.classList.toggle('rated', rating === 'dislike');
+
+  try {
+    await fetch(`${API_BASE_URL}/api/prep/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ questionId: qId, rating }),
+    });
+    showToast(rating === 'like' ? '👍 Дякуємо за оцінку питання!' : '👎 Зафіксовано. Питання буде перевірено.', 'info', 1800);
+  } catch {
+    // Non-blocking
+  }
+}
+
+async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true, forceNew = false) {
   currentDisciplineId = subjectId;
   currentDisciplineTitle = subjectTitle;
 
@@ -378,21 +860,32 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) 
     updatePrepDisciplineBanner(found);
   }
 
-  showToast(`Завантажуємо флеш-картки для «${subjectTitle}»...`, 'info', 1800);
+  showToast(`⚡ Формуємо квіз та картки для «${subjectTitle}»...`, 'info', 1800);
 
   try {
     const res = await fetch(`${API_BASE_URL}/api/subjects/${encodeURIComponent(subjectId)}/prepare`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceNew: Boolean(forceNew) }),
     });
     if (!res.ok) throw new Error('Prepare error');
     const data = await res.json();
 
+    // 1. Store & launch real Interactive Quiz Arena!
+    if (data && data.quizzes) {
+      cachedPreparedQuizzes = data.quizzes;
+      const targetKind = ['quick', 'focus', 'exam'].includes(currentQuizKind) ? currentQuizKind : 'quick';
+      const chosenQuiz = data.quizzes[targetKind] || data.quizzes.quick || data.quizzes.focus;
+      if (chosenQuiz && Array.isArray(chosenQuiz.questions) && chosenQuiz.questions.length > 0) {
+        startInteractiveQuiz(chosenQuiz, { kind: targetKind, isMaterialQuiz: false });
+      }
+    }
+
+    // 2. Also prepare Flashcard SM-2 deck seamlessly in background
     let cards = [];
     if (data && Array.isArray(data.flashcards) && data.flashcards.length > 0) {
       cards = data.flashcards;
     } else if (data && data.quizzes) {
-      // Fallback: convert quiz questions into smart flashcards
       const allQ = [
         ...(data.quizzes.quick?.questions || []),
         ...(data.quizzes.focus?.questions || []),
@@ -407,11 +900,11 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) 
             disciplineId: subjectId,
             disciplineTitle: subjectTitle,
             category: q.topic || 'Теорія лекцій ВНТУ',
-            difficulty: idx < 4 ? 'Базовий рівень' : (idx < 10 ? 'Модульний рівень' : 'Підвищена складність'),
+            difficulty: idx < 5 ? 'Базовий рівень' : (idx < 12 ? 'Модульний рівень' : 'Підвищена складність'),
             front: q.question,
             back: q.options[q.correctOptionIndex] || q.explanation,
             explanation: q.explanation,
-            sourceQuote: q.sourceQuote || `Кафедра АІІТ, конспект лекцій «${subjectTitle}»`,
+            sourceQuote: q.sourceQuote || `Навчальний курс ВНТУ «${subjectTitle}»`,
             hint: q.topic ? `Ключове поняття стосується теми: «${q.topic}»` : 'Пригадайте базові визначення лекційного курсу',
             repetitions: 0,
             easeFactor: 2.5,
@@ -423,15 +916,17 @@ async function prepareSubjectQuiz(subjectId, subjectTitle, shouldScroll = true) 
 
     if (cards.length > 0) {
       loadFlashcardDeck(cards, subjectTitle);
-
-      if (shouldScroll) {
-        navigateToPage('page-prep');
-      }
-
-      showToast(`🃏 Готово! Завантажено ${cards.length} карток для «${subjectTitle}»`, 'success', 2500);
     }
+
+    if (shouldScroll) {
+      switchPrepMode('quiz');
+      navigateToPage('page-prep');
+    }
+
+    const qCount = quizState.questions.length;
+    showToast(`🎯 Готово! Квіз (${qCount} питань) та ${cards.length} карток для «${subjectTitle}»`, 'success', 2500);
   } catch (err) {
-    showToast(`Помилка завантаження карток: ${err.message}`, 'error');
+    showToast(`Помилка завантаження підготовки: ${err.message}`, 'error');
   }
 }
 
@@ -908,13 +1403,146 @@ function initPrepModule() {
     });
   });
 
-  // Global Keyboard Navigation
-  document.addEventListener('keydown', (e) => {
-    // Only handle if active on prep section or not inside input
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-    const prepSection = document.getElementById('prep');
-    if (!prepSection || prepSection.style.display === 'none') return;
+  // Mode Switcher: Interactive Quiz vs Flashcards SM-2
+  document.getElementById('btn-mode-quiz')?.addEventListener('click', () => {
+    switchPrepMode('quiz');
+    StudyFlowSound.flip();
+  });
+  document.getElementById('btn-mode-flashcards')?.addEventListener('click', () => {
+    switchPrepMode('flashcards');
+    StudyFlowSound.flip();
+  });
 
+  // Quiz Kind Selector Pills (Quick 5 / Focus 10 / Exam 20)
+  document.getElementById('quiz-kind-pills')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.quiz-kind-pill');
+    if (!pill) return;
+    const kind = pill.getAttribute('data-quiz-kind') || 'quick';
+    currentQuizKind = kind;
+    if (cachedPreparedQuizzes && cachedPreparedQuizzes[kind]) {
+      startInteractiveQuiz(cachedPreparedQuizzes[kind], { kind, isMaterialQuiz: false });
+      StudyFlowSound.flip();
+    } else {
+      prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false);
+    }
+  });
+
+  // Quiz Timer Toggle
+  const timerToggleBtn = document.getElementById('btn-quiz-timer-toggle');
+  timerToggleBtn?.addEventListener('click', () => {
+    quizState.timerEnabled = !quizState.timerEnabled;
+    timerToggleBtn.textContent = quizState.timerEnabled ? '⏱️ Таймер: Увімк.' : '⏱️ Таймер: Вимк.';
+    if (!quizState.answeredCurrent && quizState.questions.length > 0) {
+      startQuestionTimer();
+    }
+    showToast(quizState.timerEnabled ? '⏱️ Таймер 45с на питання увімкнено' : '⏱️ Таймер вимкнено (вільний темп)', 'info', 1800);
+  });
+
+  // Quiz New Variant Button
+  document.getElementById('btn-quiz-new-variant')?.addEventListener('click', () => {
+    prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false, true);
+  });
+
+  // Exit Material Quiz back to full discipline quiz
+  document.getElementById('btn-quiz-exit-material')?.addEventListener('click', () => {
+    if (cachedPreparedQuizzes && cachedPreparedQuizzes[currentQuizKind]) {
+      startInteractiveQuiz(cachedPreparedQuizzes[currentQuizKind], { kind: currentQuizKind, isMaterialQuiz: false });
+    } else {
+      prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false);
+    }
+  });
+
+  // Quiz Next & Question Rating buttons
+  document.getElementById('btn-quiz-next')?.addEventListener('click', () => advanceQuizQuestion());
+  document.getElementById('btn-quiz-like')?.addEventListener('click', () => rateCurrentQuizQuestion('like'));
+  document.getElementById('btn-quiz-dislike')?.addEventListener('click', () => rateCurrentQuizQuestion('dislike'));
+
+  // Quiz Results Screen Actions
+  document.getElementById('btn-quiz-retry-mistakes')?.addEventListener('click', () => {
+    const missedIds = new Set(quizState.answers.filter((a) => !a.isCorrect).map((a) => a.questionId));
+    const missedQs = quizState.questions.filter((q) => missedIds.has(q.id));
+    if (missedQs.length > 0) {
+      startInteractiveQuiz(
+        {
+          id: `${quizState.quizId}_retry`,
+          title: `${quizState.title} (Робота над помилками)`,
+          kind: quizState.kind,
+          questions: missedQs,
+        },
+        { kind: quizState.kind, isMaterialQuiz: quizState.isMaterialQuiz, materialTitle: quizState.materialTitle }
+      );
+      showToast(`🔁 Відпрацьовуємо ${missedQs.length} складних питань!`, 'info', 2000);
+    }
+  });
+
+  document.getElementById('btn-quiz-retake')?.addEventListener('click', () => {
+    startInteractiveQuiz(
+      {
+        id: quizState.quizId,
+        title: quizState.title,
+        kind: quizState.kind,
+        questions: quizState.questions,
+      },
+      { kind: quizState.kind, isMaterialQuiz: quizState.isMaterialQuiz, materialTitle: quizState.materialTitle }
+    );
+  });
+
+  document.getElementById('btn-quiz-next-variant')?.addEventListener('click', () => {
+    prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false, true);
+  });
+
+  document.getElementById('btn-quiz-to-flashcards')?.addEventListener('click', () => {
+    switchPrepMode('flashcards');
+    showToast('🃏 Перемикання на флеш-картки SM-2 для закріплення матеріалу', 'info', 2000);
+  });
+
+  // Global Keyboard Navigation (strictly scoped to #page-prep + Escape closes modals)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeReaderModal();
+      const addModal = document.getElementById('add-material-modal');
+      if (addModal && addModal.style.display !== 'none') {
+        addModal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+      const schedModal = document.getElementById('schedule-modal');
+      if (schedModal && schedModal.style.display !== 'none') {
+        schedModal.style.display = 'none';
+        document.body.style.overflow = '';
+      }
+      return;
+    }
+
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+
+    // Do not hijack keys if any modal is open
+    const readerOpen = document.getElementById('material-reader-modal')?.style.display === 'flex';
+    const addOpen = document.getElementById('add-material-modal')?.style.display === 'flex';
+    const schedOpen = document.getElementById('schedule-modal')?.style.display === 'flex';
+    if (readerOpen || addOpen || schedOpen) return;
+
+    const prepPage = document.getElementById('page-prep');
+    if (!prepPage || prepPage.style.display === 'none' || !prepPage.classList.contains('active')) return;
+
+    // Quiz Mode Shortcuts
+    if (activePrepMode === 'quiz') {
+      const resultsVisible = document.getElementById('quiz-results-view')?.style.display !== 'none';
+      if (resultsVisible) return;
+
+      if (!quizState.answeredCurrent) {
+        const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, A: 0, b: 1, B: 1, c: 2, C: 2, d: 3, D: 3 };
+        if (Object.prototype.hasOwnProperty.call(keyMap, e.key)) {
+          e.preventDefault();
+          handleQuizOptionSelect(keyMap[e.key], false);
+        }
+      } else if (e.key === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        advanceQuizQuestion();
+      }
+      return;
+    }
+
+    // Flashcards SM-2 Mode Shortcuts
     if (e.code === 'Space') {
       e.preventDefault();
       toggleCardFlip();
@@ -945,7 +1573,7 @@ function initPrepModule() {
     }
   });
 
-  // Auto-load initial discipline deck
+  // Auto-load initial discipline quiz + deck
   prepareSubjectQuiz('disc_prog', 'Програмування та алгоритмічні мови', false);
 }
 
@@ -1483,16 +2111,38 @@ function initPageRouter() {
 }
 
 /* ==========================================================================
-   10. Teacher Materials Module
+   10. Teacher Materials Module & Deep Material Analysis System
    ========================================================================== */
 
 let materialsLoaded = false;
 let allMaterials = [];
+let currentFilteredMaterials = [];
 let currentMaterialDiscFilter = 'all';
 let currentMaterialTypeFilter = 'all';
+let currentMaterialSearchQuery = '';
+let materialsVisibleLimit = 24;
+const MATERIALS_PAGE_STEP = 24;
+
+let activeReaderMaterial = null;
+const materialAnalysisCache = new Map();
 
 function initMaterialsModule() {
   initJetIqMaterialSyncUI();
+
+  // Debounced real-time search across all teacher materials
+  const searchInput = document.getElementById('materials-search-input');
+  let searchDebounce = null;
+  if (searchInput) {
+    searchInput.addEventListener('input', (e) => {
+      clearTimeout(searchDebounce);
+      searchDebounce = setTimeout(() => {
+        currentMaterialSearchQuery = (e.target.value || '').trim().toLowerCase();
+        materialsVisibleLimit = MATERIALS_PAGE_STEP;
+        renderFilteredMaterials();
+      }, 160);
+    });
+  }
+
   // Discipline filter pills
   const discFilters = document.getElementById('materials-disc-filters');
   if (discFilters) {
@@ -1502,7 +2152,9 @@ function initMaterialsModule() {
       discFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
       pill.classList.add('active');
       currentMaterialDiscFilter = pill.getAttribute('data-disc') || 'all';
+      materialsVisibleLimit = MATERIALS_PAGE_STEP;
       renderFilteredMaterials();
+      loadDisciplineAnalyticsBar(currentMaterialDiscFilter);
     });
   }
 
@@ -1515,12 +2167,60 @@ function initMaterialsModule() {
       typeFilters.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
       pill.classList.add('active');
       currentMaterialTypeFilter = pill.getAttribute('data-type') || 'all';
+      materialsVisibleLimit = MATERIALS_PAGE_STEP;
       renderFilteredMaterials();
     });
   }
 
-  // Reader modal close buttons
-  document.getElementById('btn-reader-close')?.addEventListener('click', closeReaderModal);
+  // Single event delegation on #materials-grid (fixes duplicate listener memory leak!)
+  const grid = document.getElementById('materials-grid');
+  if (grid) {
+    grid.addEventListener('click', (e) => {
+      const readBtn = e.target.closest('.btn-read-material');
+      if (readBtn) {
+        const matId = readBtn.getAttribute('data-material-id');
+        if (matId) openMaterialReader(matId, 'content');
+        return;
+      }
+
+      const analyzeBtn = e.target.closest('.btn-analyze-material');
+      if (analyzeBtn) {
+        const matId = analyzeBtn.getAttribute('data-material-id');
+        if (matId) openMaterialReader(matId, 'analysis');
+        return;
+      }
+
+      const quizBtn = e.target.closest('.btn-quiz-material');
+      if (quizBtn) {
+        const matId = quizBtn.getAttribute('data-material-id');
+        if (matId) launchMaterialQuiz(matId);
+        return;
+      }
+
+      const learnBtn = e.target.closest('.btn-learn-material');
+      if (learnBtn) {
+        const discId = learnBtn.getAttribute('data-disc-id');
+        if (discId) {
+          const found = cachedSubjectsList.find((s) => s.id === discId);
+          if (found) {
+            prepareSubjectQuiz(found.id, found.title, true);
+          } else {
+            navigateToPage('page-prep');
+          }
+          switchPrepMode('flashcards');
+        }
+      }
+    });
+  }
+
+  // Load more pagination button
+  document.getElementById('btn-materials-load-more')?.addEventListener('click', () => {
+    materialsVisibleLimit += MATERIALS_PAGE_STEP;
+    renderMaterialsGrid(currentFilteredMaterials);
+  });
+
+  // Reader modal close buttons (fixed ID: btn-close-reader!)
+  document.getElementById('btn-close-reader')?.addEventListener('click', closeReaderModal);
   document.getElementById('btn-reader-close-footer')?.addEventListener('click', closeReaderModal);
 
   // Reader modal backdrop click
@@ -1531,19 +2231,44 @@ function initMaterialsModule() {
     });
   }
 
+  // Reader modal tabs: content | analysis | quiz
+  const readerTabs = document.getElementById('reader-tabs');
+  if (readerTabs) {
+    readerTabs.addEventListener('click', (e) => {
+      const tabBtn = e.target.closest('.reader-tab-btn');
+      if (!tabBtn) return;
+      const tab = tabBtn.getAttribute('data-reader-tab') || 'content';
+      switchReaderTab(tab);
+    });
+  }
+
+  // Footer Analyze button
+  document.getElementById('btn-reader-open-analysis')?.addEventListener('click', () => {
+    switchReaderTab('analysis');
+  });
+
+  // Footer Start Material Quiz button
+  document.getElementById('btn-reader-start-quiz')?.addEventListener('click', () => {
+    if (activeReaderMaterial?.id) {
+      const matId = activeReaderMaterial.id;
+      closeReaderModal();
+      launchMaterialQuiz(matId);
+    }
+  });
+
   // "Learn flashcards from this material" button
   document.getElementById('btn-reader-start-flashcards')?.addEventListener('click', () => {
     const discId = document.getElementById('btn-reader-start-flashcards')?.getAttribute('data-disc-id');
     closeReaderModal();
     if (discId) {
-      const dropdown = document.getElementById('prep-subject-dropdown');
-      if (dropdown) {
-        dropdown.value = discId;
-        dropdown.dispatchEvent(new Event('change'));
+      const found = cachedSubjectsList.find((s) => s.id === discId);
+      if (found) {
+        prepareSubjectQuiz(found.id, found.title, false);
       }
     }
+    switchPrepMode('flashcards');
     navigateToPage('page-prep');
-    showToast('🃏 Перехід до флеш-карток за обраним матеріалом', 'info');
+    showToast('🃏 Перехід до флеш-карток SM-2 за обраною дисципліною', 'info');
   });
 }
 
@@ -1561,13 +2286,64 @@ async function loadMaterials() {
     if (data && Array.isArray(data.materials)) {
       allMaterials = data.materials;
       materialsLoaded = true;
+      materialsVisibleLimit = MATERIALS_PAGE_STEP;
       updateMaterialDisciplinePills(allMaterials);
       renderFilteredMaterials();
+      loadDisciplineAnalyticsBar(currentMaterialDiscFilter);
       showToast('📚 Завантажено ' + allMaterials.length + ' матеріалів викладачів', 'success', 2500);
     }
   } catch (err) {
     console.warn('loadMaterials error:', err);
     grid.innerHTML = '<p style="text-align:center;color:var(--color-error);padding:2rem;">❌ Не вдалося завантажити матеріали. Перевірте з\'єднання з API.</p>';
+  }
+}
+
+async function loadDisciplineAnalyticsBar(discId = 'all') {
+  const bar = document.getElementById('materials-analytics-bar');
+  if (!bar) return;
+
+  try {
+    const qs = discId && discId !== 'all' ? '?disciplineId=' + encodeURIComponent(discId) : '';
+    const res = await fetch(API_BASE_URL + '/api/materials/analytics/overview' + qs);
+    if (!res.ok) return;
+    const data = await res.json();
+    const ov = data?.overview;
+    if (!ov || ov.totalMaterials === 0) {
+      bar.style.display = 'none';
+      return;
+    }
+
+    const hours = Math.floor(ov.estimatedTotalMinutes / 60);
+    const remMins = ov.estimatedTotalMinutes % 60;
+    const timeLabel = hours > 0 ? `${hours} год ${remMins} хв` : `${remMins} хв`;
+
+    const topicsHtml = (ov.topTopics || [])
+      .slice(0, 5)
+      .map((t) => `<span class="analytics-topic-chip">${escapeHtml(t)}</span>`)
+      .join('');
+
+    bar.style.display = 'flex';
+    bar.innerHTML =
+      `<div class="analytics-top-row">` +
+        `<div>` +
+          `<strong>🧠 Аналітика бази матеріалів: ${escapeHtml(ov.disciplineTitle)}</strong>` +
+          `<div style="font-size:0.82rem;color:var(--color-text-muted);">` +
+            `📖 Лекцій: ${ov.byType.lecture} · 📊 Слайдів: ${ov.byType.presentation} · 📋 Методичок: ${ov.byType.guideline} · 📑 Силабусів: ${ov.byType.syllabus}` +
+          `</div>` +
+        `</div>` +
+        `<span class="materials-count-pill">Покриття курсу: ${ov.coverageScore}%</span>` +
+      `</div>` +
+      `<div class="analytics-metrics-grid">` +
+        `<div class="analytics-metric-card"><span class="analytics-metric-val">${ov.totalMaterials}</span><span class="analytics-metric-lbl">Усього матеріалів</span></div>` +
+        `<div class="analytics-metric-card"><span class="analytics-metric-val">${timeLabel}</span><span class="analytics-metric-lbl">Орієнтовний час вивчення</span></div>` +
+        `<div class="analytics-metric-card"><span class="analytics-metric-val">${ov.teachers.length || 1}</span><span class="analytics-metric-lbl">Викладачів у курсі</span></div>` +
+        `<div class="analytics-metric-card"><span class="analytics-metric-val">${ov.analyzedCount}</span><span class="analytics-metric-lbl">Проаналізовано AI</span></div>` +
+      `</div>` +
+      (topicsHtml
+        ? `<div class="analytics-topics-row"><strong>🏷️ Ключові теми:</strong> ${topicsHtml}</div>`
+        : '');
+  } catch {
+    // Non-blocking analytics strip
   }
 }
 
@@ -1631,74 +2407,93 @@ function renderFilteredMaterials() {
   if (currentMaterialTypeFilter !== 'all') {
     filtered = filtered.filter((m) => m.type === currentMaterialTypeFilter);
   }
+  if (currentMaterialSearchQuery) {
+    const q = currentMaterialSearchQuery;
+    filtered = filtered.filter(
+      (m) =>
+        (m.title && m.title.toLowerCase().includes(q)) ||
+        (m.topic && m.topic.toLowerCase().includes(q)) ||
+        (m.teacher && m.teacher.toLowerCase().includes(q)) ||
+        (m.disciplineTitle && m.disciplineTitle.toLowerCase().includes(q)) ||
+        (m.summary && m.summary.toLowerCase().includes(q))
+    );
+  }
+
+  currentFilteredMaterials = filtered;
+
+  const countPill = document.getElementById('materials-showing-count');
+  if (countPill) {
+    countPill.textContent = `Знайдено: ${filtered.length} з ${allMaterials.length}`;
+  }
 
   renderMaterialsGrid(filtered);
 }
 
 function renderMaterialsGrid(materials) {
   const grid = document.getElementById('materials-grid');
+  const pagination = document.getElementById('materials-pagination');
+  const loadMoreBtn = document.getElementById('btn-materials-load-more');
   if (!grid) return;
 
   if (materials.length === 0) {
     grid.innerHTML = '<p style="text-align:center;color:var(--color-text-muted);padding:2rem;">🔍 Матеріалів за обраними фільтрами не знайдено.</p>';
+    if (pagination) pagination.style.display = 'none';
     return;
   }
 
-  grid.innerHTML = '';
-  materials.forEach((m) => {
+  const visibleSlice = materials.slice(0, materialsVisibleLimit);
+  const frag = document.createDocumentFragment();
+
+  visibleSlice.forEach((m) => {
     const card = document.createElement('div');
     card.className = 'material-card';
     card.setAttribute('data-material-id', m.id);
 
     const typeClass = 'material-type-' + m.type;
     const keyPointPreview = m.keyPoints && m.keyPoints.length > 0
-      ? '<div class="material-key-points-preview"><strong>📌 Ключові тези:</strong>' + escapeHtml(m.keyPoints[0]) + '</div>'
+      ? '<div class="material-key-points-preview"><strong>📌 Ключові тези:</strong> ' + escapeHtml(m.keyPoints[0]) + '</div>'
+      : '';
+    const analyzedTag = (m.hasAnalysis || materialAnalysisCache.has(m.id))
+      ? '<span class="analysis-badge" style="margin-left:auto;font-size:0.72rem;background:#eff6ff;color:#1d4ed8;">🧠 Проаналізовано</span>'
       : '';
 
     card.innerHTML =
       '<div class="material-card-header">' +
         '<span class="material-type-badge ' + typeClass + '">' + escapeHtml(m.typeLabel) + '</span>' +
         '<span class="material-pages">' + escapeHtml(m.pagesOrSlides) + '</span>' +
+        analyzedTag +
       '</div>' +
       '<div class="material-discipline-tag">' + escapeHtml(m.disciplineTitle) + '</div>' +
       '<h3 class="material-title">' + escapeHtml(m.title) + '</h3>' +
       '<p class="material-teacher-row">👨‍🏫 ' + escapeHtml(m.teacher) + ' · ' + escapeHtml(m.semester) + '</p>' +
       '<p class="material-summary">' + escapeHtml(m.summary) + '</p>' +
       keyPointPreview +
-      '<div class="material-actions">' +
-        '<button type="button" class="btn btn-primary btn-read-material" data-material-id="' + m.id + '">📖 Читати матеріал</button>' +
-        '<button type="button" class="btn btn-outline btn-learn-material" data-disc-id="' + m.disciplineId + '">🃏 Картки</button>' +
+      '<div class="material-actions" style="display:flex;gap:0.45rem;flex-wrap:wrap;">' +
+        '<button type="button" class="btn btn-primary btn-sm btn-read-material" data-material-id="' + escapeHtml(m.id) + '">📖 Читати</button>' +
+        '<button type="button" class="btn btn-outline btn-sm btn-analyze-material" data-material-id="' + escapeHtml(m.id) + '">🧠 Аналіз</button>' +
+        '<button type="button" class="btn btn-outline btn-sm btn-quiz-material" data-material-id="' + escapeHtml(m.id) + '">🎯 Квіз</button>' +
       '</div>';
 
-    grid.appendChild(card);
+    frag.appendChild(card);
   });
 
-  // Delegate clicks
-  grid.addEventListener('click', (e) => {
-    const readBtn = e.target.closest('.btn-read-material');
-    if (readBtn) {
-      const matId = readBtn.getAttribute('data-material-id');
-      if (matId) openMaterialReader(matId);
-    }
+  grid.innerHTML = '';
+  grid.appendChild(frag);
 
-    const learnBtn = e.target.closest('.btn-learn-material');
-    if (learnBtn) {
-      const discId = learnBtn.getAttribute('data-disc-id');
-      if (discId) {
-        const dropdown = document.getElementById('prep-subject-dropdown');
-        if (dropdown) {
-          dropdown.value = discId;
-          dropdown.dispatchEvent(new Event('change'));
-        }
-        navigateToPage('page-prep');
-        showToast('🃏 Перехід до флеш-карток дисципліни', 'info');
-      }
+  if (pagination && loadMoreBtn) {
+    const remaining = materials.length - visibleSlice.length;
+    if (remaining > 0) {
+      pagination.style.display = 'flex';
+      loadMoreBtn.textContent = `⬇ Показати ще ${Math.min(MATERIALS_PAGE_STEP, remaining)} матеріалів (залишилось ${remaining})`;
+    } else {
+      pagination.style.display = 'none';
     }
-  }, { once: false });
+  }
 }
 
 function filterMaterialsByDisc(discId) {
   currentMaterialDiscFilter = discId;
+  materialsVisibleLimit = MATERIALS_PAGE_STEP;
   // Update active filter pill
   const discFilters = document.getElementById('materials-disc-filters');
   if (discFilters) {
@@ -1711,28 +2506,240 @@ function filterMaterialsByDisc(discId) {
       currentMaterialDiscFilter = 'all';
     }
   }
-  if (materialsLoaded) renderFilteredMaterials();
-  else loadMaterials();
+  if (materialsLoaded) {
+    renderFilteredMaterials();
+    loadDisciplineAnalyticsBar(currentMaterialDiscFilter);
+  } else {
+    loadMaterials();
+  }
 }
 
-async function openMaterialReader(materialId) {
+function switchReaderTab(tabName) {
+  const tabs = document.querySelectorAll('#reader-tabs .reader-tab-btn');
+  tabs.forEach((btn) => {
+    const active = btn.getAttribute('data-reader-tab') === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const contentPanel = document.getElementById('reader-tab-content');
+  const analysisPanel = document.getElementById('reader-tab-analysis');
+  const quizPanel = document.getElementById('reader-tab-quiz');
+
+  if (contentPanel) contentPanel.style.display = tabName === 'content' ? 'block' : 'none';
+  if (analysisPanel) analysisPanel.style.display = tabName === 'analysis' ? 'block' : 'none';
+  if (quizPanel) quizPanel.style.display = tabName === 'quiz' ? 'block' : 'none';
+
+  if ((tabName === 'analysis' || tabName === 'quiz') && activeReaderMaterial?.id) {
+    loadMaterialAnalysis(activeReaderMaterial.id, false);
+  }
+}
+
+async function loadMaterialAnalysis(materialId, forceRefresh = false) {
+  const analysisBody = document.getElementById('reader-analysis-body');
+  const quizBody = document.getElementById('reader-quiz-body');
+
+  if (!forceRefresh && materialAnalysisCache.has(materialId)) {
+    const cached = materialAnalysisCache.get(materialId);
+    renderMaterialAnalysisPanel(cached);
+    renderMaterialQuizTab(cached);
+    return;
+  }
+
+  if (analysisBody) {
+    analysisBody.innerHTML = '<div class="analysis-loading-state">🧠 Виконуємо глибокий аналіз матеріалу (терміни, питання на захист, підводні камені, квіз)...</div>';
+  }
+  if (quizBody) {
+    quizBody.innerHTML = '<div class="analysis-loading-state">🎯 Формуємо персоналізовані тестові питання...</div>';
+  }
+
+  try {
+    const res = await fetch(API_BASE_URL + '/api/materials/' + encodeURIComponent(materialId) + '/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceRefresh }),
+    });
+    if (!res.ok) throw new Error('Analysis error');
+    const data = await res.json();
+    if (!data?.analysis) throw new Error('No analysis returned');
+
+    materialAnalysisCache.set(materialId, data.analysis);
+    renderMaterialAnalysisPanel(data.analysis);
+    renderMaterialQuizTab(data.analysis);
+    loadDisciplineAnalyticsBar(currentMaterialDiscFilter);
+  } catch (err) {
+    if (analysisBody) {
+      analysisBody.innerHTML = `<div class="analysis-loading-state" style="color:var(--color-error);">❌ Помилка аналізу матеріалу: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function renderMaterialAnalysisPanel(a) {
+  const body = document.getElementById('reader-analysis-body');
+  if (!body || !a) return;
+
+  const stars = '★'.repeat(a.difficultyLevel || 2) + '☆'.repeat(5 - (a.difficultyLevel || 2));
+  const sourceBadge = a.analysisSource === 'ai' ? '✨ Qwen AI Аналіз' : '⚡ Інтелектуальний NLP-аналіз';
+
+  const outlineHtml = (a.structureOutline || [])
+    .map(
+      (sec, idx) =>
+        `<div style="padding:0.45rem 0;border-bottom:1px dashed var(--color-border);">` +
+          `<strong>${idx + 1}. ${escapeHtml(sec.heading)}</strong>` +
+          `<div style="font-size:0.83rem;color:var(--color-text-muted);">${escapeHtml(sec.summary)}</div>` +
+        `</div>`
+    )
+    .join('');
+
+  const glossaryHtml = (a.glossary || [])
+    .map(
+      (g) =>
+        `<div class="glossary-item">` +
+          `<div class="glossary-term">${escapeHtml(g.term)}</div>` +
+          `<div class="glossary-def">${escapeHtml(g.definition)}</div>` +
+        `</div>`
+    )
+    .join('');
+
+  const defenseHtml = (a.defenseQuestions || [])
+    .map(
+      (dq, idx) =>
+        `<details class="defense-qa-item" ${idx === 0 ? 'open' : ''}>` +
+          `<summary>` +
+            `<span>❓ ${escapeHtml(dq.question)}</span>` +
+            `<span class="analysis-badge">${escapeHtml(dq.difficulty || 'середнє')}</span>` +
+          `</summary>` +
+          `<div class="defense-qa-answer"><strong>✅ Орієнтир відповіді:</strong> ${escapeHtml(dq.expectedAnswer)}</div>` +
+        `</details>`
+    )
+    .join('');
+
+  const pitfallsHtml = (a.pitfalls || [])
+    .map((p) => `<li>⚠️ ${escapeHtml(p)}</li>`)
+    .join('');
+
+  const planHtml = (a.studyPlan || [])
+    .map((step) => `<li>${escapeHtml(step)}</li>`)
+    .join('');
+
+  body.innerHTML =
+    `<div class="analysis-summary-banner">` +
+      `<div class="analysis-badges-row">` +
+        `<span class="analysis-badge">${sourceBadge}</span>` +
+        `<span class="analysis-badge">Складність: ${stars} (${escapeHtml(a.difficultyLabel)})</span>` +
+        `<span class="analysis-badge">⏱️ ~${a.estimatedMinutes} хв вивчення</span>` +
+        `<span class="analysis-badge">📊 Повнота: ${a.readinessScore}%</span>` +
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-refresh-material-analysis" style="margin-left:auto;padding:0.2rem 0.6rem;font-size:0.78rem;">🔄 Оновити</button>` +
+      `</div>` +
+      `<p style="font-size:0.92rem;color:var(--color-text-main);line-height:1.55;">${escapeHtml(a.executiveSummary)}</p>` +
+    `</div>` +
+    `<div class="analysis-section-card">` +
+      `<div class="analysis-section-title">📚 Глосарій ключових понять (${(a.glossary || []).length})</div>` +
+      `<div class="glossary-grid">${glossaryHtml}</div>` +
+    `</div>` +
+    `<div class="analysis-section-card">` +
+      `<div class="analysis-section-title">🎓 Контрольні питання викладача на захист / колоквіум</div>` +
+      `<div class="defense-qa-list">${defenseHtml}</div>` +
+    `</div>` +
+    `<div class="analysis-section-card">` +
+      `<div class="analysis-section-title">🚧 Типові помилки та підводні камені</div>` +
+      `<ul class="pitfalls-list">${pitfallsHtml}</ul>` +
+    `</div>` +
+    `<div class="analysis-section-card">` +
+      `<div class="analysis-section-title">🗺️ Структура матеріалу та план підготовки</div>` +
+      `${outlineHtml}` +
+      `<ol class="study-plan-list" style="margin-top:0.8rem;">${planHtml}</ol>` +
+    `</div>`;
+
+  document.getElementById('btn-refresh-material-analysis')?.addEventListener('click', () => {
+    loadMaterialAnalysis(a.materialId, true);
+  });
+}
+
+function renderMaterialQuizTab(a) {
+  const body = document.getElementById('reader-quiz-body');
+  if (!body || !a) return;
+
+  const qs = a.quizQuestions || [];
+  const previewItems = qs
+    .slice(0, 4)
+    .map(
+      (q, i) =>
+        `<div style="padding:0.65rem 0.85rem;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:#ffffff;">` +
+          `<strong>${i + 1}. ${escapeHtml(q.question)}</strong>` +
+          `<div style="font-size:0.8rem;color:var(--color-text-muted);margin-top:0.2rem;">4 варіанти відповіді · Тема: ${escapeHtml(q.topic || a.title)}</div>` +
+        `</div>`
+    )
+    .join('');
+
+  body.innerHTML =
+    `<div class="analysis-summary-banner" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;">` +
+      `<div>` +
+        `<strong>🎯 Готовий інтерактивний квіз за матеріалом (${qs.length} питань)</strong>` +
+        `<div style="font-size:0.84rem;color:var(--color-text-muted);">Формат A/B/C/D · Миттєві пояснення · Оцінка ECTS · Нарахування XP</div>` +
+      `</div>` +
+      `<button type="button" class="btn btn-primary" id="btn-launch-material-quiz-tab">🚀 Запустити квіз зараз</button>` +
+    `</div>` +
+    `<div style="display:flex;flex-direction:column;gap:0.55rem;">` +
+      `<div style="font-weight:600;font-size:0.88rem;color:var(--color-text-muted);">Попередній перегляд запитань:</div>` +
+      `${previewItems}` +
+    `</div>`;
+
+  document.getElementById('btn-launch-material-quiz-tab')?.addEventListener('click', () => {
+    closeReaderModal();
+    launchMaterialQuiz(a.materialId);
+  });
+}
+
+async function launchMaterialQuiz(materialId) {
+  showToast('🎯 Генеруємо інтерактивний квіз за обраним матеріалом...', 'info', 2000);
+  try {
+    const res = await fetch(API_BASE_URL + '/api/materials/' + encodeURIComponent(materialId) + '/quiz', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!res.ok) throw new Error('Не вдалося згенерувати квіз за матеріалом');
+    const data = await res.json();
+    if (!data?.quiz?.questions?.length) throw new Error('Питання відсутні');
+
+    if (data.disciplineId) {
+      currentDisciplineId = data.disciplineId;
+      currentDisciplineTitle = data.disciplineTitle || currentDisciplineTitle;
+      const dropdown = document.getElementById('prep-subject-dropdown');
+      if (dropdown) dropdown.value = data.disciplineId;
+      const found = cachedSubjectsList.find((s) => s.id === data.disciplineId);
+      if (found) updatePrepDisciplineBanner(found);
+    }
+
+    switchPrepMode('quiz');
+    navigateToPage('page-prep');
+    startInteractiveQuiz(data.quiz, {
+      kind: 'material',
+      isMaterialQuiz: true,
+      materialTitle: data.quiz.title.replace(/^Квіз за матеріалом:\s*/i, ''),
+    });
+    StudyFlowSound.good();
+    showToast(`🚀 Квіз запущено! ${data.quiz.questions.length} питань за обраним матеріалом.`, 'success', 2500);
+  } catch (err) {
+    showToast('❌ ' + err.message, 'error');
+  }
+}
+
+async function openMaterialReader(materialId, initialTab = 'content') {
   const modal = document.getElementById('material-reader-modal');
   if (!modal) return;
 
   try {
-    const res = await fetch(API_BASE_URL + '/api/materials/' + materialId);
+    const res = await fetch(API_BASE_URL + '/api/materials/' + encodeURIComponent(materialId));
     if (!res.ok) throw new Error('Material fetch error');
     const data = await res.json();
     const m = data.material;
     if (!m) throw new Error('No material data');
 
-    // Fill modal content
-    const typeClass = 'material-type-' + m.type;
-    const badgeRow = modal.querySelector('.reader-badge-row');
-    if (badgeRow) {
-      badgeRow.innerHTML =
-        '<span class="material-type-badge ' + typeClass + '">' + escapeHtml(m.typeLabel) + '</span>' +
-        '<span class="material-pages">' + escapeHtml(m.pagesOrSlides) + '</span>';
+    activeReaderMaterial = m;
+    if (data.cachedAnalysis) {
+      materialAnalysisCache.set(m.id, data.cachedAnalysis);
     }
 
     const titleEl = document.getElementById('reader-title');
@@ -1761,12 +2768,6 @@ async function openMaterialReader(materialId) {
       }
     }
 
-    const metaEl = document.getElementById('reader-meta');
-    if (metaEl) metaEl.textContent = '👨‍🏫 ' + m.teacher + ' · ' + m.disciplineTitle + ' · ' + m.semester;
-
-    const summaryEl = document.getElementById('reader-summary');
-    if (summaryEl) summaryEl.textContent = m.summary;
-
     const kpList = document.getElementById('reader-key-points-list');
     if (kpList && m.keyPoints) {
       kpList.innerHTML = m.keyPoints.map((kp) => '<li>' + escapeHtml(kp) + '</li>').join('');
@@ -1778,11 +2779,11 @@ async function openMaterialReader(materialId) {
     const fcBtn = document.getElementById('btn-reader-start-flashcards');
     if (fcBtn) fcBtn.setAttribute('data-disc-id', m.disciplineId);
 
-    // Show modal
+    // Show modal & switch to requested tab (content or analysis)
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
+    switchReaderTab(initialTab);
     StudyFlowSound.hint();
-
   } catch (err) {
     showToast('❌ Не вдалось завантажити матеріал: ' + err.message, 'error');
   }
