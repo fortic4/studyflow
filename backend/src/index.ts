@@ -26,6 +26,7 @@ import { JetiqScraper } from "./services/jetiqScraper";
 import { TeacherMaterialsRepository } from "./repositories/teacherMaterialsRepository";
 import { JetIqMaterialSyncService } from "./services/jetiqMaterialSyncService";
 import { MaterialAnalysisService } from "./services/materialAnalysisService";
+import { DisciplineKnowledgeAnalyzer } from "./services/disciplineKnowledgeAnalyzer";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -1217,6 +1218,56 @@ export const createServer = () => {
         return;
       }
 
+      // Material Flashcards: POST generate targeted SM-2 Active Recall deck specifically from this material
+      const materialFlashcardsMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/flashcards$/);
+      if (method === "POST" && materialFlashcardsMatch) {
+        const matId = decodeURIComponent(materialFlashcardsMatch[1]);
+        const deckRes = await DisciplineKnowledgeAnalyzer.generateMaterialFlashcards(matId);
+        if (!deckRes) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено для генерації карток`,
+          });
+          return;
+        }
+        sendJsonResponse(res, 200, {
+          success: true,
+          materialId: deckRes.material.id,
+          materialTitle: deckRes.material.title,
+          disciplineId: deckRes.material.disciplineId,
+          disciplineTitle: deckRes.material.disciplineTitle,
+          count: deckRes.flashcards.length,
+          flashcards: deckRes.flashcards,
+        }, req);
+        return;
+      }
+
+      // Discipline Full Materials Knowledge Index Analysis
+      const subjectAnalysisMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/analysis$/);
+      if (method === "GET" && subjectAnalysisMatch) {
+        const disciplineId = decodeURIComponent(subjectAnalysisMatch[1]);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        if (!disc) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Дисципліну '${disciplineId}' не знайдено`,
+          });
+          return;
+        }
+        const forceRefresh = reqUrl.searchParams.get("refresh") === "true";
+        const analysis = await DisciplineKnowledgeAnalyzer.buildDisciplineIndex({
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          weakTopics: disc.weakTopics,
+          forceRefresh,
+        });
+        sendJsonResponse(res, 200, {
+          success: true,
+          analysis,
+        }, req);
+        return;
+      }
+
       const materialDetailMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)$/);
       if (method === "GET" && materialDetailMatch) {
         const matId = decodeURIComponent(materialDetailMatch[1]);
@@ -1235,11 +1286,11 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-07: Optimized single-pass preparation of Quick (5), Focus (10), Exam (20) quizzes + Flashcards
+      // TASK-Q-07: Parallel Material-Analyzed Preparation of Quizzes (5/10/20) + Dedicated Active-Recall Flashcards
       const prepareMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/prepare$/);
       if (method === "POST" && prepareMatch) {
         const disciplineId = decodeURIComponent(prepareMatch[1]);
-        const body = await parseJsonBody<{ forceNew?: boolean }>(req);
+        const body = await parseJsonBody<{ forceNew?: boolean; topicFilter?: string }>(req);
         const disc = JetiqAuthService.getDisciplineById(disciplineId);
 
         if (!disc) {
@@ -1252,36 +1303,43 @@ export const createServer = () => {
 
         const profile = JetiqAuthService.getStudentProfile();
 
-        // Single-pass generation from shared Quiz Bank & real teacher materials (3x faster!)
-        const quizPack = await QuizBankService.prepareDisciplineQuizPack({
-          disciplineId: disc.id,
-          disciplineTitle: disc.title,
-          userId: profile.id,
-          weakTopics: disc.weakTopics,
-          forceNew: Boolean(body?.forceNew),
-        });
+        // Run Material-Analyzed Flashcard Generator & Quiz Bank Pack in parallel!
+        const [quizPack, flashcardPack] = await Promise.all([
+          QuizBankService.prepareDisciplineQuizPack({
+            disciplineId: disc.id,
+            disciplineTitle: disc.title,
+            userId: profile.id,
+            weakTopics: disc.weakTopics,
+            forceNew: Boolean(body?.forceNew),
+          }),
+          DisciplineKnowledgeAnalyzer.generateDisciplineFlashcards({
+            disciplineId: disc.id,
+            disciplineTitle: disc.title,
+            weakTopics: disc.weakTopics,
+            count: 16,
+            topicFilter: typeof body?.topicFilter === "string" ? body.topicFilter : undefined,
+            forceRefresh: Boolean(body?.forceNew),
+          }),
+        ]);
 
-        const { quick: quickQuiz, focus: focusQuiz, exam: examQuiz, masterQuestions } = quizPack;
-
-        const flashcards = masterQuestions.map((q, idx) => ({
-          id: `card_${disc.id}_${idx + 1}`,
-          disciplineId: disc.id,
-          disciplineTitle: disc.title,
-          category: q.topic || "Конспект лекцій ВНТУ",
-          difficulty: idx < 5 ? "Базовий рівень" : (idx < 12 ? "Модульний рівень" : "Підвищена складність"),
-          front: q.question,
-          back: q.options[q.correctOptionIndex] || q.explanation,
-          explanation: q.explanation,
-          sourceQuote: q.sourceQuote || `Навчальний курс ВНТУ «${disc.title}»`,
-          hint: q.topic ? `Ключове поняття пов'язане з темою: «${q.topic}»` : "Зверніть увагу на базові визначення теми",
-          repetitions: 0,
-          easeFactor: 2.5,
-          intervalDays: 0,
-        }));
+        const { quick: quickQuiz, focus: focusQuiz, exam: examQuiz } = quizPack;
+        const { flashcards, analysisIndex } = flashcardPack;
 
         sendJsonResponse(res, 200, {
           discipline: disc,
           flashcards,
+          analysisSummary: {
+            totalMaterials: analysisIndex.totalMaterials,
+            richTextMaterials: analysisIndex.richTextMaterials,
+            indexedJetIqMaterials: analysisIndex.indexedJetIqMaterials,
+            coverageScore: analysisIndex.coverageScore,
+            estimatedStudyMinutes: analysisIndex.estimatedStudyMinutes,
+            conceptsCount: analysisIndex.concepts.length,
+            clusters: analysisIndex.clusters.slice(0, 6).map((c) => ({
+              name: c.name,
+              materialCount: c.materialCount,
+            })),
+          },
           quizzes: {
             quick: {
               ...quickQuiz,
