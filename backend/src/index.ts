@@ -1159,7 +1159,7 @@ export const createServer = () => {
 
         const effectiveDiscId = disc ? disc.id : `sched_subj_${Buffer.from(subjectTitle).toString("hex").slice(0, 12)}`;
         const effectiveTitle = disc ? disc.title : subjectTitle;
-        const targetCount = isLabOrPractice ? 7 : 5;
+        const targetCount = isLabOrPractice ? 12 : 10;
 
         const [questions, flashcardPack] = await Promise.all([
           DisciplineKnowledgeAnalyzer.generateIndexedQuizQuestions({
@@ -1172,7 +1172,7 @@ export const createServer = () => {
             disciplineId: effectiveDiscId,
             disciplineTitle: effectiveTitle,
             weakTopics: disc?.weakTopics,
-            count: 10,
+            count: 14,
           }),
         ]);
 
@@ -1322,11 +1322,11 @@ export const createServer = () => {
         return;
       }
 
-      // Material Quiz: POST generate interactive multiple-choice quiz specifically for this material
+      // Material Quiz: POST generate interactive multiple-choice quiz specifically for this material (12 questions)
       const materialQuizMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/quiz$/);
       if (method === "POST" && materialQuizMatch) {
         const matId = decodeURIComponent(materialQuizMatch[1]);
-        const body = await parseJsonBody<{ forceRefresh?: boolean }>(req);
+        const body = await parseJsonBody<{ forceRefresh?: boolean; count?: number }>(req);
         const analysis = await MaterialAnalysisService.analyzeMaterial(matId, Boolean(body?.forceRefresh));
 
         if (!analysis) {
@@ -1337,6 +1337,23 @@ export const createServer = () => {
           return;
         }
 
+        let questions = analysis.quizQuestions;
+        if (questions.length < 10) {
+          const mat = await TeacherMaterialsRepository.getMaterialById(matId);
+          const expandedPack = await DisciplineKnowledgeAnalyzer.generateTopicFocusedPack({
+            disciplineId: analysis.disciplineId,
+            disciplineTitle: analysis.disciplineTitle,
+            topicTitle: mat?.topic || analysis.title,
+            sourceExcerpt: mat?.content || analysis.executiveSummary,
+            materialTitle: analysis.title,
+            teacher: analysis.teacher,
+            count: Number(body?.count) || 12,
+          });
+          if (expandedPack.questions.length > questions.length) {
+            questions = expandedPack.questions;
+          }
+        }
+
         sendJsonResponse(res, 200, {
           success: true,
           materialId: analysis.materialId,
@@ -1345,8 +1362,8 @@ export const createServer = () => {
           quiz: {
             id: `matquiz_${analysis.materialId}_${Date.now()}`,
             title: `Квіз за матеріалом: ${analysis.title}`,
-            kind: "quick",
-            questions: analysis.quizQuestions,
+            kind: "focus",
+            questions,
             analysisSource: analysis.analysisSource,
           },
         }, req);
@@ -1477,7 +1494,7 @@ export const createServer = () => {
           sourceExcerpt: matchedSeg?.sourceExcerpt || mat.content,
           materialTitle: mat.title,
           teacher: mat.teacher,
-          count: Number(body.count) || 6,
+          count: Number(body.count) || 12,
         });
 
         sendJsonResponse(res, 200, {
@@ -1489,8 +1506,8 @@ export const createServer = () => {
           topicTitle: pack.topicTitle,
           quiz: {
             id: `topicquiz_${mat.id}_${Date.now()}`,
-            title: `Тема: ${pack.topicTitle}`,
-            kind: "quick",
+            title: `Блок: ${pack.topicTitle}`,
+            kind: "focus",
             questions: pack.questions,
           },
           flashcards: pack.flashcards,
@@ -1522,7 +1539,7 @@ export const createServer = () => {
           disciplineTitle: disc.title,
           topicTitle,
           teacher: disc.teacher,
-          count: Number(body.count) || 7,
+          count: Number(body.count) || 12,
         });
 
         sendJsonResponse(res, 200, {

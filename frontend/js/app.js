@@ -951,12 +951,12 @@ function populatePrepTopicDropdown(availableTopics, clusters) {
     ? availableTopics.map((t) => t.title)
     : (clusters || []).map((c) => c.name);
 
-  let html = '<option value="">📚 Усі теми курсу (загальний зріз)</option>';
+  let html = '<option value="">📚 Усі теми курсу (загальний зріз — 10/15/25 питань)</option>';
   const seen = new Set();
   topics.forEach((t) => {
     if (!t || seen.has(t.toLowerCase())) return;
     seen.add(t.toLowerCase());
-    html += `<option value="${escapeHtml(t)}">📌 Тема: ${escapeHtml(t)}</option>`;
+    html += `<option value="${escapeHtml(t)}">🧩 ${escapeHtml(t)} (12 питань)</option>`;
   });
   topicSelect.innerHTML = html;
 }
@@ -966,14 +966,14 @@ async function launchSubjectTopicQuiz(subjectId, subjectTitle, topicTitle) {
     return prepareSubjectQuiz(subjectId, subjectTitle, false, false);
   }
 
-  showToast(`🎯 Формуємо цільовий квіз і картки виключно за темою «${topicTitle}»...`, 'info', 1800);
+  showToast(`🎯 Формуємо розширений квіз (12 питань) і картки за блоком «${topicTitle}»...`, 'info', 1800);
   try {
     const res = await fetch(`${API_BASE_URL}/api/subjects/${encodeURIComponent(subjectId)}/topic-quiz`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topicTitle, count: 6 }),
+      body: JSON.stringify({ topicTitle, count: 12 }),
     });
-    if (!res.ok) throw new Error('Не вдалося сформувати квіз за обраною темою');
+    if (!res.ok) throw new Error('Не вдалося сформувати квіз за обраним блоком');
     const data = await res.json();
 
     if (Array.isArray(data.flashcards) && data.flashcards.length > 0) {
@@ -983,7 +983,7 @@ async function launchSubjectTopicQuiz(subjectId, subjectTitle, topicTitle) {
       startInteractiveQuiz(data.quiz, {
         kind: 'focus',
         isMaterialQuiz: true,
-        materialTitle: `Окрема тема: ${data.topicTitle}`,
+        materialTitle: `${data.topicTitle}`,
       });
     }
 
@@ -3197,14 +3197,14 @@ function buildTopicSegmentsHtml(a) {
       (s) =>
         `<div class="topic-segment-card">` +
           `<div class="topic-segment-head">` +
-            `<span class="topic-segment-num">Тема ${s.index}</span>` +
-            `<span class="topic-segment-time">⏱️ ~${s.estimatedMinutes || 5} хв</span>` +
+            `<span class="topic-segment-num">Змістовий блок ${s.index}</span>` +
+            `<span class="topic-segment-time">⏱️ ~${s.estimatedMinutes || 12} хв · 12 питань</span>` +
           `</div>` +
           `<div class="topic-segment-title">${escapeHtml(s.title)}</div>` +
           `<div class="topic-segment-desc">${escapeHtml(s.summary)}</div>` +
           `<div class="topic-segment-actions">` +
-            `<button type="button" class="btn btn-primary btn-xs btn-launch-seg-quiz" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🎯 Квіз за темою</button>` +
-            `<button type="button" class="btn btn-outline btn-xs btn-launch-seg-cards" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🃏 Картки</button>` +
+            `<button type="button" class="btn btn-primary btn-xs btn-launch-seg-quiz" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🎯 Квіз за блоком (12 пит.)</button>` +
+            `<button type="button" class="btn btn-outline btn-xs btn-launch-seg-cards" data-mat-id="${escapeHtml(a.materialId)}" data-seg-id="${escapeHtml(s.segmentId)}" data-seg-title="${escapeHtml(s.title)}">🃏 Картки блоку</button>` +
           `</div>` +
         `</div>`
     )
@@ -3212,7 +3212,7 @@ function buildTopicSegmentsHtml(a) {
 
   return (
     `<div class="analysis-section-card">` +
-      `<div class="analysis-section-title">🧩 Розбиття матеріалу на окремі теми (${segs.length} тем) — оберіть потрібну для точкового квізу:</div>` +
+      `<div class="analysis-section-title">🧩 Великі змістові блоки матеріалу (${segs.length} модулів · по 12 питань у кожному):</div>` +
       `<div class="topic-segments-grid">${cardsHtml}</div>` +
     `</div>`
   );
@@ -3241,14 +3241,14 @@ function bindTopicSegmentButtons(container) {
 }
 
 async function launchMaterialTopicSegment(materialId, segmentId, topicTitle, mode = 'quiz') {
-  showToast(`🎯 Формуємо ${mode === 'flashcards' ? 'картки' : 'квіз'} виключно за темою «${topicTitle}»...`, 'info', 2000);
+  showToast(`🎯 Формуємо розширений ${mode === 'flashcards' ? 'набір карток' : 'квіз (12 питань)'} за блоком «${topicTitle}»...`, 'info', 2000);
   try {
     const res = await fetch(`${API_BASE_URL}/api/materials/${encodeURIComponent(materialId)}/topic-quiz`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ segmentId, topicTitle, count: 6 }),
+      body: JSON.stringify({ segmentId, topicTitle, count: 12 }),
     });
-    if (!res.ok) throw new Error('Не вдалося сформувати завдання за обраною темою');
+    if (!res.ok) throw new Error('Не вдалося сформувати завдання за обраним блоком');
     const data = await res.json();
 
     if (data.disciplineId) {
@@ -3265,16 +3265,16 @@ async function launchMaterialTopicSegment(materialId, segmentId, topicTitle, mod
     }
     if (data.quiz && Array.isArray(data.quiz.questions) && data.quiz.questions.length > 0) {
       startInteractiveQuiz(data.quiz, {
-        kind: 'quick',
+        kind: 'focus',
         isMaterialQuiz: true,
-        materialTitle: `${data.materialTitle || ''} → Тема «${data.topicTitle}»`,
+        materialTitle: `${data.materialTitle || ''} → ${data.topicTitle}`,
       });
     }
 
     switchPrepMode(mode === 'flashcards' ? 'flashcards' : 'quiz');
     navigateToPage('page-prep');
     StudyFlowSound.good();
-    showToast(`🚀 Готово! Запущено тему «${data.topicTitle}» (${data.quiz?.questions?.length || 0} питань)`, 'success', 2600);
+    showToast(`🚀 Готово! Запущено блок «${data.topicTitle}» (${data.quiz?.questions?.length || 0} питань)`, 'success', 2600);
   } catch (err) {
     showToast('❌ ' + err.message, 'error');
   }
