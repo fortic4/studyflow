@@ -327,6 +327,16 @@ export class JetiqAuthService {
    * Updates student score for a discipline after a quiz attempt.
    * Works for both real and mock profiles.
    */
+  private static computeEctsFromScore(score: number): string {
+    if (score >= 90) return "A";
+    if (score >= 82) return "B";
+    if (score >= 74) return "C";
+    if (score >= 64) return "D";
+    if (score >= 60) return "E";
+    if (score >= 35) return "FX";
+    return "F";
+  }
+
   public static updateDisciplineScore(disciplineId: string, newQuizScorePercent: number): void {
     // Update in cached real profile if present
     if (this.realProfile) {
@@ -334,6 +344,7 @@ export class JetiqAuthService {
       if (disc) {
         disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
         disc.progressPercent = disc.score;
+        disc.ectsGrade = this.computeEctsFromScore(disc.score);
         disc.scoreSource = "quiz_avg";
         // Re-sort and re-mark weak
         this.realProfile.disciplines.sort((a, b) => a.score - b.score);
@@ -349,6 +360,7 @@ export class JetiqAuthService {
     if (disc) {
       disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
       disc.progressPercent = disc.score;
+      disc.ectsGrade = this.computeEctsFromScore(disc.score);
       disc.scoreSource = "quiz_avg";
     }
   }

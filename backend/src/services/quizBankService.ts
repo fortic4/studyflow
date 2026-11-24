@@ -2,12 +2,14 @@ import crypto from "node:crypto";
 import { query } from "../db/connection";
 import { AiService } from "./aiService";
 import { LectureQuizQuestion } from "./aiValidation";
+import { TeacherMaterialsRepository } from "../repositories/teacherMaterialsRepository";
+import { MaterialAnalysisService } from "./materialAnalysisService";
 
 export interface QuizBankItem {
   id: number | string;
   disciplineId: number | string;
   title: string;
-  kind: "quick" | "focus" | "teacher";
+  kind: "quick" | "focus" | "exam" | "teacher";
   scope: "shared" | "personal";
   status: "approved" | "draft" | "hidden" | "stale";
   paramsHash: string;
@@ -23,12 +25,13 @@ export interface QuizBankItem {
 export interface QuizGenerationParams {
   disciplineId: string;
   disciplineTitle: string;
-  kind: "quick" | "focus";
+  kind: "quick" | "focus" | "exam";
   count: number;
   userId: string;
   weakTopics?: string[];
   contentVersionHash?: string;
   skillVersion?: string;
+  forceNew?: boolean;
 }
 
 // In-memory bank cache for offline / fallback environments
@@ -180,7 +183,7 @@ export class QuizBankService {
   public static async saveToBank(params: {
     disciplineId: string;
     title: string;
-    kind: "quick" | "focus";
+    kind: "quick" | "focus" | "exam";
     paramsHash: string;
     variantNo?: number;
     questions: LectureQuizQuestion[];
@@ -188,6 +191,8 @@ export class QuizBankService {
   }): Promise<QuizBankItem> {
     const { disciplineId, title, kind, paramsHash, questions, ownerUserId } = params;
     const variantNo = params.variantNo || 1;
+    // MariaDB ENUM supports ('quick','focus','teacher') — map 'exam' safely to 'focus' in SQL
+    const dbKind = kind === "exam" ? "focus" : kind;
 
     let insertedId: number | string = `bank_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
@@ -196,7 +201,7 @@ export class QuizBankService {
         INSERT INTO quizzes (discipline_id, title, kind, source, status, scope, owner_user_id, params_hash, variant_no, content_version_hash, created_at)
         VALUES (?, ?, ?, 'ai', 'approved', 'shared', ?, ?, ?, '', NOW())
       `;
-      const res = await query<any>(quizSql, [disciplineId, title, kind, ownerUserId || null, paramsHash, variantNo]);
+      const res = await query<{ insertId?: number }>(quizSql, [disciplineId, title, dbKind, ownerUserId || null, paramsHash, variantNo]);
       if (res && res.insertId) {
         insertedId = res.insertId;
       }
@@ -244,54 +249,142 @@ export class QuizBankService {
   }
 
   /**
-   * High-level entry point for "Підготуватися":
-   * 1. Checks shared bank first (instant, 0 AI cost, 0 quota used).
-   * 2. If absent, generates via Qwen AI and persists to bank.
+   * Builds a compact digest of real teacher materials for AI quiz generation.
+   */
+  private static async buildMaterialsDigest(disciplineId: string): Promise<string> {
+    const materials = await TeacherMaterialsRepository.listMaterials(disciplineId);
+    if (materials.length === 0) return "";
+
+    return materials
+      .slice(0, 8)
+      .map((m) => {
+        const kp = m.keyPoints.slice(0, 3).join("; ");
+        return `[${m.typeLabel}] ${m.title} (${m.teacher})\nОпис: ${m.summary}\nТези: ${kp}\nФрагмент: ${m.content.slice(0, 320)}`;
+      })
+      .join("\n---\n");
+  }
+
+  /**
+   * High-level entry point for generating or retrieving a real interactive quiz:
+   * 1. Checks shared bank first (instant, 0 AI cost, 0 quota used) unless forceNew=true.
+   * 2. Uses real teacher materials + Qwen/Gemini AI (when configured) with instant NLP/curriculum synthesis fallback.
    */
   public static async prepareQuiz(params: QuizGenerationParams): Promise<QuizBankItem> {
     const paramsHash = this.computeParamsHash({
       disciplineId: params.disciplineId,
       kind: params.kind,
       count: params.count,
-      contentVersionHash: params.contentVersionHash,
-      skillVersion: params.skillVersion,
+      contentVersionHash: params.contentVersionHash || "v2_material_grounded",
+      skillVersion: params.skillVersion || "2.0",
     });
 
-    // 1. Search shared bank
-    const existing = await this.findReusableQuiz(params.disciplineId, paramsHash, params.userId);
-    if (existing) {
-      console.log(`[QuizBank] HIT: Found reusable quiz #${existing.id} for user ${params.userId}. Zero AI cost!`);
-      return existing;
+    // 1. Search shared bank unless forceNew is explicitly requested
+    if (!params.forceNew) {
+      const existing = await this.findReusableQuiz(params.disciplineId, paramsHash, params.userId);
+      if (existing) {
+        console.log(`[QuizBank] HIT: Found reusable quiz #${existing.id} for user ${params.userId}. Zero AI cost!`);
+        return existing;
+      }
     }
 
-    // 2. Bank MISS: Generate via AI
-    console.log(`[QuizBank] MISS: Generating fresh quiz for ${params.disciplineTitle} (${params.count} questions)...`);
-    const aiTopic = params.weakTopics && params.weakTopics.length > 0
-      ? `${params.disciplineTitle}: ${params.weakTopics.join(", ")}`
-      : params.disciplineTitle;
+    // 2. Bank MISS (or forceNew): Build real material-grounded questions
+    console.log(`[QuizBank] Generating material-grounded quiz for "${params.disciplineTitle}" (${params.count} questions)...`);
+    const materialsDigest = await this.buildMaterialsDigest(params.disciplineId);
 
-    const rawQuestions = await AiService.generateQuizQuestions(aiTopic, params.count);
-    const questions: LectureQuizQuestion[] = rawQuestions.map((q, idx) => ({
-      id: q.id || idx + 1,
-      question: q.question,
-      options: q.options,
-      correctOptionIndex: q.correctOptionIndex,
-      explanation: q.explanation,
-      sourceQuote: (q as any).sourceQuote || `Матеріали дисципліни ${params.disciplineTitle}`,
-      topic: (q as any).topic || params.disciplineTitle,
-    }));
+    let questions: LectureQuizQuestion[] | null = null;
+    if (materialsDigest.length > 0) {
+      questions = await AiService.generateMaterialGroundedQuiz({
+        disciplineTitle: params.disciplineTitle,
+        count: params.count,
+        weakTopics: params.weakTopics,
+        materialsDigest,
+        userIdentifier: params.userId,
+      });
+    }
+
+    if (!questions || questions.length < Math.min(3, params.count)) {
+      questions = await MaterialAnalysisService.synthesizeDisciplineQuizPool({
+        disciplineId: params.disciplineId,
+        disciplineTitle: params.disciplineTitle,
+        count: params.count,
+        weakTopics: params.weakTopics,
+      });
+    }
+
+    const kindLabelMap: Record<QuizGenerationParams["kind"], string> = {
+      quick: "Швидкий квіз",
+      focus: "Фокус-квіз",
+      exam: "Екзаменаційний квіз",
+    };
 
     // 3. Save to shared bank
     const saved = await this.saveToBank({
       disciplineId: params.disciplineId,
-      title: `${params.disciplineTitle} (${params.kind === "quick" ? "Швидкий квіз" : "Фокус"})`,
+      title: `${params.disciplineTitle} (${kindLabelMap[params.kind]})`,
       kind: params.kind,
       paramsHash,
+      variantNo: params.forceNew ? Math.floor(Date.now() % 1000) : 1,
       questions,
       ownerUserId: params.userId,
     });
 
     return saved;
+  }
+
+  /**
+   * Optimized single-pass pack generator for /api/subjects/:id/prepare:
+   * Prepares ONE master 20-question pool (cached in shared bank) and slices Quick (5), Focus (10), and Exam (20)
+   * instead of running 3 expensive sequential generations.
+   */
+  public static async prepareDisciplineQuizPack(params: {
+    disciplineId: string;
+    disciplineTitle: string;
+    userId: string;
+    weakTopics?: string[];
+    forceNew?: boolean;
+  }): Promise<{
+    quick: QuizBankItem;
+    focus: QuizBankItem;
+    exam: QuizBankItem;
+    masterQuestions: LectureQuizQuestion[];
+  }> {
+    const masterExam = await this.prepareQuiz({
+      disciplineId: params.disciplineId,
+      disciplineTitle: params.disciplineTitle,
+      kind: "exam",
+      count: 20,
+      userId: params.userId,
+      weakTopics: params.weakTopics,
+      forceNew: params.forceNew,
+    });
+
+    const masterQuestions = masterExam.questions;
+
+    const quickQuestions = masterQuestions.slice(0, 5).map((q, idx) => ({ ...q, id: idx + 1 }));
+    const focusQuestions = masterQuestions.slice(0, 10).map((q, idx) => ({ ...q, id: idx + 1 }));
+
+    const quick: QuizBankItem = {
+      ...masterExam,
+      id: `${masterExam.id}_quick`,
+      title: `${params.disciplineTitle} (Швидкий квіз)`,
+      kind: "quick",
+      questions: quickQuestions,
+    };
+
+    const focus: QuizBankItem = {
+      ...masterExam,
+      id: `${masterExam.id}_focus`,
+      title: `${params.disciplineTitle} (Фокус-квіз)`,
+      kind: "focus",
+      questions: focusQuestions,
+    };
+
+    return {
+      quick,
+      focus,
+      exam: masterExam,
+      masterQuestions,
+    };
   }
 
   /**

@@ -319,4 +319,33 @@ export class TeacherMaterialsRepository {
     }
     return this.memoryStore.size;
   }
+
+  /**
+   * Returns material counts grouped by discipline_id in a single O(1) SQL query or single memory pass.
+   */
+  public static async countByDiscipline(): Promise<Map<string, number>> {
+    await this.init();
+    const counts = new Map<string, number>();
+
+    if (isDatabaseAvailable()) {
+      try {
+        const rows = await query<Array<{ discipline_id: string; total: number }>>(
+          "SELECT discipline_id, COUNT(*) as total FROM teacher_materials GROUP BY discipline_id"
+        );
+        if (Array.isArray(rows) && rows.length > 0) {
+          for (const row of rows) {
+            counts.set(row.discipline_id, Number(row.total) || 0);
+          }
+          return counts;
+        }
+      } catch {
+        // Fallback to in-memory map
+      }
+    }
+
+    for (const mat of this.memoryStore.values()) {
+      counts.set(mat.disciplineId, (counts.get(mat.disciplineId) || 0) + 1);
+    }
+    return counts;
+  }
 }

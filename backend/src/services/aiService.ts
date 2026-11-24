@@ -1184,11 +1184,13 @@ export class AiService {
   public static async getServiceStatus(userIdentifier: string = "anonymous") {
     const config = this.getAiConfig();
     const quota = await UserUsageRepository.checkQuota(userIdentifier);
+    const configured = Boolean(config.apiKey && !config.apiKey.includes("placeholder"));
     return {
       status: "operational",
       provider: config.provider,
       model: config.model,
-      isMockMode: config.isMockMode || !config.apiKey || config.apiKey.includes("placeholder"),
+      configured,
+      isMockMode: config.isMockMode || !configured,
       quota: {
         dailyLimit: quota.limit,
         used: quota.currentCount,
@@ -1197,6 +1199,98 @@ export class AiService {
       },
       cachedTTLHours: AiCacheRepository.DEFAULT_TTL_HOURS,
     };
+  }
+
+  /**
+   * Sends a structured JSON completion request when AI is configured and returns the extracted JSON string.
+   * Returns null if AI is in mock mode or unconfigured, allowing fast deterministic fallback.
+   */
+  public static async generateRawStructuredJson(params: {
+    systemPrompt: string;
+    userPrompt: string;
+  }): Promise<string | null> {
+    const config = this.getAiConfig();
+    if (config.isMockMode || !config.apiKey || config.apiKey.includes("placeholder")) {
+      return null;
+    }
+
+    const rawResponse = await this.sendChatCompletion(
+      [
+        { role: "system", content: params.systemPrompt },
+        { role: "user", content: params.userPrompt },
+      ],
+      config
+    );
+
+    return this.extractJsonString(rawResponse);
+  }
+
+  /**
+   * Generates real multiple-choice quiz questions grounded in teacher materials using AI when configured.
+   * Returns null if AI is unconfigured/mock or fails validation, letting callers use local NLP synthesis.
+   */
+  public static async generateMaterialGroundedQuiz(params: {
+    disciplineTitle: string;
+    count: number;
+    weakTopics?: string[];
+    materialsDigest: string;
+    userIdentifier?: string;
+  }): Promise<LectureQuizQuestion[] | null> {
+    const config = this.getAiConfig();
+    if (config.isMockMode || !config.apiKey || config.apiKey.includes("placeholder")) {
+      return null;
+    }
+
+    const quotaResult = await UserUsageRepository.recordUsage(params.userIdentifier || "anonymous");
+    if (!quotaResult.allowed) {
+      return null;
+    }
+
+    const validatedCount = Math.max(1, Math.min(25, Math.floor(params.count) || 5));
+    const systemPrompt = [
+      "Ти — досвідчений викладач ВНТУ та автор інтерактивних тестів.",
+      `Згенеруй рівно ${validatedCount} якісних тестових питань з вибором однієї правильної відповіді на основі наданих матеріалів викладачів.`,
+      "СУВОРІ ПРАВИЛА:",
+      "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без Markdown-огорож.",
+      '2. Кожен елемент: { "id": number, "question": string, "options": string[4], "correctOptionIndex": number (0..3), "explanation": string, "sourceQuote": string, "topic": string }.',
+      "3. Рівномірно розподіляй правильні відповіді між індексами 0, 1, 2 та 3 (НЕ став завжди 0!).",
+      "4. Усі 4 варіанти мають бути реалістичними та академічно правдоподібними (без очевидних жартів чи заглушок).",
+      "5. Пояснення має чітко аргументувати правильний варіант. Мова: українська.",
+    ].join("\n");
+
+    const weakNote =
+      params.weakTopics && params.weakTopics.length > 0
+        ? `Особливий акцент на слабкі теми студента: ${params.weakTopics.join(", ")}.`
+        : "";
+
+    const userPrompt = [
+      `Дисципліна: «${params.disciplineTitle}».`,
+      weakNote,
+      `Кількість питань: ${validatedCount}.`,
+      "МАТЕРІАЛИ ВИКЛАДАЧІВ:",
+      params.materialsDigest.slice(0, 5500),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    try {
+      const rawResponse = await this.sendChatCompletion(
+        [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        config
+      );
+      const validation = validateLectureQuizJson(rawResponse);
+      if (validation.success && validation.data && validation.data.length > 0) {
+        return validation.data;
+      }
+      return null;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`[AiService] Material-grounded AI quiz fallback: ${msg}`);
+      return null;
+    }
   }
 
 }

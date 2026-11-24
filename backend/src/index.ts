@@ -1,6 +1,7 @@
 import http, { IncomingMessage, ServerResponse } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import dotenv from "dotenv";
 import { pingDatabase, closeDatabase } from "./db/connection";
 import { JetiqClient } from "./services/jetiqClient";
@@ -24,6 +25,7 @@ import { Sm2Repository } from "./repositories/sm2Repository";
 import { JetiqScraper } from "./services/jetiqScraper";
 import { TeacherMaterialsRepository } from "./repositories/teacherMaterialsRepository";
 import { JetIqMaterialSyncService } from "./services/jetiqMaterialSyncService";
+import { MaterialAnalysisService } from "./services/materialAnalysisService";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -122,11 +124,39 @@ export const createServer = () => {
             ".jpg": "image/jpeg",
             ".ico": "image/x-icon",
           };
+          const stat = fs.statSync(filePath);
+          const etag = `W/"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+          if (req.headers["if-none-match"] === etag) {
+            setCorsHeaders(res);
+            res.writeHead(304, { ETag: etag, "Cache-Control": "no-cache" });
+            res.end();
+            return;
+          }
+
           const content = fs.readFileSync(filePath);
+          const acceptEncoding = typeof req.headers["accept-encoding"] === "string" ? req.headers["accept-encoding"] : "";
+          const isCompressible = [".html", ".css", ".js", ".json", ".svg"].includes(ext) && content.length > 1024;
+
           setCorsHeaders(res);
+          if (isCompressible && acceptEncoding.includes("gzip")) {
+            const compressed = zlib.gzipSync(content);
+            res.writeHead(200, {
+              "Content-Type": mimeTypes[ext] || "application/octet-stream",
+              "Content-Encoding": "gzip",
+              "Content-Length": compressed.length,
+              ETag: etag,
+              "Cache-Control": "no-cache",
+              Vary: "Accept-Encoding",
+            });
+            res.end(compressed);
+            return;
+          }
+
           res.writeHead(200, {
             "Content-Type": mimeTypes[ext] || "application/octet-stream",
             "Content-Length": content.length,
+            ETag: etag,
+            "Cache-Control": "no-cache",
           });
           res.end(content);
           return;
@@ -908,9 +938,9 @@ export const createServer = () => {
                   console.log(
                     `[Auth] 📚 Auto-sync completed: ${syncRes.totalMaterials} materials available for ${profile.displayName}`
                   );
+                  const countsByDisc = await TeacherMaterialsRepository.countByDiscipline();
                   for (const disc of profile.disciplines) {
-                    const mats = await TeacherMaterialsRepository.listMaterials(disc.id);
-                    disc.materialsCount = mats.length;
+                    disc.materialsCount = countsByDisc.get(disc.id) || 0;
                   }
                 } catch (e: unknown) {
                   const msg = e instanceof Error ? e.message : String(e);
@@ -1035,12 +1065,37 @@ export const createServer = () => {
         const discFilter = reqUrl.searchParams.get("disciplineId") || undefined;
         const typeFilter = reqUrl.searchParams.get("type") || undefined;
         const searchFilter = reqUrl.searchParams.get("q") || reqUrl.searchParams.get("search") || undefined;
+        const includeContent = reqUrl.searchParams.get("includeContent") === "true";
 
-        const materials = await TeacherMaterialsRepository.listMaterials(discFilter, typeFilter, searchFilter);
+        const rawMaterials = await TeacherMaterialsRepository.listMaterials(discFilter, typeFilter, searchFilter);
+        const materials = includeContent
+          ? rawMaterials.map((m) => ({
+              ...m,
+              contentLength: (m.content || "").length,
+              hasAnalysis: Boolean(MaterialAnalysisService.getCachedAnalysis(m.id)),
+            }))
+          : rawMaterials.map((m) => ({
+              ...m,
+              content: "",
+              contentLength: (m.content || "").length,
+              hasAnalysis: Boolean(MaterialAnalysisService.getCachedAnalysis(m.id)),
+            }));
+
         sendJsonResponse(res, 200, {
           count: materials.length,
           materials,
-        });
+        }, req);
+        return;
+      }
+
+      // Material Analytics Overview (discipline-wide stats, study order, coverage)
+      if (method === "GET" && cleanUrl === "/api/materials/analytics/overview") {
+        const discFilter = reqUrl.searchParams.get("disciplineId") || undefined;
+        const overview = await MaterialAnalysisService.getDisciplineAnalyticsOverview(discFilter);
+        sendJsonResponse(res, 200, {
+          success: true,
+          overview,
+        }, req);
         return;
       }
 
@@ -1086,6 +1141,82 @@ export const createServer = () => {
         return;
       }
 
+      // Material Analysis: GET cached analysis (or generate on demand with ?auto=1)
+      const materialAnalysisGetMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/analysis$/);
+      if (method === "GET" && materialAnalysisGetMatch) {
+        const matId = decodeURIComponent(materialAnalysisGetMatch[1]);
+        const autoGenerate = reqUrl.searchParams.get("auto") === "1" || reqUrl.searchParams.get("auto") === "true";
+        const analysis = autoGenerate
+          ? await MaterialAnalysisService.analyzeMaterial(matId, false)
+          : MaterialAnalysisService.getCachedAnalysis(matId);
+
+        if (!analysis) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Аналіз для матеріалу '${matId}' ще не сформовано`,
+          });
+          return;
+        }
+        sendJsonResponse(res, 200, {
+          success: true,
+          analysis,
+        }, req);
+        return;
+      }
+
+      // Material Analysis: POST run / retrieve full structured analysis (glossary, defense Q&A, pitfalls, study plan, quiz)
+      const materialAnalyzeMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/analyze$/);
+      if (method === "POST" && materialAnalyzeMatch) {
+        const matId = decodeURIComponent(materialAnalyzeMatch[1]);
+        const body = await parseJsonBody<{ forceRefresh?: boolean }>(req);
+        const analysis = await MaterialAnalysisService.analyzeMaterial(matId, Boolean(body?.forceRefresh));
+
+        if (!analysis) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено для аналізу`,
+          });
+          return;
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          analysis,
+        }, req);
+        return;
+      }
+
+      // Material Quiz: POST generate interactive multiple-choice quiz specifically for this material
+      const materialQuizMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/quiz$/);
+      if (method === "POST" && materialQuizMatch) {
+        const matId = decodeURIComponent(materialQuizMatch[1]);
+        const body = await parseJsonBody<{ forceRefresh?: boolean }>(req);
+        const analysis = await MaterialAnalysisService.analyzeMaterial(matId, Boolean(body?.forceRefresh));
+
+        if (!analysis) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено для генерації квізу`,
+          });
+          return;
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          materialId: analysis.materialId,
+          disciplineId: analysis.disciplineId,
+          disciplineTitle: analysis.disciplineTitle,
+          quiz: {
+            id: `matquiz_${analysis.materialId}_${Date.now()}`,
+            title: `Квіз за матеріалом: ${analysis.title}`,
+            kind: "quick",
+            questions: analysis.quizQuestions,
+            analysisSource: analysis.analysisSource,
+          },
+        }, req);
+        return;
+      }
+
       const materialDetailMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)$/);
       if (method === "GET" && materialDetailMatch) {
         const matId = decodeURIComponent(materialDetailMatch[1]);
@@ -1099,14 +1230,16 @@ export const createServer = () => {
         }
         sendJsonResponse(res, 200, {
           material: mat,
-        });
+          cachedAnalysis: MaterialAnalysisService.getCachedAnalysis(matId),
+        }, req);
         return;
       }
 
-      // TASK-Q-07: Prepare pair of quizzes (Quick 5 + Focus 10) using Shared Quiz Bank
+      // TASK-Q-07: Optimized single-pass preparation of Quick (5), Focus (10), Exam (20) quizzes + Flashcards
       const prepareMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/prepare$/);
       if (method === "POST" && prepareMatch) {
         const disciplineId = decodeURIComponent(prepareMatch[1]);
+        const body = await parseJsonBody<{ forceNew?: boolean }>(req);
         const disc = JetiqAuthService.getDisciplineById(disciplineId);
 
         if (!disc) {
@@ -1119,57 +1252,27 @@ export const createServer = () => {
 
         const profile = JetiqAuthService.getStudentProfile();
 
-        // 1. Prepare Quick Quiz (5 questions, mixed)
-        const quickQuiz = await QuizBankService.prepareQuiz({
+        // Single-pass generation from shared Quiz Bank & real teacher materials (3x faster!)
+        const quizPack = await QuizBankService.prepareDisciplineQuizPack({
           disciplineId: disc.id,
           disciplineTitle: disc.title,
-          kind: "quick",
-          count: 5,
-          userId: profile.id,
-        });
-
-        // 2. Prepare Focus Quiz (10 questions on weak topics)
-        const focusQuiz = await QuizBankService.prepareQuiz({
-          disciplineId: disc.id,
-          disciplineTitle: disc.title,
-          kind: "focus",
-          count: 10,
           userId: profile.id,
           weakTopics: disc.weakTopics,
+          forceNew: Boolean(body?.forceNew),
         });
 
-        // 3. Prepare Exam Quiz (20+ questions, comprehensive course assessment)
-        const examQuiz = await QuizBankService.prepareQuiz({
-          disciplineId: disc.id,
-          disciplineTitle: disc.title,
-          kind: "focus",
-          count: 20,
-          userId: profile.id,
-          weakTopics: disc.weakTopics,
-        });
+        const { quick: quickQuiz, focus: focusQuiz, exam: examQuiz, masterQuestions } = quizPack;
 
-        // Consolidate questions into structured, high-quality flashcards
-        const allQuestions = [...quickQuiz.questions, ...focusQuiz.questions, ...examQuiz.questions];
-        const uniqueQuestions: any[] = [];
-        const seenTexts = new Set<string>();
-        for (const q of allQuestions) {
-          const key = q.question.trim().toLowerCase();
-          if (!seenTexts.has(key)) {
-            seenTexts.add(key);
-            uniqueQuestions.push(q);
-          }
-        }
-
-        const flashcards = uniqueQuestions.map((q, idx) => ({
+        const flashcards = masterQuestions.map((q, idx) => ({
           id: `card_${disc.id}_${idx + 1}`,
           disciplineId: disc.id,
           disciplineTitle: disc.title,
           category: q.topic || "Конспект лекцій ВНТУ",
-          difficulty: idx < 4 ? "Базовий рівень" : (idx < 10 ? "Модульний рівень" : "Підвищена складність"),
+          difficulty: idx < 5 ? "Базовий рівень" : (idx < 12 ? "Модульний рівень" : "Підвищена складність"),
           front: q.question,
           back: q.options[q.correctOptionIndex] || q.explanation,
           explanation: q.explanation,
-          sourceQuote: q.sourceQuote || `Кафедра АІІТ, навчальний курс «${disc.title}»`,
+          sourceQuote: q.sourceQuote || `Навчальний курс ВНТУ «${disc.title}»`,
           hint: q.topic ? `Ключове поняття пов'язане з темою: «${q.topic}»` : "Зверніть увагу на базові визначення теми",
           repetitions: 0,
           easeFactor: 2.5,
@@ -1183,20 +1286,20 @@ export const createServer = () => {
             quick: {
               ...quickQuiz,
               kindTitle: "Швидкий квіз",
-              description: "5 питань · змішані теми · ~3 хвилини",
+              description: `${quickQuiz.questions.length} питань · змішані теми · ~3 хвилини`,
             },
             focus: {
               ...focusQuiz,
               kindTitle: "Фокус-квіз",
-              description: "10 питань · слабкі теми студента · ~7 хвилин",
+              description: `${focusQuiz.questions.length} питань · слабкі теми студента · ~7 хвилин`,
             },
             exam: {
               ...examQuiz,
-              kindTitle: "Модульний / Екзамен (20+ питань)",
-              description: "20 питань · повний зріз знань · ~15-20 хвилин · до +120 XP",
+              kindTitle: "Модульний / Екзамен",
+              description: `${examQuiz.questions.length} питань · повний зріз знань · ~15 хвилин · до +120 XP`,
             },
           },
-        });
+        }, req);
         return;
       }
 
@@ -1315,12 +1418,13 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-08 / TASK-Q-09: Quiz Submission, Scoring & XP Gamification
+      // TASK-Q-08 / TASK-Q-09: Quiz Submission, ECTS Scoring & XP Gamification
       if (method === "POST" && cleanUrl === "/api/quiz/submit") {
         const body = await parseJsonBody<{
           disciplineId?: string;
           quizId?: string;
-          quizKind?: "quick" | "focus" | "exam";
+          quizTitle?: string;
+          quizKind?: "quick" | "focus" | "exam" | "material";
           answers?: Array<{ questionId: number; selectedOptionIndex: number; isCorrect: boolean }>;
           durationSeconds?: number;
         }>(req);
@@ -1331,6 +1435,18 @@ export const createServer = () => {
         const total = Math.max(1, answers.length);
         const score = answers.filter((a) => Boolean(a.isCorrect)).length;
         const percentage = Math.round((score / total) * 100);
+
+        // Compute official VNTU ECTS letter grade
+        const computeEctsGrade = (pct: number): { grade: string; label: string } => {
+          if (pct >= 90) return { grade: "A", label: "Відмінно" };
+          if (pct >= 82) return { grade: "B", label: "Дуже добре" };
+          if (pct >= 74) return { grade: "C", label: "Добре" };
+          if (pct >= 64) return { grade: "D", label: "Задовільно" };
+          if (pct >= 60) return { grade: "E", label: "Достатньо" };
+          if (pct >= 35) return { grade: "FX", label: "Незадовільно (перездача)" };
+          return { grade: "F", label: "Незадовільно" };
+        };
+        const ects = computeEctsGrade(percentage);
 
         // Calculate XP with 20+ question marathon scaling
         const profile = JetiqAuthService.getStudentProfile();
@@ -1384,15 +1500,21 @@ export const createServer = () => {
 
         // Record in results table
         const quizTitleMap: Record<string, string> = {
-          quick: "Швидкий квіз",
-          focus: "Фокус-квіз",
-          exam: "Модульний екзамен (20+)",
+          quick: "Швидкий квіз (5)",
+          focus: "Фокус-квіз (10)",
+          exam: "Модульний екзамен (20)",
+          material: "Квіз за матеріалом",
         };
+        const resolvedQuizTitle =
+          (typeof body.quizTitle === "string" && body.quizTitle.trim()) ||
+          quizTitleMap[body.quizKind || "quick"] ||
+          (total >= 20 ? "Модульний екзамен (20)" : "Інтерактивний квіз");
+
         const resultRecord: StudentResultRecord = {
-          id: `att_${Date.now()}`,
+          id: `quiz_${Date.now()}`,
           date: new Date().toISOString().replace("T", " ").substring(0, 16),
           subjectTitle: disc ? disc.title : "Навчальна дисципліна",
-          quizTitle: quizTitleMap[body.quizKind || "quick"] || (total >= 20 ? "Модульний екзамен (20+)" : "Тренувальний квіз"),
+          quizTitle: `${resolvedQuizTitle} · ECTS ${ects.grade}`,
           score,
           total,
           percentage,
@@ -1411,6 +1533,9 @@ export const createServer = () => {
           score,
           total,
           percentage,
+          ectsGrade: ects.grade,
+          ectsLabel: ects.label,
+          durationSeconds: Number(body.durationSeconds) || 0,
           xpBreakdown,
           game: {
             ...studentGameState,
@@ -1418,7 +1543,7 @@ export const createServer = () => {
           },
           awardedBadges,
           resultRecord,
-        });
+        }, req);
         return;
       }
 

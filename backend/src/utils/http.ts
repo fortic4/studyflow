@@ -1,4 +1,5 @@
 import { IncomingMessage, ServerResponse } from "node:http";
+import zlib from "node:zlib";
 
 /**
  * Standard CORS headers for API responses.
@@ -11,16 +12,32 @@ export const setCorsHeaders = (res: ServerResponse): void => {
 };
 
 /**
- * Sends a structured JSON HTTP response with proper headers.
+ * Sends a structured JSON HTTP response with proper headers and optional gzip compression.
  */
 export const sendJsonResponse = (
   res: ServerResponse,
   statusCode: number,
-  payload: unknown
+  payload: unknown,
+  req?: IncomingMessage
 ): void => {
   setCorsHeaders(res);
+  const jsonStr = JSON.stringify(payload);
+  const acceptEncoding = typeof req?.headers["accept-encoding"] === "string" ? req.headers["accept-encoding"] : "";
+
+  if (acceptEncoding.includes("gzip") && jsonStr.length > 1024) {
+    const compressed = zlib.gzipSync(Buffer.from(jsonStr, "utf-8"));
+    res.writeHead(statusCode, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Encoding": "gzip",
+      "Content-Length": compressed.length,
+      Vary: "Accept-Encoding",
+    });
+    res.end(compressed);
+    return;
+  }
+
   res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(payload));
+  res.end(jsonStr);
 };
 
 /**
