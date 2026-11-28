@@ -120,6 +120,39 @@ export class JetiqAuthService {
     }
   }
 
+  public static listActiveStudentSessions(): Array<{
+    tokenPreview: string;
+    studentId: string;
+    displayName: string;
+    groupName: string;
+    email: string;
+    authMethod: string;
+    disciplinesCount: number;
+  }> {
+    const list: Array<{
+      tokenPreview: string;
+      studentId: string;
+      displayName: string;
+      groupName: string;
+      email: string;
+      authMethod: string;
+      disciplinesCount: number;
+    }> = [];
+
+    for (const [tok, p] of this.tokenSessions.entries()) {
+      list.push({
+        tokenPreview: `${tok.slice(0, 14)}...`,
+        studentId: p.id,
+        displayName: p.displayName,
+        groupName: p.groupName,
+        email: p.email || "—",
+        authMethod: p.authMethod || "mock",
+        disciplinesCount: p.disciplines.length,
+      });
+    }
+    return list;
+  }
+
   /** Source mode */
   private static get source(): "api" | "mock" {
     const env = (process.env.JETIQ_SOURCE || "mock").toLowerCase();
@@ -259,7 +292,8 @@ export class JetiqAuthService {
   public static loginWithGoogle(
     email: string,
     name?: string,
-    photoUrl?: string
+    photoUrl?: string,
+    groupName?: string
   ): StudentProfile {
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -283,6 +317,7 @@ export class JetiqAuthService {
         email: normalizedEmail,
         photoUrl: photoUrl || s.photoUrl || "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
         displayName: name || s.displayName,
+        ...(groupName && groupName.trim() ? { groupName: groupName.trim() } : {}),
         isRealAuth: true,
         authMethod: "google",
       };
@@ -300,7 +335,7 @@ export class JetiqAuthService {
         id: `usr_google_${Buffer.from(normalizedEmail).toString("hex").substring(0, 12)}`,
         jetiqUserId: normalizedEmail.split("@")[0],
         displayName: dynamicName,
-        groupName: "1АКІТР-26б",
+        groupName: groupName && groupName.trim() ? groupName.trim() : "1АКІТР-26б",
         groupId: "11457",
         facultyId: "206",
         isSpring: false,

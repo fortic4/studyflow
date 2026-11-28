@@ -28,6 +28,7 @@ import { JetIqMaterialSyncService } from "./services/jetiqMaterialSyncService";
 import { MaterialAnalysisService } from "./services/materialAnalysisService";
 import { DisciplineKnowledgeAnalyzer } from "./services/disciplineKnowledgeAnalyzer";
 import { MaterialJsonCompilerService } from "./services/materialJsonCompilerService";
+import { AdminService } from "./services/adminService";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -85,10 +86,21 @@ const studentResultsHistory: StudentResultRecord[] = [
 
 export const createServer = () => {
   return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const reqStartMs = Date.now();
     try {
       const { url = "/", method = "GET" } = req;
       const cleanUrl = url.split("?")[0].replace(/\/+$/, "") || "/";
       const reqUrl = new URL(url || "/", `http://localhost:${PORT}`);
+
+      res.once("finish", () => {
+        AdminService.recordApiHit({
+          method,
+          path: cleanUrl,
+          status: res.statusCode || 200,
+          durationMs: Date.now() - reqStartMs,
+          actor: req.socket.remoteAddress || "client",
+        });
+      });
 
       // Preflight CORS request
       if (method === "OPTIONS") {
@@ -758,8 +770,20 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-S2-06: Cache clear endpoint
+      // TASK-S2-06: Cache clear endpoint (admin-only)
       if (method === "POST" && cleanUrl === "/api/admin/cache/clear") {
+        const cacheAdminToken =
+          (typeof req.headers["x-studyflow-admin-token"] === "string" && req.headers["x-studyflow-admin-token"]) ||
+          (typeof req.headers.authorization === "string" && req.headers.authorization) ||
+          undefined;
+        if (!AdminService.verifyToken(cacheAdminToken)) {
+          sendJsonResponse(res, 401, {
+            success: false,
+            error: "UNAUTHORIZED_ADMIN",
+            message: "Необхідна авторизація адміністратора системи",
+          });
+          return;
+        }
         const body = await parseJsonBody<{ skillName?: unknown }>(req);
         const skill = typeof body.skillName === "string" ? body.skillName : undefined;
         const cleared = await AiCacheRepository.clearCache(skill);
@@ -1072,6 +1096,7 @@ export const createServer = () => {
         const body = await parseJsonBody<{
           email?: string;
           name?: string;
+          groupName?: string;
           photoUrl?: string;
           credential?: string;
         }>(req);
@@ -1089,7 +1114,8 @@ export const createServer = () => {
           const profile = JetiqAuthService.loginWithGoogle(
             body.email.trim(),
             body.name,
-            body.photoUrl
+            body.photoUrl,
+            body.groupName
           );
 
           const sessionToken = JetiqAuthService.issueSessionToken(profile);
@@ -2158,6 +2184,157 @@ export const createServer = () => {
           levelInfo,
         });
         return;
+      }
+
+      /* ==========================================================================
+         ADMINISTRATION & REAL-TIME SYSTEM TELEMETRY PANEL (/api/admin/*)
+         ========================================================================== */
+
+      if (method === "POST" && cleanUrl === "/api/admin/login") {
+        const body = await parseJsonBody<{ username?: string; password?: string }>(req);
+        const clientIp = req.socket.remoteAddress || "unknown";
+        const authRes = AdminService.authenticate(
+          String(body.username || ""),
+          String(body.password || ""),
+          clientIp
+        );
+
+        if (!authRes.success) {
+          sendJsonResponse(res, authRes.statusCode, {
+            success: false,
+            error: "ADMIN_AUTH_FAILED",
+            message: authRes.error,
+          });
+          return;
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          adminToken: authRes.token,
+          expiresAt: authRes.expiresAt,
+        });
+        return;
+      }
+
+      if (cleanUrl.startsWith("/api/admin/") && cleanUrl !== "/api/admin/login" && cleanUrl !== "/api/admin/cache/clear") {
+        const rawAdminToken =
+          (typeof req.headers["x-studyflow-admin-token"] === "string" && req.headers["x-studyflow-admin-token"]) ||
+          (typeof req.headers.authorization === "string" && req.headers.authorization) ||
+          undefined;
+        const adminSession = AdminService.verifyToken(rawAdminToken);
+
+        if (!adminSession) {
+          sendJsonResponse(res, 401, {
+            success: false,
+            error: "UNAUTHORIZED_ADMIN",
+            message: "Необхідна авторизація адміністратора системи",
+          });
+          return;
+        }
+
+        if (method === "POST" && cleanUrl === "/api/admin/logout") {
+          AdminService.revokeToken(rawAdminToken);
+          sendJsonResponse(res, 200, { success: true });
+          return;
+        }
+
+        if (method === "GET" && cleanUrl === "/api/admin/overview") {
+          const [isDbConnected, aiStatus, allMaterials] = await Promise.all([
+            pingDatabase(),
+            AiService.getServiceStatus("admin_probe"),
+            TeacherMaterialsRepository.listMaterials(),
+          ]);
+
+          const runtime = AdminService.getRuntimeDiagnostics();
+          const activeStudents = JetiqAuthService.listActiveStudentSessions();
+          const quizBank = QuizBankService.getAdminBankSummary();
+          const feedback = QuestionFeedbackRepository.getAdminFeedbackOverview();
+
+          sendJsonResponse(res, 200, {
+            success: true,
+            adminUser: adminSession.username,
+            runtime,
+            services: {
+              mariadb: isDbConnected ? "connected" : "in-memory-fallback",
+              aiProvider: aiStatus.provider,
+              aiModel: aiStatus.model,
+              aiConfigured: aiStatus.configured && !aiStatus.isMockMode,
+              jetiqMode: process.env.JETIQ_SOURCE === "api" ? "live_api" : "hybrid_api",
+              telegramBotConfigured: Boolean(
+                process.env.TELEGRAM_BOT_TOKEN && !process.env.TELEGRAM_BOT_TOKEN.includes("placeholder")
+              ),
+            },
+            users: {
+              activeSessionsCount: activeStudents.length,
+              activeStudents,
+              globalXp: studentGameState.totalXp,
+              globalLevel: studentGameState.level,
+              recentResults: studentResultsHistory.slice(0, 25),
+            },
+            materials: {
+              totalCount: allMaterials.length,
+              byType: {
+                lecture: allMaterials.filter((m) => m.type === "lecture").length,
+                presentation: allMaterials.filter((m) => m.type === "presentation").length,
+                guideline: allMaterials.filter((m) => m.type === "guideline").length,
+                syllabus: allMaterials.filter((m) => m.type === "syllabus").length,
+              },
+              items: allMaterials.slice(0, 40).map((m) => ({
+                id: m.id,
+                title: m.title,
+                disciplineId: m.disciplineId,
+                disciplineTitle: m.disciplineTitle,
+                teacher: m.teacher,
+                type: m.type,
+                typeLabel: m.typeLabel,
+                contentChars: (m.content || "").length,
+              })),
+            },
+            quizBank,
+            feedback,
+          }, req);
+          return;
+        }
+
+        if (method === "POST" && cleanUrl === "/api/admin/reset-banks") {
+          QuizBankService.resetMemory();
+          const clearedAi = await AiCacheRepository.clearCache();
+          AdminService.recordEvent({
+            category: "admin",
+            method: "POST",
+            path: "/api/admin/reset-banks",
+            status: 200,
+            durationMs: 2,
+            actor: adminSession.username,
+            note: "Очищено банк квізів та кеш AI адміністратором",
+          });
+          sendJsonResponse(res, 200, {
+            success: true,
+            clearedAiRecords: clearedAi,
+            message: "Банк квізів у пам'яті та кеш ШІ успішно оновлено",
+          });
+          return;
+        }
+
+        const adminDeleteMatMatch = cleanUrl.match(/^\/api\/admin\/materials\/([^/]+)$/);
+        if (method === "DELETE" && adminDeleteMatMatch) {
+          const matId = decodeURIComponent(adminDeleteMatMatch[1]);
+          const deleted = await TeacherMaterialsRepository.deleteMaterial(matId);
+          AdminService.recordEvent({
+            category: "admin",
+            method: "DELETE",
+            path: cleanUrl,
+            status: deleted ? 200 : 404,
+            durationMs: 2,
+            actor: adminSession.username,
+            note: `Видалено матеріал ${matId}`,
+          });
+          sendJsonResponse(res, deleted ? 200 : 404, {
+            success: deleted,
+            materialId: matId,
+          });
+          return;
+        }
       }
 
       sendJsonResponse(res, 404, {

@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 export const setCorsHeaders = (res: ServerResponse): void => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-StudyFlow-Session");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-StudyFlow-Session, X-StudyFlow-Admin-Token");
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
 };
 

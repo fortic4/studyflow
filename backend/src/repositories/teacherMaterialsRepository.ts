@@ -348,4 +348,23 @@ export class TeacherMaterialsRepository {
     }
     return counts;
   }
+
+  /**
+   * Deletes a material by ID from both MariaDB (parameterized query) and in-memory store.
+   */
+  public static async deleteMaterial(materialId: string): Promise<boolean> {
+    await this.init();
+    const cleanId = materialId.trim();
+    const existedInMem = this.memoryStore.delete(cleanId);
+
+    if (isDatabaseAvailable()) {
+      try {
+        await query("DELETE FROM teacher_materials WHERE id = ?", [cleanId]);
+        return true;
+      } catch {
+        // Fallback to memory result
+      }
+    }
+    return existedInMem;
+  }
 }
