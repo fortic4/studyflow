@@ -378,7 +378,7 @@ export class MaterialJsonCompilerService {
           sourceExcerpt: seg.sourceExcerpt || material.content,
           materialTitle: material.title,
           teacher: material.teacher,
-          count: 8,
+          count: 10,
         });
 
         const concepts = pack.flashcards.slice(0, 8).map((fc, cIdx) => {

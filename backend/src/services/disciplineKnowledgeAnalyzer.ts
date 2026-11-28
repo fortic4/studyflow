@@ -616,10 +616,58 @@ const SUBJECT_KNOWLEDGE_PACKS: SubjectKnowledgePack[] = [
         quizPrompt: "Який підхід на бекенді гарантує захист від атак типу SQL Injection?",
         distractors: ["Параметризовані запити (Prepared Statements)", "Конкатенація рядків у шаблонах", "Вимкнення індексів таблиці", "Перейменування колонок"],
       },
+      {
+        topic: "Нормалізація реляційних таблиць",
+        keywords: ["нормаліз", "3нф", "3nf", "транзитивн", "аномал"],
+        cardType: "formula",
+        front: "Третя нормальна форма (3NF) реляційної бази даних",
+        back: "Таблиця перебуває у 2NF, і жоден неключовий атрибут не має транзитивної функціональної залежності від первинного ключа.",
+        explanation: "Усуває дублювання довідкових даних та аномалії оновлення/видалення.",
+        hint: "Відсутність транзитивних залежностей неключових полів від PK.",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Яку вимогу висуває третя нормальна форма (3NF) до схеми реляційної таблиці?",
+        distractors: ["Відсутність транзитивних залежностей неключових атрибутів від первинного ключа", "Зберігання всіх масивів у одній текстовій колонці", "Заборона використання зовнішніх ключів FOREIGN KEY", "Обов'язкове дублювання ПІБ у кожному рядку журналу"],
+      },
+      {
+        topic: "Індексація та оптимізація запитів",
+        keywords: ["індекс", "b-tree", "explain", "оптиміз", "пошук"],
+        cardType: "term",
+        front: "Структура B-Tree індексу в СКБД MariaDB / PostgreSQL",
+        back: "Збалансоване дерево пошуку, яке знижує складність вибірки за ключем або діапазоном з O(n) (Full Table Scan) до O(log n).",
+        explanation: "Водночас надмірна кількість індексів уповільнює операції INSERT/UPDATE через необхідність перебудови дерева.",
+        hint: "Збалансоване дерево пошуку O(log n) замість повного перебору.",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Як B-Tree індекс впливає на продуктивність операцій у реляційній СКБД?",
+        distractors: ["Прискорює пошук і сортування до O(log n), але додає накладні витрати при INSERT/UPDATE", "Прискорює вставку рядків за рахунок вимкнення перевірки типів", "Збільшує складність SELECT до O(n²)", "Видаляє дублікати рядків без умови UNIQUE"],
+      },
+      {
+        topic: "Об'єднання таблиць (JOIN)",
+        keywords: ["join", "left", "inner", "зовнішн", "ключ"],
+        cardType: "defense",
+        front: "Різниця між INNER JOIN та LEFT JOIN",
+        back: "INNER JOIN повертає лише рядки зі збігами в обох таблицях; LEFT JOIN повертає всі рядки лівої таблиці, заповнюючи відсутні збіги справа значенням NULL.",
+        explanation: "Наприклад, щоб вивести всіх студентів, зокрема тих, хто ще не має жодної оцінки, потрібен саме LEFT JOIN.",
+        hint: "Збереження всіх записів лівої таблиці з NULL при відсутності пари.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "Який тип з'єднання таблиць у SQL поверне всіх студентів із лівої таблиці, навіть якщо в правій таблиці оцінок для них ще немає записів?",
+        distractors: ["LEFT JOIN", "INNER JOIN", "CROSS JOIN", "SELF DELETE"],
+      },
+      {
+        topic: "Рівні ізоляції транзакцій",
+        keywords: ["isolation", "ізоляц", "dirty read", "phantom", "repeatable"],
+        cardType: "term",
+        front: "Аномалія «Брудне читання» (Dirty Read) у паралельних транзакціях",
+        back: "Читання однією транзакцією незафіксованих (uncommitted) змін іншої транзакції, які згодом можуть бути скасовані через ROLLBACK.",
+        explanation: "Рівень ізоляції READ COMMITTED і вищі (REPEATABLE READ в InnoDB) блокують брудне читання.",
+        hint: "Читання даних, для яких ще не виконано COMMIT.",
+        difficulty: "Екзаменаційний рівень",
+        quizPrompt: "Який рівень ізоляції транзакцій є стандартним за замовчуванням у рушії InnoDB (MariaDB / MySQL)?",
+        distractors: ["REPEATABLE READ", "READ UNCOMMITTED", "NO ISOLATION", "AUTO FLUSH"],
+      },
     ],
   },
   {
-    matchKeywords: ["тестуван", "qa", "unit", "інтеграц", "вериф", "валід", "дефект"],
+    matchKeywords: ["тестуван", "qa", "unit", "інтеграц", "вериф", "валід", "дефект", "розробки та тестування"],
     concepts: [
       {
         topic: "Піраміда тестування",
@@ -656,6 +704,131 @@ const SUBJECT_KNOWLEDGE_PACKS: SubjectKnowledgePack[] = [
         difficulty: "Модульний рівень",
         quizPrompt: "На яке питання відповідає процес валідації (Validation) програмного забезпечення?",
         distractors: ["Чи відповідає створений продукт реальним потребам і очікуванням користувача?", "Чи немає синтаксичних помилок у коді?", "Чи використано правильний стиль відступів?", "Скільки рядків коду в репозиторії?"],
+      },
+      {
+        topic: "Класи еквівалентності",
+        keywords: ["еквівалент", "клас", "діапазон", "тест-кейс"],
+        cardType: "term",
+        front: "Метод розбиття на класи еквівалентності (Equivalence Partitioning)",
+        back: "Поділ множини вхідних значень на групи, у межах кожної з яких система обробляє дані однаково (валідні та невалідні класи).",
+        explanation: "Дозволяє скоротити кількість надлишкових тест-кейсів без втрати тестового покриття логічних гілок.",
+        hint: "Один представник із кожного валідного та невалідного діапазону.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "Яка головна мета застосування техніки розбиття на класи еквівалентності (Equivalence Partitioning)?",
+        distractors: ["Скоротити кількість надлишкових тестів, обравши по представнику з кожного валідного й невалідного класу", "Перевірити виключно швидкодію мережевої карти", "Замінити модульні тести ручною компіляцією", "Відсортувати список розробників за алфавітом"],
+      },
+      {
+        topic: "Види тестування змін",
+        keywords: ["регрес", "smoke", "sanity", "retest"],
+        cardType: "defense",
+        front: "Регресійне тестування (Regression) vs Повторне тестування (Re-testing)",
+        back: "Re-testing перевіряє, чи виправлено конкретний знайдений дефект; Regression перевіряє, що нові зміни не зламали іншу вже працюючу функціональність.",
+        explanation: "Автоматизовані регресійні набори запускаються в CI/CD на кожен Pull Request.",
+        hint: "Перевірка конкретного багу проти перевірки відсутності побічних поломок.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "Який вид тестування виконується після додавання нової фічі, щоб переконатися, що раніше працюючі модулі не зламалися?",
+        distractors: ["Регресійне тестування (Regression Testing)", "Первинне димове встановлення ОС", "Компіляція шрифтів", "Дефрагментація диска"],
+      },
+      {
+        topic: "Управління дефектами",
+        keywords: ["severity", "priority", "серйозн", "пріоритет", "баг"],
+        cardType: "pitfall",
+        front: "⚠️ Різниця між Severity (Серйозність) та Priority (Пріоритет) дефекту",
+        back: "Severity оцінює технічний ступінь впливу дефекту на роботу системи; Priority визначає бізнес-черговість і терміновість його виправлення.",
+        explanation: "Помилка в логотипі на головній сторінці має низьку технічну Severity, але високий бізнес-Priority.",
+        hint: "Технічна шкода системі проти терміновості виправлення для бізнесу.",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Чим атрибут Severity відрізняється від Priority у звіті про дефект (Bug Report)?",
+        distractors: ["Severity характеризує ступінь технічного впливу на систему, а Priority — терміновість виправлення для бізнесу", "Обидва атрибути означають номер рядка коду", "Severity визначає розмір премії тестувальника", "Priority вказує версію браузера"],
+      },
+      {
+        topic: "Ізоляція залежностей (Mocks & Stubs)",
+        keywords: ["mock", "stub", "ізоляц", "unit", "заглушк"],
+        cardType: "term",
+        front: "Призначення Mock- та Stub-об'єктів у модульному тестуванні",
+        back: "Імітують зовнішні залежності (БД, платіжний шлюз, HTTP API), щоб тестувати логіку функції швидко, детерміновано та ізольовано.",
+        explanation: "Stub повертає заздалегідь задані дані, а Mock додатково дозволяє перевірити, з якими аргументами і скільки разів викликався метод.",
+        hint: "Ізоляція юніт-тесту від реальної БД та зовнішніх мережевих сервісів.",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Для чого в модульних (Unit) тестах використовують Mock- і Stub-об'єкти?",
+        distractors: ["Для ізоляції тестованого модуля від зовнішніх залежностей (БД, мережевих API) та перевірки викликів", "Для прискорення рендерингу CSS-анімацій у браузері", "Для шифрування резервних копій бази даних", "Для збільшення розміру бінарного файлу"],
+      },
+    ],
+  },
+  {
+    matchKeywords: ["бізнес-процес", "моделюван", "проєкт", "bpmn", "idef0", "dfd", "scrum", "agile", "гант", "хмарн", "робототехн"],
+    concepts: [
+      {
+        topic: "Нотація BPMN 2.0",
+        keywords: ["bpmn", "шлюз", "gateway", "xor", "and"],
+        cardType: "formula",
+        front: "Логічні шлюзи (Gateways) у нотації BPMN 2.0: XOR, AND, OR",
+        back: "Ексклюзивний шлюз XOR (×) обирає рівно ОДИН потік за умовою; паралельний шлюз AND (+) запускає і синхронізує ВСІ вихідні гілки одночасно.",
+        explanation: "Неправильне закриття паралельного шлюзу AND ексклюзивним шлюзом XOR призводить до взаємного блокування (deadlock) бізнес-процесу.",
+        hint: "Хрестик (×) = один варіант; Плюс (+) = паралельне виконання всіх гілок.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "Який шлюз у нотації BPMN 2.0 використовується для одночасного паралельного запуску кількох гілок процесу та їх подальшої синхронізації?",
+        distractors: ["Паралельний шлюз AND (позначка «+»)", "Ексклюзивний шлюз XOR (позначка «×»)", "Текстова анотація коментаря", "Кінцева подія припинення"],
+      },
+      {
+        topic: "Зони відповідальності BPMN",
+        keywords: ["pool", "lane", "пул", "доріжк", "учасник"],
+        cardType: "defense",
+        front: "Пул (Pool) vs Доріжка (Lane) у діаграмах BPMN",
+        back: "Пул представляє окрему організацію або незалежну систему (взаємодія між пулами — лише через потоки повідомлень); доріжка ділить ролі/відділи всередині одного пулу.",
+        explanation: "Потік керування (суцільна стрілка Sequence Flow) не може перетинати межу пулу — між пулами дозволені лише пунктирні Message Flow.",
+        hint: "Окремі контрагенти (Message Flow) проти ролей усередині однієї компанії (Sequence Flow).",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Яким типом зв'язку в нотації BPMN 2.0 дозволено передавати взаємодію між двома різними Пулами (наприклад, «Клієнт» і «Сервіс»)?",
+        distractors: ["Потоком повідомлень (пунктирна лінія Message Flow)", "Суцільним потоком керування (Sequence Flow)", "Асоціацією коментаря без стрілки", "Спіральною лінією циклу"],
+      },
+      {
+        topic: "Функціональне моделювання IDEF0",
+        keywords: ["idef0", "icom", "вхід", "управлін", "механізм"],
+        cardType: "formula",
+        front: "Правило сторін функціонального блоку IDEF0 (модель ICOM)",
+        back: "Зліва — Входи (Inputs, що перетворюється); Зверху — Управління (Controls, правила/стандарти); Знизу — Механізми (Mechanisms, ресурси/виконавці); Справа — Виходи (Outputs, результат).",
+        explanation: "Кожен блок IDEF0 зобов'язаний мати принаймні одну стрілку Управління (зверху) та один Вихід (справа).",
+        hint: "Ліво = Вхід, Верх = Правила/Керування, Низ = Ресурси, Право = Результат.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "З якого боку до функціонального блоку в нотації IDEF0 підводяться стрілки Управління (нормативи, стандарти, регламенти)?",
+        distractors: ["Зверху блоку (Controls)", "Знизу блоку (Mechanisms)", "Справа блоку (Outputs)", "По діагоналі з правого нижнього кута"],
+      },
+      {
+        topic: "Гнучке управління Scrum",
+        keywords: ["scrum", "sprint", "backlog", "product owner", "agile"],
+        cardType: "term",
+        front: "Розподіл ролей у фреймворку Scrum",
+        back: "Product Owner формує і пріоритезує Product Backlog (цінність продукту); Scrum Master усуває перешкоди та стежить за процесом; Developers створюють інкремент.",
+        explanation: "Фіксована тривалість спринту (1–4 тижні) забезпечує прогнозовану поставку робочого інкременту.",
+        hint: "Хто відповідає за пріоритети беклогу та бізнес-цінність?",
+        difficulty: "Базовий рівень",
+        quizPrompt: "Хто у команді Scrum несе одноосібну відповідальність за пріоритезацію елементів Product Backlog та максимізацію цінності продукту?",
+        distractors: ["Product Owner (Власник продукту)", "Системний адміністратор дата-центру", "Зовнішній аудитор безпеки", "Кінцевий анонімний відвідувач"],
+      },
+      {
+        topic: "Планування проєктів (CPM та Гант)",
+        keywords: ["критичн", "шлях", "cpm", "гант", "резерв"],
+        cardType: "formula",
+        front: "Критичний шлях проєкту (Critical Path Method — CPM)",
+        back: "Найдовша за тривалістю послідовність залежних задач проєкту від старту до фінішу, у якій загальний резерв часу (Float/Slack) дорівнює нулю.",
+        explanation: "Затримка будь-якої задачі на критичному шляху на N днів неминуче зсуває дату завершення всього проєкту на N днів.",
+        hint: "Послідовність робіт із нульовим резервом часу, що визначає мінімальну тривалість проєкту.",
+        difficulty: "Модульний рівень",
+        quizPrompt: "Чому задачі, що лежать на критичному шляху проєкту (CPM), потребують особливого контролю?",
+        distractors: ["Їх резерв часу дорівнює нулю, тому будь-яка затримка напряму зсуває фінальний термін здачі проєкту", "Вони не потребують виконавців і виконуються автоматично", "Вони завжди мають найменшу тривалість 1 хвилину", "Їх можна видалити без впливу на результат"],
+      },
+      {
+        topic: "Реінжиніринг бізнес-процесів",
+        keywords: ["as-is", "to-be", "kpi", "вузьк", "оптиміз"],
+        cardType: "defense",
+        front: "Призначення моделей AS-IS та TO-BE при аналізі бізнес-процесів",
+        back: "Модель AS-IS («як є») фіксує поточний стан процесу для виявлення вузьких місць і дублювань; модель TO-BE («як має бути») проєктує оптимізований цільовий процес.",
+        explanation: "Автоматизація хаотичного процесу без аналізу AS-IS лише масштабує неефективність.",
+        hint: "Поточний фактичний стан проти цільового оптимізованого стану.",
+        difficulty: "Базовий рівень",
+        quizPrompt: "З якою метою на першому етапі бізнес-аналізу будують модель процесу AS-IS?",
+        distractors: ["Для фіксації поточного стану процесу, виявлення вузьких місць (bottlenecks), втрат часу та дублювання операцій", "Для вибору шрифту логотипу компанії", "Для видалення всіх історичних даних клієнтів", "Для тестування пропускної здатності Wi-Fi роутера"],
       },
     ],
   },
@@ -846,57 +1019,96 @@ export class DisciplineKnowledgeAnalyzer {
   }
 
   /**
-   * Extracts clean, deduplicated concepts directly from raw lecture text lines
-   * (definitions, formulas, key rules) while filtering out structural boilerplate.
+   * Extracts clean, deduplicated concepts directly from raw lecture / presentation slide text
+   * (definitions, formulas, academic predicate statements, and slide takeaways),
+   * strictly rejecting any catalog/meta/file-reference boilerplate.
    */
   private static extractConceptsFromMaterialText(material: TeacherMaterial): AnalyzedConcept[] {
     const extracted: AnalyzedConcept[] = [];
     const raw = (material.content || "").trim();
-    if (raw.length < 180 || raw.includes("Офіційний ресурс JetIQ (ННР №")) {
+    if (raw.length < 120 || raw.includes("Офіційний ресурс JetIQ (ННР №")) {
       return extracted;
     }
 
     const cleanTopic = cleanMaterialTopic(material.title, material.disciplineTitle);
     const sourceQuote = `${material.title} · ${material.teacher}`;
     const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const seenKeys = new Set<string>();
 
-    for (const line of lines) {
-      const cleanLine = line.replace(/^[-•*▪\d.)\s]+/, "").trim();
-      const defMatch = cleanLine.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+ ]{3,52})\s*(?:—|–|:|\s-\s)\s*(.{24,260})$/);
-      if (!defMatch) continue;
-
-      const term = defMatch[1].trim();
-      const def = defMatch[2].trim();
-      const lowerTerm = term.toLowerCase();
-      const firstWord = lowerTerm.split(/\s+/)[0] || "";
-
-      if (
-        HEADING_STOPWORDS.has(lowerTerm) ||
+    const isBoilerplate = (term: string, def: string): boolean => {
+      const lt = term.toLowerCase();
+      const ld = def.toLowerCase();
+      const firstWord = lt.split(/\s+/)[0] || "";
+      return (
+        HEADING_STOPWORDS.has(lt) ||
         HEADING_STOPWORDS.has(firstWord) ||
-        lowerTerm.startsWith("http") ||
-        lowerTerm.includes("викладач") ||
-        lowerTerm.includes("дисциплін") ||
-        lowerTerm.includes("семестр") ||
-        lowerTerm.includes("посилання") ||
+        lt.startsWith("http") ||
+        lt.includes("викладач") ||
+        lt.includes("дисциплін") ||
+        lt.includes("семестр") ||
+        lt.includes("посилання") ||
+        lt.includes("офіційний") ||
+        lt.includes("слайд ") ||
+        ld.includes("реєстру jetiq") ||
+        ld.includes("навчальних матеріалів викладача") ||
+        /\.(pdf|docx?|pptx?)\b/i.test(ld) ||
         (term === term.toUpperCase() && term.length > 5 && !/[A-Z]{2,6}/.test(term))
-      ) {
-        continue;
-      }
+      );
+    };
 
+    const pushConcept = (term: string, def: string) => {
+      const cKey = normalizeConceptKey(term);
+      if (!cKey || seenKeys.has(cKey) || isBoilerplate(term, def)) return;
+      seenKeys.add(cKey);
       const isFormula = /[=≠<>∫∑∂→]|O\(/i.test(def);
       const cardType: FlashcardType = isFormula ? "formula" : "term";
-
       extracted.push({
-        conceptKey: normalizeConceptKey(term),
+        conceptKey: cKey,
         term,
         definition: def,
-        explanation: `Витягнуто з конспекту «${cleanTopic}» (${material.teacher}).`,
+        explanation: `${term}: ${def}`,
         topic: cleanTopic,
         cardType,
         hint: buildSmartHint(def, cleanTopic, cardType),
         sourceQuote,
         difficulty: isFormula ? "Модульний рівень" : "Базовий рівень",
       });
+    };
+
+    let activeSlideHeading = "";
+    for (const line of lines) {
+      // Detect presentation slide headings ("## Слайд 3. Протокол OSPF")
+      const slideMatch = line.match(/^(?:#{1,3}\s*)?(?:слайд|slide)\s*\d+[.:–—-]?\s*(.{4,65})$/i);
+      if (slideMatch) {
+        activeSlideHeading = slideMatch[1].trim();
+        continue;
+      }
+
+      const cleanLine = line.replace(/^[-•*▪\d.)\s]+/, "").trim();
+
+      // Pattern 1: Explicit "Term — Definition" / "Term: Definition"
+      const defMatch = cleanLine.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+ ]{3,52})\s*(?:—|–|:|\s-\s)\s*(.{22,260})$/);
+      if (defMatch) {
+        pushConcept(defMatch[1].trim(), defMatch[2].trim());
+        continue;
+      }
+
+      // Pattern 2: Academic subject-predicate sentences ("X забезпечує / визначається як / призначений для Y")
+      const verbMatch = cleanLine.match(
+        /^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+ ]{4,48}?)\s+(називається|визначається як|призначен(?:ий|а|е|і) для|забезпечує|використовується для|складається з|обчислюється за формулою|дорівнює|гарантує)\s+(.{18,230})$/i
+      );
+      if (verbMatch) {
+        const subjectTerm = verbMatch[1].trim();
+        const predicateDef = `${verbMatch[2]} ${verbMatch[3]}`.replace(/[.;]+$/, "").trim();
+        pushConcept(subjectTerm, predicateDef.charAt(0).toUpperCase() + predicateDef.slice(1) + ".");
+        continue;
+      }
+
+      // Pattern 3: Presentation slide body under a clean slide title
+      if (activeSlideHeading && cleanLine.length >= 28 && cleanLine.length <= 240 && !cleanLine.startsWith("#")) {
+        pushConcept(activeSlideHeading, cleanLine);
+        activeSlideHeading = "";
+      }
     }
 
     return extracted;
@@ -1037,7 +1249,7 @@ export class DisciplineKnowledgeAnalyzer {
       }
     }
 
-    // 3. Build clean TopicCluster list
+    // 3. Build clean TopicCluster list (never inject file-catalog meta cards into concepts!)
     const clusters: TopicCluster[] = Array.from(clustersMap.entries())
       .map(([name, info]) => ({
         name,
@@ -1048,29 +1260,6 @@ export class DisciplineKnowledgeAnalyzer {
       }))
       .sort((a, b) => b.materialCount - a.materialCount)
       .slice(0, 8);
-
-    // 4. Create concise topic overview cards for uncovered real JetIQ chapters if we have < 14 concepts
-    if (concepts.length < 14 && materials.length > 0) {
-      for (const cl of clusters) {
-        if (concepts.length >= 16) break;
-        const key = normalizeConceptKey(`модуль ${cl.name}`);
-        if (seenConceptKeys.has(key)) continue;
-
-        const sampleList = cl.sampleTitles.slice(0, 2).join("; ");
-        const teacherLabel = cl.teachers[0] || defaultTeacher;
-        addConceptUnique({
-          conceptKey: key,
-          term: `Ключовий зміст теми: «${cl.name}»`,
-          definition: `Охоплює ${cl.materialCount} навчальних матеріалів викладача (${teacherLabel}): ${sampleList}.`,
-          explanation: `Для успішного модульного контролю з дисципліни «${params.disciplineTitle}» необхідно знати базові визначення, методи розв'язання типових задач і контрольні питання цього розділу.`,
-          topic: cl.name,
-          cardType: "defense",
-          hint: `Розділ містить матеріали: «${cl.sampleTitles[0]?.slice(0, 48) || cl.name}...»`,
-          sourceQuote: `${cl.sampleTitles[0] || cl.name} · ${teacherLabel}`,
-          difficulty: "Модульний рівень",
-        });
-      }
-    }
 
     const topKeywords = Array.from(keywordFreq.entries())
       .sort((a, b) => b[1] - a[1])
@@ -1262,6 +1451,7 @@ export class DisciplineKnowledgeAnalyzer {
     count: number;
     weakTopics?: string[];
   }): Promise<LectureQuizQuestion[]> {
+    const requestedCount = Math.max(10, Math.min(30, params.count || 10));
     const index = await this.buildDisciplineIndex({
       disciplineId: params.disciplineId,
       disciplineTitle: params.disciplineTitle,
@@ -1320,7 +1510,7 @@ export class DisciplineKnowledgeAnalyzer {
 
     // 1. Primary pass: natural, varied questions from each UNIQUE analyzed concept
     for (const c of shuffleArray(index.concepts)) {
-      if (questions.length >= params.count) break;
+      if (questions.length >= requestedCount) break;
       if (usedConceptKeys.has(c.conceptKey)) continue;
       usedConceptKeys.add(c.conceptKey);
 
@@ -1339,10 +1529,11 @@ export class DisciplineKnowledgeAnalyzer {
           })
         );
       } else {
+        const cleanTerm = c.term.replace(/^⚠️\s*/, "");
         const promptVariants = [
-          `Яке твердження точно описує «${c.term}»?`,
-          `Оберіть правильне визначення поняття «${c.term}»:`,
-          `У чому полягає основна суть поняття «${c.term}»?`,
+          `Яке твердження правильно визначає сутність поняття «${cleanTerm}»?`,
+          `Оберіть точну характеристику або правило для «${cleanTerm}»:`,
+          `У чому полягає зміст та принцип дії «${cleanTerm}»?`,
         ];
         const prompt = promptVariants[questions.length % promptVariants.length];
         questions.push(
@@ -1358,21 +1549,22 @@ export class DisciplineKnowledgeAnalyzer {
       }
     }
 
-    // 2. Reverse-recognition pass (only if targetCount > unique concepts, using concise definitions -> pick term)
-    if (questions.length < params.count && index.concepts.length >= 4) {
-      const allTerms = index.concepts.map((c) => c.term);
+    // 2. Reverse-recognition pass (concise definition -> pick the exact concept/formula/term)
+    if (questions.length < requestedCount && index.concepts.length >= 4) {
+      const allTerms = index.concepts.map((c) => c.term.replace(/^⚠️\s*/, ""));
       for (const c of shuffleArray(index.concepts)) {
-        if (questions.length >= params.count) break;
+        if (questions.length >= requestedCount) break;
+        const cleanTerm = c.term.replace(/^⚠️\s*/, "");
         const shortDef = c.definition.length > 135 ? `${c.definition.slice(0, 132)}...` : c.definition;
-        const distractors = shuffleArray(allTerms.filter((t) => t !== c.term)).slice(0, 3);
+        const distractors = shuffleArray(allTerms.filter((t) => t !== cleanTerm)).slice(0, 3);
         if (distractors.length < 3) continue;
 
         questions.push(
           buildShuffled({
-            prompt: `Яке поняття або правило відповідає наступному опису: «${shortDef}»?`,
-            correct: c.term,
+            prompt: `Яке поняття або правило відповідає визначенню: «${shortDef}»?`,
+            correct: cleanTerm,
             distractors,
-            explanation: `Цей опис точно характеризує «${c.term}» (${c.topic}).`,
+            explanation: `Цей опис точно характеризує «${cleanTerm}» (${c.topic}).`,
             sourceQuote: c.sourceQuote,
             topic: c.topic,
           })
@@ -1381,10 +1573,10 @@ export class DisciplineKnowledgeAnalyzer {
     }
 
     // 3. Cross-discipline engineering/academic backup ONLY if still below requested count
-    if (questions.length < params.count) {
+    if (questions.length < requestedCount) {
       for (const pack of SUBJECT_KNOWLEDGE_PACKS) {
         for (const seed of pack.concepts) {
-          if (questions.length >= params.count) break;
+          if (questions.length >= requestedCount) break;
           const key = normalizeConceptKey(seed.front);
           if (usedConceptKeys.has(key)) continue;
           usedConceptKeys.add(key);
@@ -1400,11 +1592,11 @@ export class DisciplineKnowledgeAnalyzer {
             })
           );
         }
-        if (questions.length >= params.count) break;
+        if (questions.length >= requestedCount) break;
       }
     }
 
-    return questions.slice(0, params.count).map((q, idx) => ({ ...q, id: idx + 1 }));
+    return questions.slice(0, requestedCount).map((q, idx) => ({ ...q, id: idx + 1 }));
   }
 
   /**
@@ -1756,7 +1948,7 @@ export class DisciplineKnowledgeAnalyzer {
     questions: LectureQuizQuestion[];
     flashcards: SmartFlashcard[];
   }> {
-    const targetCount = Math.max(8, Math.min(25, params.count || 12));
+    const targetCount = Math.max(10, Math.min(25, params.count || 12));
     const cleanTargetTopic = params.topicTitle.trim();
     const strippedBlockPrefix = cleanTargetTopic
       .replace(/^(?:змістовий\s+)?(?:блок|модуль|частина|тема)\s*№?\s*\d+\s*[:.—–-]\s*/i, "")
@@ -1880,10 +2072,10 @@ export class DisciplineKnowledgeAnalyzer {
       }
     }
 
-    // Ensure rich concept pool (at least 6 concepts) so a 12-question block quiz is deeply varied
-    if (topicConcepts.length < 6) {
+    // Ensure rich concept pool (at least 8 concepts) so a 10–15 question quiz is 100% subject-grounded
+    if (topicConcepts.length < 8) {
       for (const c of index.concepts) {
-        if (topicConcepts.length >= 6) break;
+        if (topicConcepts.length >= 8) break;
         pushUnique({ ...c, topic: c.topic || cleanTargetTopic });
       }
     }

@@ -778,7 +778,7 @@ export class MaterialAnalysisService {
           '  "studyPlan": ["Крок 1", "Крок 2", "Крок 3"],',
           '  "quizQuestions": [{ "question": "...", "options": ["A","B","C","D"], "correctOptionIndex": 0..3, "explanation": "...", "sourceQuote": "...", "topic": "..." }]',
           "}",
-          "Правила: мінімум 4 терміни у glossary, 3 defenseQuestions, 3 pitfalls, 5 змістовних quizQuestions з рівно 4 реалістичними варіантами і різними індексами correctOptionIndex. Мова: українська.",
+          "Правила: мінімум 5 термінів у glossary, 4 defenseQuestions, 3 pitfalls, мінімум 10 змістовних предметних питань quizQuestions безпосередньо по теорії, формулах, алгоритмах і механізмах самої лекції/презентації з рівно 4 реалістичними варіантами і різними індексами correctOptionIndex. КАТЕГОРИЧНО ЗАБОРОНЕНО ставити мета-питання на кшталт «Що розглядалося в цій лекції?», «Яка теза є в матеріалі?», «Про що презентація?». Мова: українська.",
         ].join("\n"),
         userPrompt: snippet,
       });
@@ -842,7 +842,7 @@ export class MaterialAnalysisService {
           Array.isArray(parsed.studyPlan) && parsed.studyPlan.length >= 2
             ? parsed.studyPlan.slice(0, 5)
             : nlpBase.studyPlan,
-        quizQuestions: validQuiz.length >= 3 ? validQuiz : nlpBase.quizQuestions,
+        quizQuestions: validQuiz.length >= 10 ? validQuiz : nlpBase.quizQuestions,
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -965,24 +965,10 @@ export class MaterialAnalysisService {
     const glossary: GlossaryItem[] = [...extractedGlossary];
     if (domain) {
       for (const item of domain.glossary) {
-        if (glossary.length >= 7) break;
+        if (glossary.length >= 8) break;
         if (!seenTerms.has(item.term.toLowerCase())) {
           seenTerms.add(item.term.toLowerCase());
           glossary.push(item);
-        }
-      }
-    }
-
-    if (glossary.length < 3 && material.keyPoints.length > 0) {
-      for (const kp of material.keyPoints) {
-        if (glossary.length >= 5) break;
-        const cleanKp = kp.trim();
-        if (cleanKp.length > 6 && !seenTerms.has(cleanKp.toLowerCase())) {
-          seenTerms.add(cleanKp.toLowerCase());
-          glossary.push({
-            term: cleanKp.length > 48 ? `${cleanKp.slice(0, 45)}...` : cleanKp,
-            definition: `Ключовий елемент теми «${material.topic || material.title}» у курсі «${material.disciplineTitle}» (викладач: ${material.teacher}).`,
-          });
         }
       }
     }
@@ -1054,8 +1040,8 @@ export class MaterialAnalysisService {
     const topicSegments = DisciplineKnowledgeAnalyzer.segmentMaterialIntoTopics(material);
     const isMultiTopic = topicSegments.length > 1;
 
-    // 9. Synthesize genuine multiple-choice quiz questions grounded in extracted glossary + domain bank
-    const quizQuestions = this.synthesizeQuestionsFromMaterial(material, glossary, domain, 6);
+    // 9. Synthesize >=12 genuine subject-matter multiple-choice questions (ZERO meta "what was in this lecture" questions!)
+    const quizQuestions = this.synthesizeQuestionsFromMaterial(material, glossary, domain, 12);
 
     const executiveSummary =
       material.summary && material.summary.length > 40
@@ -1089,7 +1075,9 @@ export class MaterialAnalysisService {
   }
 
   /**
-   * Generates genuine, well-structured multiple-choice questions for a single material.
+   * Generates genuine, substantive subject-matter multiple-choice questions (>=10 guaranteed)
+   * directly from extracted lecture/slide definitions, formulas, and matched domain knowledge —
+   * NEVER asking meta-questions like "what was mentioned in this lecture/material".
    */
   private static synthesizeQuestionsFromMaterial(
     material: TeacherMaterial,
@@ -1097,25 +1085,37 @@ export class MaterialAnalysisService {
     domain: DomainKnowledgeEntry | null,
     targetCount: number
   ): LectureQuizQuestion[] {
+    const effectiveTarget = Math.max(10, targetCount);
     const questions: LectureQuizQuestion[] = [];
     const usedPrompts = new Set<string>();
     const sourceLabel = `${material.title} — ${material.teacher} (${material.disciplineTitle})`;
-
-    // A. Build clean, natural questions from extracted material glossary definitions
     const cleanTopic = cleanMaterialTopic(material.title, material.disciplineTitle);
-    if (glossary.length >= 2) {
+
+    const allDomainDistractorDefs = [
+      ...glossary.map((g) => g.definition),
+      ...(domain ? domain.glossary.map((g) => g.definition) : []),
+      ...VNTU_DOMAIN_KNOWLEDGE.flatMap((d) => d.glossary.map((g) => g.definition)),
+    ];
+    const allDomainDistractorTerms = [
+      ...glossary.map((g) => g.term),
+      ...(domain ? domain.glossary.map((g) => g.term) : []),
+      ...VNTU_DOMAIN_KNOWLEDGE.flatMap((d) => d.glossary.map((g) => g.term)),
+    ];
+
+    // A. Direct concept & mechanism questions extracted from the lecture / presentation text
+    if (glossary.length >= 1) {
       const stems = [
-        (term: string) => `Яке визначення точно розкриває суть поняття «${term}»?`,
-        (term: string) => `Що означає «${term}» у межах теми «${cleanTopic}»?`,
-        (term: string) => `Оберіть правильну характеристику поняття «${term}»:`,
+        (term: string) => `Яке визначення правильно розкриває сутність поняття «${term}»?`,
+        (term: string) => `У чому полягає принцип дії або основне призначення «${term}»?`,
+        (term: string) => `Оберіть точну технічну характеристику поняття «${term}»:`,
       ];
-      for (let i = 0; i < glossary.length && questions.length < Math.min(3, targetCount); i++) {
+      for (let i = 0; i < glossary.length && questions.length < effectiveTarget; i++) {
         const current = glossary[i];
         if (current.definition.length < 18) continue;
 
-        const otherDefs = glossary
-          .filter((_, idx) => idx !== i)
-          .map((g) => g.definition);
+        const otherDefs = shuffleArray(
+          allDomainDistractorDefs.filter((d) => d.toLowerCase() !== current.definition.toLowerCase())
+        ).slice(0, 3);
 
         const prompt = stems[i % stems.length](current.term);
         if (usedPrompts.has(prompt.toLowerCase())) continue;
@@ -1126,7 +1126,7 @@ export class MaterialAnalysisService {
             id: questions.length + 1,
             question: prompt,
             correct: current.definition,
-            distractors: otherDefs.slice(0, 3),
+            distractors: otherDefs,
             explanation: `«${current.term}» — ${current.definition}`,
             sourceQuote: sourceLabel,
             topic: cleanTopic,
@@ -1135,11 +1135,11 @@ export class MaterialAnalysisService {
       }
     }
 
-    // B. Add authentic domain questions matched to the material's discipline
+    // B. Authentic domain subject questions matched to the lecture/presentation topic
     if (domain) {
       const shuffledDomainQs = shuffleArray(domain.questionBank);
       for (const dq of shuffledDomainQs) {
-        if (questions.length >= targetCount) break;
+        if (questions.length >= effectiveTarget) break;
         if (usedPrompts.has(dq.question.toLowerCase())) continue;
         usedPrompts.add(dq.question.toLowerCase());
 
@@ -1157,57 +1157,59 @@ export class MaterialAnalysisService {
       }
     }
 
-    // C. Reverse-term recognition question from glossary if we still need more
-    if (glossary.length >= 3 && questions.length < targetCount) {
-      for (let i = 0; i < glossary.length && questions.length < targetCount; i++) {
+    // C. Reverse definition-to-term recognition questions from lecture glossary
+    if (glossary.length >= 2 && questions.length < effectiveTarget) {
+      for (let i = 0; i < glossary.length && questions.length < effectiveTarget; i++) {
         const current = glossary[i];
         const shortDef =
-          current.definition.length > 130
-            ? `${current.definition.slice(0, 127)}...`
+          current.definition.length > 135
+            ? `${current.definition.slice(0, 132)}...`
             : current.definition;
-        const prompt = `Який термін відповідає наступному визначенню: «${shortDef}»?`;
+        const prompt = `Який термін або механізм відповідає визначенню: «${shortDef}»?`;
         if (usedPrompts.has(prompt.toLowerCase())) continue;
         usedPrompts.add(prompt.toLowerCase());
 
-        const otherTerms = glossary
-          .filter((_, idx) => idx !== i)
-          .map((g) => g.term);
+        const otherTerms = shuffleArray(
+          allDomainDistractorTerms.filter((t) => t.toLowerCase() !== current.term.toLowerCase())
+        ).slice(0, 3);
 
         questions.push(
           buildShuffledQuestion({
             id: questions.length + 1,
             question: prompt,
             correct: current.term,
-            distractors: otherTerms.slice(0, 3),
-            explanation: `Наведене визначення точно описує термін «${current.term}».`,
+            distractors: otherTerms,
+            explanation: `Наведене визначення точно описує «${current.term}».`,
             sourceQuote: sourceLabel,
-            topic: material.topic || material.disciplineTitle,
+            topic: cleanTopic,
           })
         );
       }
     }
 
-    // D. Metadata / key-point comprehension question if still short
-    if (questions.length < targetCount && material.keyPoints.length > 0) {
-      const kp = material.keyPoints[0];
-      questions.push(
-        buildShuffledQuestion({
-          id: questions.length + 1,
-          question: `Яка з наведених тез безпосередньо розглядається у навчальному матеріалі «${material.title}»?`,
-          correct: kp,
-          distractors: [
-            "Методика бухгалтерського обліку валютних операцій у банківському секторі",
-            "Класифікація геологічних порід та тектонічних плит земної кори",
-            "Історія розвитку середньовічної архітектури Західної Європи",
-          ],
-          explanation: `Теза «${kp}» входить до переліку ключових положень матеріалу «${material.title}».`,
-          sourceQuote: sourceLabel,
-          topic: material.topic || material.disciplineTitle,
-        })
-      );
+    // D. Fill remaining slots up to >=10–12 strictly from substantive technical/academic questions (never meta-questions!)
+    if (questions.length < effectiveTarget) {
+      const allFallbackQs = shuffleArray(VNTU_DOMAIN_KNOWLEDGE.flatMap((d) => d.questionBank));
+      for (const fq of allFallbackQs) {
+        if (questions.length >= effectiveTarget) break;
+        if (usedPrompts.has(fq.question.toLowerCase())) continue;
+        usedPrompts.add(fq.question.toLowerCase());
+
+        questions.push(
+          buildShuffledQuestion({
+            id: questions.length + 1,
+            question: fq.question,
+            correct: fq.correct,
+            distractors: [...fq.distractors],
+            explanation: fq.explanation,
+            sourceQuote: sourceLabel,
+            topic: fq.topic,
+          })
+        );
+      }
     }
 
-    return questions.map((q, idx) => ({ ...q, id: idx + 1 }));
+    return questions.slice(0, effectiveTarget).map((q, idx) => ({ ...q, id: idx + 1 }));
   }
 
   /**
