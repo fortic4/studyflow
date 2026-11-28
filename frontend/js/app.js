@@ -301,6 +301,21 @@ function renderSubjectsGrid(subjects) {
   const grid = document.getElementById('subjects-grid');
   if (!grid) return;
 
+  // Dynamic weak-subjects banner (no hardcoded demo text)
+  const weakAlert = document.getElementById('weak-subjects-alert');
+  if (weakAlert) {
+    const weak = subjects.filter((s) => s.isWeak);
+    if (weak.length === 0) {
+      weakAlert.style.display = 'none';
+    } else {
+      weakAlert.style.display = '';
+      const list = weak.slice(0, 2).map((s) => `«${escapeHtml(s.title)}» (${escapeHtml(s.score)} б.)`).join(' та ');
+      weakAlert.innerHTML =
+        `<span class="alert-icon">⚠️</span><div><strong>Увага: ${weak.length} ${weak.length === 1 ? 'предмет потребує' : 'предмети потребують'} підтягування балів!</strong>` +
+        `<p class="alert-subtext">Почніть підготовку з ${list}, щоб підняти поточний рейтинг.</p></div>`;
+    }
+  }
+
   const frag = document.createDocumentFragment();
   subjects.forEach((s) => {
     const card = document.createElement('div');
@@ -2278,14 +2293,13 @@ async function handleJetIQLogin(login, password) {
 /**
  * Handles Google OAuth login (@vntu.edu.ua)
  */
-async function handleGoogleLogin(email, name, photoUrl) {
+async function handleGoogleLogin(email, name, photoUrl, groupName) {
   const errorMsg = document.getElementById('login-error-msg');
   const googleBtn = document.getElementById('btn-google-login');
   if (errorMsg) errorMsg.style.display = 'none';
 
   if (!email) {
-    email = 'bilan.a.d@vntu.edu.ua';
-    name = 'Білан Андрій Дмитрович';
+    throw new Error('Вкажіть корпоративну пошту @vntu.edu.ua');
   }
 
   try {
@@ -2298,7 +2312,7 @@ async function handleGoogleLogin(email, name, photoUrl) {
     const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, name, photoUrl }),
+      body: JSON.stringify({ email, name, photoUrl, groupName }),
     });
 
     const data = await res.json();
@@ -2396,14 +2410,33 @@ function initLoginForm() {
   const logoutBtn = document.getElementById('btn-logout');
 
   googleBtn?.addEventListener('click', () => {
-    handleGoogleLogin();
+    const box = document.getElementById('google-vntu-form-box');
+    if (box) {
+      box.style.display = box.style.display === 'none' ? 'flex' : 'none';
+      if (box.style.display === 'flex') document.getElementById('google-vntu-email')?.focus();
+    }
+  });
+
+  document.getElementById('btn-google-vntu-confirm')?.addEventListener('click', async () => {
+    const email = document.getElementById('google-vntu-email')?.value?.trim() || '';
+    const name = document.getElementById('google-vntu-name')?.value?.trim() || undefined;
+    const group = document.getElementById('google-vntu-group')?.value?.trim() || undefined;
+    const errorMsg = document.getElementById('login-error-msg');
+    if (!/^[^\s@]+@vntu\.(edu\.)?ua$/i.test(email)) {
+      if (errorMsg) {
+        errorMsg.textContent = '❌ Вкажіть коректну корпоративну пошту у форматі name@vntu.edu.ua';
+        errorMsg.style.display = 'block';
+      }
+      return;
+    }
+    await handleGoogleLogin(email, name, undefined, group);
   });
 
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const login = document.getElementById('jetiq-login-input')?.value?.trim() || '01-26-061';
-    const password = document.getElementById('jetiq-password-input')?.value?.trim() || 'jetiq_sso';
-
+    const login = document.getElementById('jetiq-login-input')?.value?.trim() || '';
+    const password = document.getElementById('jetiq-password-input')?.value?.trim() || '';
+    if (!login) return;
     handleJetIQLogin(login, password);
   });
 
@@ -2886,6 +2919,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   initReportsModule();
   initMaterialsModule();
   initPrepModule();
+  initAdminModule();
+
+  // Direct admin deep-link (#/admin) bypasses student login screen
+  if (window.location.hash === '#/admin') {
+    openAdminPage();
+    return;
+  }
 
   // Check persisted auth session
   const isLoggedIn = localStorage.getItem('studyflow_logged_in') === 'true';
@@ -2993,6 +3033,10 @@ function initPageRouter() {
 
   // Hash change
   window.addEventListener('hashchange', () => {
+    if (window.location.hash === '#/admin') {
+      openAdminPage();
+      return;
+    }
     const hashMap = {
       '#/subjects': 'page-subjects',
       '#/reports': 'page-reports',
@@ -3001,7 +3045,7 @@ function initPageRouter() {
       '#/results': 'page-results',
     };
     const target = hashMap[window.location.hash];
-    if (target) navigateToPage(target, false);
+    if (target && localStorage.getItem('studyflow_logged_in') === 'true') navigateToPage(target, false);
   });
 }
 
@@ -4668,4 +4712,325 @@ function initJetIqMaterialSyncUI() {
       }
     });
   }
+}
+
+
+/* ==========================================================================
+   12. Protected Admin Control Center (#/admin) — telemetry, sessions, materials, bank, audit log
+   ========================================================================== */
+
+let adminLiveTimer = null;
+
+function getAdminToken() {
+  return sessionStorage.getItem('studyflow_admin_token') || '';
+}
+
+async function adminFetch(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  headers.set('X-StudyFlow-Admin-Token', getAdminToken());
+  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  if (res.status === 401) {
+    sessionStorage.removeItem('studyflow_admin_token');
+    stopAdminLive();
+    showAdminLoginGate();
+    throw new Error('Сесію адміністратора завершено — увійдіть повторно');
+  }
+  return res;
+}
+
+function showAdminLoginGate() {
+  document.getElementById('admin-login-gate')?.style.setProperty('display', 'block');
+  document.getElementById('admin-dashboard-view')?.style.setProperty('display', 'none');
+}
+
+function stopAdminLive() {
+  if (adminLiveTimer) {
+    clearInterval(adminLiveTimer);
+    adminLiveTimer = null;
+  }
+  const btn = document.getElementById('btn-adm-live-toggle');
+  if (btn) btn.textContent = '⚡ Авто (5с): Вимк';
+}
+
+function openAdminPage() {
+  document.querySelectorAll('.app-page').forEach((p) => {
+    p.classList.remove('active');
+    p.style.display = 'none';
+  });
+  const loginSection = document.getElementById('jetiq-login-section');
+  if (loginSection) loginSection.style.display = 'none';
+  const page = document.getElementById('page-admin');
+  if (page) {
+    page.classList.add('active');
+    page.style.display = '';
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (getAdminToken()) {
+    document.getElementById('admin-login-gate')?.style.setProperty('display', 'none');
+    document.getElementById('admin-dashboard-view')?.style.setProperty('display', 'flex');
+    refreshAdminDashboard();
+  } else {
+    showAdminLoginGate();
+  }
+}
+
+function leaveAdminToStudent() {
+  stopAdminLive();
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  if (localStorage.getItem('studyflow_logged_in') === 'true') {
+    showMainApp();
+  } else {
+    showLoginForm();
+  }
+}
+
+function admFmtUptime(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h} год ${m} хв` : `${m} хв ${sec % 60} с`;
+}
+
+function renderAdminDashboard(d) {
+  const rt = d.runtime;
+  const m = rt.metrics;
+  const sv = d.services;
+
+  const setTxt = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = v;
+  };
+  setTxt('adm-user-badge', d.adminUser);
+  setTxt('adm-env-badge', rt.isCloudRender ? 'CLOUD · RENDER' : (rt.environment || 'LOCAL').toUpperCase());
+
+  const kpi = (val, label, sub) =>
+    `<div class="admin-kpi-box"><span class="admin-kpi-val">${escapeHtml(val)}</span>` +
+    `<span class="results-kpi-lbl">${escapeHtml(label)}</span><span class="admin-kpi-sub">${escapeHtml(sub || '')}</span></div>`;
+
+  const kpiGrid = document.getElementById('admin-kpi-grid');
+  if (kpiGrid) {
+    kpiGrid.innerHTML =
+      kpi(admFmtUptime(rt.uptimeSeconds), 'Аптайм сервера', `${rt.nodeVersion} · ${rt.platform}`) +
+      kpi(String(m.totalApiRequests), 'API-запитів усього', `2xx: ${m.status2xx} · 4xx: ${m.status4xx} · 5xx: ${m.status5xx}`) +
+      kpi(`${m.avgLatencyMs} мс`, 'Середня затримка API', `Пам'ять: ${rt.memory.rssMb} МБ (heap ${rt.memory.heapUsedMb}/${rt.memory.heapTotalMb})`) +
+      kpi(String(d.users.activeSessionsCount), 'Активні сесії студентів', `Адмін-сесій: ${rt.activeAdminSessions}`) +
+      kpi(String(m.quizzesSubmitted), 'Пройдено квізів', `Сесій карток SM-2: ${m.flashcardSessions}`) +
+      kpi(String(m.reportsDocxGenerated + m.reportsPdfGenerated), 'Згенеровано звітів ЛР', `DOCX: ${m.reportsDocxGenerated} · PDF: ${m.reportsPdfGenerated}`) +
+      kpi(String(d.materials.totalCount), 'Матеріалів викладачів', `Лекцій ${d.materials.byType.lecture} · Презентацій ${d.materials.byType.presentation} · Методичок ${d.materials.byType.guideline} · Силабусів ${d.materials.byType.syllabus}`) +
+      kpi(String(m.jsonCompilations), 'JSON-компіляцій', `Завантажено файлів: ${m.materialsUploaded} · Anki-експортів: ${m.ankiExports}`);
+  }
+
+  const dot = (ok) => `<span class="status-dot ${ok ? 'status-ok' : 'status-unknown'}" style="display:inline-block;margin-right:0.35rem;"></span>`;
+  const strip = document.getElementById('admin-services-strip');
+  if (strip) {
+    strip.innerHTML =
+      `<span>${dot(sv.mariadb === 'connected')}<strong>MariaDB:</strong> ${escapeHtml(sv.mariadb === 'connected' ? 'підключено' : 'in-memory режим')}</span>` +
+      `<span>${dot(sv.aiConfigured)}<strong>ШІ (${escapeHtml(sv.aiProvider)}):</strong> ${escapeHtml(sv.aiConfigured ? sv.aiModel : 'NLP-режим без API-ключа')}</span>` +
+      `<span>${dot(true)}<strong>JetIQ:</strong> ${escapeHtml(sv.jetiqMode)}</span>` +
+      `<span>${dot(sv.telegramBotConfigured)}<strong>Telegram-бот:</strong> ${sv.telegramBotConfigured ? 'активний' : 'не налаштовано'}</span>` +
+      `<span>${dot(rt.adminConfiguredViaEnv)}<strong>Облікові дані адміна:</strong> ${rt.adminConfiguredViaEnv ? 'з .env / змінних середовища' : 'тимчасові (задайте ADMIN_PASSWORD!)'}</span>`;
+  }
+
+  // Active sessions + recent results
+  setTxt('adm-sessions-count-pill', `${d.users.activeSessionsCount} сесій`);
+  const sessEl = document.getElementById('adm-sessions-body');
+  if (sessEl) {
+    const sessRows = d.users.activeStudents
+      .map(
+        (s) =>
+          `<div class="adm-row-item"><div><strong>${escapeHtml(s.displayName)}</strong><div class="admin-kpi-sub">${escapeHtml(s.email)} · ${escapeHtml(s.groupName)} · ${escapeHtml(s.authMethod)} · ${s.disciplinesCount} дисц.</div></div><code>${escapeHtml(s.tokenPreview)}</code></div>`
+      )
+      .join('');
+    const resRows = d.users.recentResults
+      .slice(0, 12)
+      .map(
+        (r) =>
+          `<div class="adm-row-item"><div><strong>${escapeHtml(r.subjectTitle)}</strong><div class="admin-kpi-sub">${escapeHtml(r.quizTitle)}</div></div><span class="xp-gain">${escapeHtml(r.date.slice(5))} · +${r.xpEarned} XP</span></div>`
+      )
+      .join('');
+    sessEl.innerHTML =
+      (sessRows || '<div class="admin-kpi-sub">Активних студентських сесій поки немає.</div>') +
+      `<div class="admin-kpi-sub" style="margin-top:0.4rem;"><strong>Останні активності (XP: ${d.users.globalXp}, рівень ${d.users.globalLevel}):</strong></div>` +
+      resRows;
+  }
+
+  // Materials
+  const matEl = document.getElementById('adm-materials-body');
+  if (matEl) {
+    matEl.innerHTML = d.materials.items
+      .map(
+        (mt) =>
+          `<div class="adm-row-item"><div style="min-width:0;"><strong>${escapeHtml(mt.title)}</strong><div class="admin-kpi-sub">${escapeHtml(mt.typeLabel)} · ${escapeHtml(mt.teacher)} · ${mt.contentChars} симв.</div></div>` +
+          `<div style="display:flex;gap:0.3rem;flex-shrink:0;">` +
+          `<button type="button" class="btn btn-outline btn-xs adm-json-btn" data-id="${escapeHtml(mt.id)}">📦 JSON</button>` +
+          `<button type="button" class="btn btn-outline btn-xs adm-del-btn" data-id="${escapeHtml(mt.id)}" data-title="${escapeHtml(mt.title)}">🗑️</button></div></div>`
+      )
+      .join('') || '<div class="admin-kpi-sub">Матеріалів не знайдено.</div>';
+
+    matEl.querySelectorAll('.adm-json-btn').forEach((b) =>
+      b.addEventListener('click', () => {
+        window.open(`${API_BASE_URL}/api/materials/${encodeURIComponent(b.dataset.id)}/json?download=1`, '_blank');
+      })
+    );
+    matEl.querySelectorAll('.adm-del-btn').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!window.confirm(`Видалити матеріал «${b.dataset.title}» з бази?`)) return;
+        try {
+          const r = await adminFetch(`/api/admin/materials/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
+          if (!r.ok) throw new Error('Не вдалося видалити матеріал');
+          showToast('🗑️ Матеріал видалено', 'success', 2000);
+          materialsLoaded = false;
+          refreshAdminDashboard();
+        } catch (e) {
+          showToast(`❌ ${e.message}`, 'error');
+        }
+      })
+    );
+  }
+
+  // Quiz bank + flagged questions
+  setTxt('adm-bank-count-pill', `${d.quizBank.totalBankQuizzes} варіантів`);
+  const bankEl = document.getElementById('adm-quizbank-body');
+  if (bankEl) {
+    const bankRows = d.quizBank.items
+      .map(
+        (q) =>
+          `<div class="adm-row-item"><div style="min-width:0;"><strong>${escapeHtml(q.title)}</strong><div class="admin-kpi-sub">${escapeHtml(String(q.disciplineId))} · ${escapeHtml(q.kind)}</div></div><span class="card-badge-mini">${q.questionsCount} пит.</span></div>`
+      )
+      .join('');
+    const fbRows = d.feedback.items
+      .slice(0, 10)
+      .map(
+        (f) =>
+          `<div class="adm-row-item"><code>${escapeHtml(f.questionId)}</code><span>${f.isFlagged ? '🚩 ' : ''}👍 ${f.likes} · 👎 ${f.dislikes}</span></div>`
+      )
+      .join('');
+    bankEl.innerHTML =
+      (bankRows || '<div class="admin-kpi-sub">Банк квізів ще порожній — він наповнюється при проходженні студентами.</div>') +
+      `<div class="admin-kpi-sub" style="margin-top:0.4rem;"><strong>Оцінки питань: ${d.feedback.totalRatedQuestions}, позначено проблемних: ${d.feedback.flaggedCount}</strong></div>` +
+      fbRows;
+  }
+
+  // Event log
+  setTxt('adm-events-count-pill', `${rt.recentEvents.length} подій`);
+  const evEl = document.getElementById('adm-events-body');
+  if (evEl) {
+    evEl.innerHTML = rt.recentEvents
+      .map((e) => {
+        const ok = e.status < 400;
+        return (
+          `<div class="adm-row-item"><div style="min-width:0;"><span class="adm-event-status ${ok ? 'ok' : 'err'}">${e.status}</span> ` +
+          `<strong>${escapeHtml(e.method)}</strong> <code>${escapeHtml(e.path)}</code>` +
+          `${e.note ? `<div class="admin-kpi-sub">${escapeHtml(e.note)}</div>` : ''}</div>` +
+          `<span class="admin-kpi-sub" style="white-space:nowrap;">${escapeHtml(e.timestamp.slice(11, 19))} · ${e.durationMs} мс</span></div>`
+        );
+      })
+      .join('') || '<div class="admin-kpi-sub">Подій ще немає.</div>';
+  }
+}
+
+async function refreshAdminDashboard() {
+  try {
+    const res = await adminFetch('/api/admin/overview');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    renderAdminDashboard(await res.json());
+  } catch (err) {
+    if (getAdminToken()) showToast(`❌ Помилка оновлення телеметрії: ${err.message}`, 'error');
+  }
+}
+
+function initAdminModule() {
+  const form = document.getElementById('admin-login-form');
+  if (!form) return;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('admin-login-error');
+    const btn = document.getElementById('btn-admin-submit');
+    if (errEl) errEl.style.display = 'none';
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('admin-username-input')?.value || '',
+          password: document.getElementById('admin-password-input')?.value || '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Помилка входу');
+      sessionStorage.setItem('studyflow_admin_token', data.adminToken);
+      document.getElementById('admin-password-input').value = '';
+      openAdminPage();
+      StudyFlowSound.good();
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = `❌ ${err.message}`;
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btn-admin-back-student')?.addEventListener('click', leaveAdminToStudent);
+  document.getElementById('btn-adm-to-student')?.addEventListener('click', leaveAdminToStudent);
+  document.getElementById('btn-adm-refresh')?.addEventListener('click', refreshAdminDashboard);
+
+  document.getElementById('btn-adm-live-toggle')?.addEventListener('click', () => {
+    const btn = document.getElementById('btn-adm-live-toggle');
+    if (adminLiveTimer) {
+      stopAdminLive();
+    } else {
+      adminLiveTimer = setInterval(refreshAdminDashboard, 5000);
+      if (btn) btn.textContent = '⚡ Авто (5с): Увімк';
+    }
+  });
+
+  document.getElementById('btn-adm-logout')?.addEventListener('click', async () => {
+    try {
+      await adminFetch('/api/admin/logout', { method: 'POST' });
+    } catch {
+      // token already invalid
+    }
+    sessionStorage.removeItem('studyflow_admin_token');
+    stopAdminLive();
+    showAdminLoginGate();
+  });
+
+  document.getElementById('btn-adm-reset-cache')?.addEventListener('click', async () => {
+    if (!window.confirm('Очистити банк квізів у пам\'яті та кеш ШІ? Квізи згенеруються заново.')) return;
+    try {
+      const res = await adminFetch('/api/admin/reset-banks', { method: 'POST' });
+      const data = await res.json();
+      showToast(`🧹 ${data.message || 'Кеш очищено'}`, 'success', 2500);
+      cachedPreparedQuizzes = null;
+      refreshAdminDashboard();
+    } catch (e) {
+      showToast(`❌ ${e.message}`, 'error');
+    }
+  });
+
+  document.getElementById('btn-adm-compile-json')?.addEventListener('click', async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/materials/compile-json`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ disciplineId: 'all' }),
+      });
+      const data = await res.json();
+      showToast(`📦 JSON: ${data.compiledCount} матеріалів · ${data.totalQuizQuestions} питань`, 'success', 3000);
+      refreshAdminDashboard();
+    } catch (e) {
+      showToast(`❌ ${e.message}`, 'error');
+    }
+  });
+
+  document.getElementById('btn-adm-add-material')?.addEventListener('click', () => {
+    leaveAdminToStudent();
+    navigateToPage('page-materials');
+    document.getElementById('btn-open-add-material-modal')?.click();
+  });
 }

@@ -395,10 +395,36 @@ export class QuizBankService {
   }
 
   /**
-   * Resets in-memory storage (for testing).
+   * Resets in-memory storage (for testing / admin cache refresh).
    */
   public static resetMemory(): void {
     inMemoryQuizzes.length = 0;
     inMemoryCompletedQuizIds.clear();
+  }
+
+  public static getAdminBankSummary(): {
+    totalBankQuizzes: number;
+    completedAttemptsInMemory: number;
+    items: Array<{
+      id: number | string;
+      disciplineId: number | string;
+      title: string;
+      kind: string;
+      questionsCount: number;
+      timesTaken: number;
+    }>;
+  } {
+    return {
+      totalBankQuizzes: inMemoryQuizzes.length,
+      completedAttemptsInMemory: inMemoryCompletedQuizIds.size,
+      items: inMemoryQuizzes.slice(-30).reverse().map((q) => ({
+        id: q.id,
+        disciplineId: q.disciplineId,
+        title: q.title,
+        kind: q.kind,
+        questionsCount: q.questions.length,
+        timesTaken: q.timesTaken,
+      })),
+    };
   }
 }

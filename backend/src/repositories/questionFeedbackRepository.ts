@@ -180,4 +180,31 @@ export class QuestionFeedbackRepository {
     memoryFeedbackStore.clear();
     memoryFlaggedSet.clear();
   }
+
+  public static getAdminFeedbackOverview(): {
+    totalRatedQuestions: number;
+    flaggedCount: number;
+    items: Array<{ questionId: string; likes: number; dislikes: number; isFlagged: boolean }>;
+  } {
+    const items: Array<{ questionId: string; likes: number; dislikes: number; isFlagged: boolean }> = [];
+    for (const [qId, map] of memoryFeedbackStore.entries()) {
+      let likes = 0;
+      let dislikes = 0;
+      for (const r of map.values()) {
+        if (r === "like") likes += 1;
+        else dislikes += 1;
+      }
+      items.push({
+        questionId: qId,
+        likes,
+        dislikes,
+        isFlagged: memoryFlaggedSet.has(qId) || dislikes >= this.DISLIKE_FLAG_THRESHOLD,
+      });
+    }
+    return {
+      totalRatedQuestions: items.length,
+      flaggedCount: items.filter((x) => x.isFlagged).length,
+      items: items.sort((a, b) => b.dislikes - a.dislikes),
+    };
+  }
 }
