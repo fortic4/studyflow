@@ -38,10 +38,10 @@
         </button>
 
         <!-- Student Gamification Pill Widget -->
-        <div class="student-pill" id="student-pill" title="Ваш профіль JetIQ та ігровий рівень">
+        <div class="student-pill" id="student-pill" title="Ваш профіль студента ВНТУ та ігровий рівень">
           <span class="student-avatar" aria-hidden="true">🎓</span>
-          <span class="student-name" id="student-name">Білан А. Д.</span>
-          <span class="badge-tag hide-md" id="student-group">1АКІТР-26б</span>
+          <span class="student-name" id="student-name">Студент ВНТУ</span>
+          <span class="badge-tag hide-md" id="student-group">ВНТУ</span>
           <span class="xp-badge" id="student-xp-badge">⭐ 180 XP</span>
           <span class="streak-badge hide-sm" id="student-streak-badge">🔥 3</span>
         </div>
@@ -75,7 +75,7 @@
           </p>
         </div>
 
-        <!-- Google Workspace Sign-In Button -->
+        <!-- Google Workspace Sign-In Button & Expandable VNTU Student Form -->
         <div class="google-auth-wrapper">
           <button type="button" class="btn-google" id="btn-google-login">
             <svg class="google-icon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -86,8 +86,27 @@
             </svg>
             <span>Увійти через Google (@vntu.edu.ua)</span>
           </button>
+          <div id="google-vntu-form-box" class="google-vntu-form-box" style="display: none;">
+            <div class="form-group">
+              <label for="google-vntu-email" class="form-label">Корпоративна пошта студента ВНТУ *</label>
+              <input type="email" id="google-vntu-email" class="form-input" placeholder="prizvyshche.i.b@vntu.edu.ua" />
+            </div>
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.6rem;">
+              <div class="form-group">
+                <label for="google-vntu-name" class="form-label">Ваше ПІБ</label>
+                <input type="text" id="google-vntu-name" class="form-input" placeholder="Коваленко О. І." />
+              </div>
+              <div class="form-group">
+                <label for="google-vntu-group" class="form-label">Академічна група</label>
+                <input type="text" id="google-vntu-group" class="form-input" placeholder="1АКІТР-26б" />
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary btn-block btn-sm" id="btn-google-vntu-confirm">
+              ✅ Продовжити з акаунтом @vntu.edu.ua
+            </button>
+          </div>
           <div class="google-badge-hint">
-            Рекомендовано для студентів ВНТУ (вхід в 1 клік)
+            Для студентів усіх факультетів ВНТУ (@vntu.edu.ua)
           </div>
         </div>
 
@@ -102,21 +121,20 @@
               type="text"
               id="jetiq-login-input"
               class="form-input"
-              placeholder="01-26-061"
-              value="01-26-061"
+              placeholder="Наприклад: 01-26-061"
               autocomplete="username"
               required
             />
-            <span class="form-hint">Формат: XX-XX-XXX (наприклад, 01-26-061)</span>
+            <span class="form-hint">Введіть номер вашої електронної залікової книжки JetIQ</span>
           </div>
 
           <div class="form-group">
-            <label for="jetiq-password-input" class="form-label">Пароль JetIQ (необов'язково)</label>
+            <label for="jetiq-password-input" class="form-label">Пароль JetIQ</label>
             <input
               type="password"
               id="jetiq-password-input"
               class="form-input"
-              placeholder="•••••••• (якщо вхід через Google — залиште порожнім)"
+              placeholder="Введіть пароль від кабінету JetIQ"
               autocomplete="current-password"
             />
           </div>
@@ -125,10 +143,10 @@
 
           <div class="login-actions">
             <button type="submit" class="btn btn-primary btn-block" id="btn-jetiq-login">
-              🔑 Увійти в систему JetIQ
+              🔑 Увійти через JetIQ
             </button>
             <button type="button" class="btn btn-outline btn-block" id="btn-mock-login">
-              ⚡ Швидкий вхід (Білан А. Д. · 1АКІТР-26б)
+              🚀 Ознайомчий демо-режим студента ВНТУ
             </button>
           </div>
         </form>
@@ -198,19 +216,16 @@
         <div class="section-header-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
           <div>
             <h2 id="materials-heading" class="section-title">Матеріали викладачів та лекції</h2>
-            <p class="section-desc">
-              Офіційні конспекти лекцій, слайди та методичні вказівки викладачів для студента Білана А. Д. (група 1АКІТР-26б). Читайте конспекти та вчіть флеш-картки за кожною темою.
+            <p class="section-desc" id="materials-section-desc">
+              Офіційні конспекти лекцій, слайди презентацій, методичні вказівки та силабуси викладачів ВНТУ для вашого навчального курсу.
             </p>
           </div>
           <div class="materials-header-actions" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline" id="btn-compile-all-json" title="Перевести всі матеріали поточної дисципліни у структурований JSON v2.0">
-              📦 Перевести в JSON
-            </button>
             <button type="button" class="btn btn-outline" id="btn-sync-jetiq-materials" title="Синхронізувати з навчальними журналами JetIQ VNTU">
-              🔄 Синхронізувати з JetIQ
+              🔄 Оновити з JetIQ
             </button>
-            <button type="button" class="btn btn-primary" id="btn-open-add-material-modal" title="Завантажити файл .DOCX/.PPTX/.JSON або внести матеріал">
-              ➕ Завантажити / Внести матеріал
+            <button type="button" class="btn btn-primary" id="btn-open-add-material-modal" title="Завантажити власний файл .DOCX/.PPTX або додати конспект">
+              ➕ Додати конспект / файл
             </button>
           </div>
         </div>
@@ -1225,6 +1240,105 @@
         </div>
       </div>
     </div>
+
+    <!-- PAGE 6: «Адмін-панель моніторингу та керування системою» (#/admin) -->
+    <section id="page-admin" class="app-page admin-page-section" style="display: none;" aria-labelledby="admin-heading">
+      <!-- 1. Protected Admin Login Gate -->
+      <div id="admin-login-gate" class="login-card admin-login-card">
+        <div class="login-header">
+          <span class="login-icon" aria-hidden="true">🛡️</span>
+          <h2 class="section-title" id="admin-heading">Панель адміністратора StudyFlow</h2>
+          <p class="section-desc">
+            Закритий контур моніторингу сервера, бази знань викладачів, активних сесій студентів та телеметрії API.
+          </p>
+        </div>
+        <form id="admin-login-form" class="login-form">
+          <div class="form-group">
+            <label for="admin-username-input" class="form-label"><strong>Логін адміністратора</strong></label>
+            <input type="text" id="admin-username-input" class="form-input" placeholder="Введіть унікальний логін" autocomplete="username" required />
+          </div>
+          <div class="form-group">
+            <label for="admin-password-input" class="form-label"><strong>Пароль адміністратора</strong></label>
+            <input type="password" id="admin-password-input" class="form-input" placeholder="••••••••••••" autocomplete="current-password" required />
+          </div>
+          <div id="admin-login-error" class="login-error" style="display: none;" role="alert"></div>
+          <div class="login-actions">
+            <button type="submit" class="btn btn-primary btn-block" id="btn-admin-submit">
+              🔐 Увійти в панель керування
+            </button>
+            <button type="button" class="btn btn-outline btn-block" id="btn-admin-back-student">
+              ↩ Повернутися до інтерфейсу студента
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 2. Authenticated Admin Command Center -->
+      <div id="admin-dashboard-view" class="admin-dashboard-view" style="display: none;">
+        <div class="admin-top-bar card">
+          <div>
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.25rem;">
+              <span class="card-badge">🛡️ StudyFlow Control Center</span>
+              <span class="status-badge-success" id="adm-env-badge">ONLINE</span>
+              <span class="card-badge-mini" id="adm-user-badge">admin</span>
+            </div>
+            <h2 class="section-title" style="margin:0;font-size:1.45rem;">Моніторинг та керування всією системою</h2>
+          </div>
+          <div class="admin-top-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-refresh">🔄 Оновити</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-live-toggle">⚡ Авто (5с): Вимк</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-compile-json">📦 Усі матеріали → JSON</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-reset-cache">🧹 Очистити кеш квізів/AI</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-to-student">🎓 Кабінет студента</button>
+            <button type="button" class="btn btn-logout btn-sm" id="btn-adm-logout">🚪 Вийти</button>
+          </div>
+        </div>
+
+        <!-- 8 Live Telemetry KPI Cards -->
+        <div class="admin-kpi-grid" id="admin-kpi-grid"></div>
+
+        <!-- System Services Health Strip -->
+        <div class="card admin-services-strip" id="admin-services-strip"></div>
+
+        <!-- Two-Column Management Tables: Active Sessions / Results & Teacher Materials -->
+        <div class="admin-panels-grid">
+          <div class="card admin-panel-card">
+            <div class="results-chart-header">
+              <h3 class="results-chart-title">👥 Активні сесії студентів та останні дії</h3>
+              <span class="card-badge-mini" id="adm-sessions-count-pill">0 сесій</span>
+            </div>
+            <div id="adm-sessions-body" class="admin-scroll-box"></div>
+          </div>
+
+          <div class="card admin-panel-card">
+            <div class="results-chart-header">
+              <h3 class="results-chart-title">📚 Керування матеріалами та JSON-моделями</h3>
+              <button type="button" class="btn btn-primary btn-xs" id="btn-adm-add-material">➕ Завантажити файл</button>
+            </div>
+            <div id="adm-materials-body" class="admin-scroll-box"></div>
+          </div>
+        </div>
+
+        <!-- Two-Column: Shared Quiz Bank / Flagged Questions & Live API Audit Log -->
+        <div class="admin-panels-grid">
+          <div class="card admin-panel-card">
+            <div class="results-chart-header">
+              <h3 class="results-chart-title">🎯 Спільний банк квізів та скарги на питання (👍/👎)</h3>
+              <span class="card-badge-mini" id="adm-bank-count-pill">0 варіантів</span>
+            </div>
+            <div id="adm-quizbank-body" class="admin-scroll-box"></div>
+          </div>
+
+          <div class="card admin-panel-card">
+            <div class="results-chart-header">
+              <h3 class="results-chart-title">📡 Живий журнал подій та API-запитів</h3>
+              <span class="card-badge-mini" id="adm-events-count-pill">Live</span>
+            </div>
+            <div id="adm-events-body" class="admin-scroll-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Mobile Sticky Bottom Tab Navigation (visible <= 860px) -->
@@ -1261,8 +1375,9 @@
         <p><strong>StudyFlow</strong> — Система інтелектуального тестування студентів Вінницького національного технічного університету.</p>
         <p class="footer-meta">Автоматизація контролю знань, адаптивне повторення SM-2 та спільний банк тестових питань за матеріалами кафедр ВНТУ.</p>
       </div>
-      <div class="footer-copy">
-        &copy; 2026 StudyFlow. Всі права захищено.
+      <div class="footer-copy" style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;">
+        <span>&copy; 2026 StudyFlow ВНТУ.</span>
+        <a href="#/admin" id="btn-open-admin-panel" class="admin-footer-link" title="Вхід у панель адміністратора системи">🛡️ Адмін-панель</a>
       </div>
     </div>
   </footer>
