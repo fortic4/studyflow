@@ -671,23 +671,99 @@ export class AiService {
     return cards;
   }
 
+  private static readonly SUBSTANTIVE_MOCK_BANK: Array<{
+    q: string;
+    opts: [string, string, string, string];
+    correctIdx: number;
+    exp: string;
+  }> = [
+    {
+      q: "Яку асимптотичну складність у середньому має операція пошуку за ключем у хеш-таблиці?",
+      opts: ["O(1)", "O(n²)", "O(2^n)", "O(n!)"],
+      correctIdx: 0,
+      exp: "Завдяки обчисленню хеш-функції індекс комірки визначається за константний час O(1).",
+    },
+    {
+      q: "Який підхід гарантує захист реляційної СКБД від атак типу SQL Injection?",
+      opts: ["Конкатенація рядків запиту", "Параметризовані запити (Prepared Statements)", "Вимкнення зовнішніх ключів", "Використання курсорів"],
+      correctIdx: 1,
+      exp: "Параметризовані запити відокремлюють SQL-команду від значень параметрів користувача.",
+    },
+    {
+      q: "Яка послідовність пакетів встановлює надійне з'єднання в протоколі TCP (3-Way Handshake)?",
+      opts: ["FIN → ACK → RST", "GET → 200 OK → ACK", "SYN → SYN-ACK → ACK", "UDP → ICMP → ARP"],
+      correctIdx: 2,
+      exp: "Клієнт надсилає SYN, сервер відповідає SYN-ACK, а клієнт завершує рукостискання пакетом ACK.",
+    },
+    {
+      q: "За якої умови система лінійних алгебраїчних рівнянь (СЛАР) є сумісною за теоремою Кронекера–Капеллі?",
+      opts: ["det(A) = 0", "Ранг основної матриці дорівнює рангу розширеної матриці", "Кількість рівнянь перевищує 10", "Усі коефіцієнти додатні"],
+      correctIdx: 1,
+      exp: "СЛАР має хоча б один розв'язок тоді й лише тоді, коли rank(A) = rank(A|B).",
+    },
+    {
+      q: "Який HTTP-код статусу сигналізує про успішне створення нового ресурсу на сервері?",
+      opts: ["201 Created", "304 Not Modified", "401 Unauthorized", "502 Bad Gateway"],
+      correctIdx: 0,
+      exp: "Код 201 Created повертається після успішного POST-запиту, який створив новий запис.",
+    },
+    {
+      q: "Яка властивість транзакції ACID гарантує повний відкат змін у разі збою однієї з операцій?",
+      opts: ["Durability", "Isolation", "Atomicity (Атомарність)", "Sharding"],
+      correctIdx: 2,
+      exp: "Атомарність забезпечує принцип «все або нічого» під час виконання транзакції.",
+    },
+    {
+      q: "Яка складова ПІД-регулятора відповідає за усунення усталеної (статичної) похибки регулювання?",
+      opts: ["Пропорційна (P)", "Інтегральна (I)", "Диференціальна (D)", "Релейна"],
+      correctIdx: 1,
+      exp: "Інтегральна ланка накопичує похибку в часі до повного вирівнювання виходу із заданою уставкою.",
+    },
+    {
+      q: "Який рівень автоматизованих тестів має складати основу піраміди тестування ПЗ?",
+      opts: ["Ручні UI-тести", "Модульні тести (Unit Tests)", "Наскрізні E2E-тести", "Навантажувальні тести"],
+      correctIdx: 1,
+      exp: "Unit-тести виконуються найшвидше та локалізують дефект на рівні конкретної функції або класу.",
+    },
+    {
+      q: "Який алгоритм сортування забезпечує гарантовану часову складність O(n log n) у найгіршому випадку?",
+      opts: ["Bubble Sort", "Selection Sort", "Merge Sort (Сортування злиттям)", "BogoSort"],
+      correctIdx: 2,
+      exp: "Merge Sort рекурсивно ділить масив навпіл і зливає відсортовані частини за O(n log n).",
+    },
+    {
+      q: "Скільки робочих IP-адрес для вузлів (хостів) доступно в мережі IPv4 з маскою /24?",
+      opts: ["256", "254", "128", "510"],
+      correctIdx: 1,
+      exp: "Із 256 адрес дві зарезервовані: адреса мережі та широкомовна адреса (broadcast), тому 256 − 2 = 254.",
+    },
+    {
+      q: "Який оператор SQL фільтрує згруповані рядки за результатом агрегатної функції COUNT() або SUM()?",
+      opts: ["WHERE", "ORDER BY", "HAVING", "LIMIT"],
+      correctIdx: 2,
+      exp: "Оператор HAVING застосовується після GROUP BY для фільтрації агрегованих значень.",
+    },
+    {
+      q: "Яка вимога визначає перебування реляційної таблиці у третій нормальній формі (3NF)?",
+      opts: ["Відсутність транзитивних залежностей неключових атрибутів від первинного ключа", "Відсутність первинного ключа", "Зберігання JSON у всіх колонках", "Дублювання зовнішніх ключів"],
+      correctIdx: 0,
+      exp: "У 3NF кожен неключовий атрибут залежить безпосередньо й виключно від первинного ключа.",
+    },
+  ];
+
   /**
    * Deterministic mock questions generator for development and testing without paid API credentials.
    */
   public static generateMockQuizQuestions(topic: string, count: number): QuizQuestion[] {
     const questions: QuizQuestion[] = [];
-    for (let i = 1; i <= count; i++) {
+    for (let i = 0; i < count; i++) {
+      const seed = this.SUBSTANTIVE_MOCK_BANK[i % this.SUBSTANTIVE_MOCK_BANK.length];
       questions.push({
-        id: i,
-        question: `Яке з наведених тверджень є ключовим для теми "${topic}" (Питання №${i})?`,
-        options: [
-          `Базовий концептуальний принцип №${i} за дисципліною ВНТУ`,
-          `Альтернативний побічний процес, що не стосується теми`,
-          `Застаріла версія протоколу, яка більше не використовується`,
-          `Випадкове некоректне твердження`,
-        ],
-        correctOptionIndex: 0,
-        explanation: `Правильною відповіддю є перший варіант, оскільки він безпосередньо розкриває теоретичні положення теми "${topic}".`,
+        id: i + 1,
+        question: seed.q,
+        options: [...seed.opts],
+        correctOptionIndex: seed.correctIdx,
+        explanation: `${seed.exp} (${topic})`,
       });
     }
     return questions;
@@ -880,21 +956,41 @@ export class AiService {
     contextSnippet: string
   ): LectureQuizQuestion[] {
     const questions: LectureQuizQuestion[] = [];
-    const contextPreview = contextSnippet ? contextSnippet.substring(0, 150).replace(/\n/g, " ") : `Матеріали курсу ${courseId}`;
+    const cleanSource = contextSnippet
+      ? contextSnippet.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 20)?.slice(0, 110) || `Курс ${courseId}`
+      : `Курс ${courseId}`;
 
-    for (let i = 1; i <= count; i++) {
+    // Extract direct definitions from contextSnippet first if present
+    const defLines = (contextSnippet || "")
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[-•*▪\d.)\s]+/, "").trim())
+      .map((l) => l.match(/^([A-Za-zА-Яа-яІіЇїЄєҐґ0-9/()\-+ ]{3,48})\s*(?:—|–|:|\s-\s)\s*(.{20,200})$/))
+      .filter((m): m is RegExpMatchArray => Boolean(m));
+
+    for (let i = 0; i < defLines.length && questions.length < count; i++) {
+      const term = defLines[i][1].trim();
+      const def = defLines[i][2].trim();
+      const seed = this.SUBSTANTIVE_MOCK_BANK[i % this.SUBSTANTIVE_MOCK_BANK.length];
       questions.push({
-        id: i,
-        question: `Згідно з матеріалами лекції курсу "${courseId}", яке твердження є ключовим для теми "${topic}" (Питання №${i})?`,
-        options: [
-          `Ключовий принцип лекції №${i}: фундаментальна основа курсу ВНТУ`,
-          `Альтернативна гіпотеза, яка спростована в лекційному матеріалі`,
-          `Метод, що використовується виключно в застарілих системах`,
-          `Нерелевантне твердження для поточної теми`,
-        ],
+        id: questions.length + 1,
+        question: `Яке визначення правильно розкриває сутність поняття «${term}»?`,
+        options: [def, seed.opts[1], seed.opts[2], seed.opts[3]],
         correctOptionIndex: 0,
-        explanation: `Правильна відповідь: перший варіант. Він ґрунтується на положеннях лекційного конспекту кафедри.`,
-        sourceQuote: `Цитата з лекції: "${contextPreview.substring(0, 80)}..."`,
+        explanation: `«${term}» — ${def}`,
+        sourceQuote: `${term}: ${def.slice(0, 95)}`,
+        topic,
+      });
+    }
+
+    for (let i = 0; questions.length < count; i++) {
+      const seed = this.SUBSTANTIVE_MOCK_BANK[i % this.SUBSTANTIVE_MOCK_BANK.length];
+      questions.push({
+        id: questions.length + 1,
+        question: seed.q,
+        options: [...seed.opts],
+        correctOptionIndex: seed.correctIdx,
+        explanation: seed.exp,
+        sourceQuote: cleanSource,
         topic,
       });
     }
@@ -1246,16 +1342,16 @@ export class AiService {
       return null;
     }
 
-    const validatedCount = Math.max(1, Math.min(25, Math.floor(params.count) || 5));
+    const validatedCount = Math.max(10, Math.min(25, Math.floor(params.count) || 10));
     const systemPrompt = [
-      "Ти — досвідчений викладач ВНТУ та автор інтерактивних тестів.",
-      `Згенеруй рівно ${validatedCount} якісних тестових питань з вибором однієї правильної відповіді на основі наданих матеріалів викладачів.`,
+      "Ти — досвідчений викладач ВНТУ та автор інтерактивних екзаменаційних тестів.",
+      `Згенеруй рівно ${validatedCount} змістовних предметних тестових питань з вибором однієї правильної відповіді безпосередньо по суті теорії, формул, алгоритмів, протоколів і правил із наданих лекцій/презентацій.`,
       "СУВОРІ ПРАВИЛА:",
       "1. Відповідай ВИКЛЮЧНО валідним JSON-масивом без Markdown-огорож.",
       '2. Кожен елемент: { "id": number, "question": string, "options": string[4], "correctOptionIndex": number (0..3), "explanation": string, "sourceQuote": string, "topic": string }.',
-      "3. Рівномірно розподіляй правильні відповіді між індексами 0, 1, 2 та 3 (НЕ став завжди 0!).",
-      "4. Усі 4 варіанти мають бути реалістичними та академічно правдоподібними (без очевидних жартів чи заглушок).",
-      "5. Пояснення має чітко аргументувати правильний варіант. Мова: українська.",
+      "3. КАТЕГОРИЧНО ЗАБОРОНЕНО ставити мета-питання на кшталт «Що було розглянуто в цій лекції?», «Яка тема згадується на слайдах?», «Згідно з цим матеріалом...». Запитуй САМІ знання предмету!",
+      "4. Рівномірно розподіляй правильні відповіді між індексами 0, 1, 2 та 3 (НЕ став завжди 0!).",
+      "5. Усі 4 варіанти мають бути реалістичними та академічно правдоподібними. Мова: українська.",
     ].join("\n");
 
     const weakNote =

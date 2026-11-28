@@ -487,13 +487,13 @@ export const createServer = () => {
           return;
         }
 
-        let count = 5;
+        let count = 10;
         if (body.count !== undefined) {
           const parsedCount = Number(body.count);
-          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 20) {
+          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 25) {
             sendJsonResponse(res, 400, {
               error: "Bad Request",
-              message: "Параметр 'count' повинен бути числом від 1 до 20",
+              message: "Параметр 'count' повинен бути числом від 1 до 25",
             });
             return;
           }
@@ -541,13 +541,13 @@ export const createServer = () => {
           return;
         }
 
-        let count = 5;
+        let count = 10;
         if (body.count !== undefined) {
           const parsedCount = Number(body.count);
-          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 20) {
+          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 25) {
             sendJsonResponse(res, 400, {
               error: "Bad Request",
-              message: "Параметр 'count' повинен бути числом від 1 до 20",
+              message: "Параметр 'count' повинен бути числом від 1 до 25",
             });
             return;
           }
@@ -788,13 +788,13 @@ export const createServer = () => {
           return;
         }
 
-        let count = 5;
+        let count = 10;
         if (body.count !== undefined) {
           const parsedCount = Number(body.count);
-          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 20) {
+          if (Number.isNaN(parsedCount) || parsedCount < 1 || parsedCount > 25) {
             sendJsonResponse(res, 400, {
               error: "Bad Request",
-              message: "Параметр 'count' повинен бути числом від 1 до 20",
+              message: "Параметр 'count' повинен бути числом від 1 до 25",
             });
             return;
           }
