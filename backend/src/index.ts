@@ -27,6 +27,7 @@ import { TeacherMaterialsRepository } from "./repositories/teacherMaterialsRepos
 import { JetIqMaterialSyncService } from "./services/jetiqMaterialSyncService";
 import { MaterialAnalysisService } from "./services/materialAnalysisService";
 import { DisciplineKnowledgeAnalyzer } from "./services/disciplineKnowledgeAnalyzer";
+import { MaterialJsonCompilerService } from "./services/materialJsonCompilerService";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -341,6 +342,7 @@ export const createServer = () => {
             teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
             cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
             reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
+            controlQuestions: typeof body.controlQuestions === "string" ? body.controlQuestions : undefined,
             conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
             attachments: Array.isArray(body.attachments) ? (body.attachments as any) : undefined,
           });
@@ -434,6 +436,7 @@ export const createServer = () => {
             teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
             cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
             reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
+            controlQuestions: typeof body.controlQuestions === "string" ? body.controlQuestions : undefined,
             conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
             attachments: Array.isArray(body.attachments)
               ? (body.attachments as Array<{ caption: string; dataBase64: string }>)
@@ -967,9 +970,13 @@ export const createServer = () => {
          QUIZ SYSTEM PIVOT (SPRINT 4): Auth, Subjects, Bank, Quiz Runner, Gamification
          ========================================================================== */
 
+      const reqSessionToken =
+        (typeof req.headers["x-studyflow-session"] === "string" && req.headers["x-studyflow-session"].trim()) ||
+        undefined;
+
       // TASK-Q-01 / Q-02: Authenticated student profile
       if (method === "GET" && cleanUrl === "/api/auth/me") {
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
         const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
         sendJsonResponse(res, 200, {
           authenticated: true,
@@ -1022,9 +1029,11 @@ export const createServer = () => {
             profile = JetiqAuthService.getStudentProfile(studentId);
           }
 
+          const sessionToken = JetiqAuthService.issueSessionToken(profile);
           const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
+            sessionToken,
             student: profile,
             game: {
               ...studentGameState,
@@ -1052,6 +1061,7 @@ export const createServer = () => {
 
       // TASK-Q-01: Logout
       if (method === "POST" && cleanUrl === "/api/auth/logout") {
+        JetiqAuthService.revokeToken(reqSessionToken);
         JetiqAuthService.logout();
         sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" });
         return;
@@ -1082,10 +1092,12 @@ export const createServer = () => {
             body.photoUrl
           );
 
+          const sessionToken = JetiqAuthService.issueSessionToken(profile);
           const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
             authMethod: "google",
+            sessionToken,
             student: profile,
             game: {
               ...studentGameState,
@@ -1105,7 +1117,7 @@ export const createServer = () => {
 
       // TASK-Q-06: Get subjects sorted from lowest score first (weakest first!)
       if (method === "GET" && cleanUrl === "/api/subjects") {
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
         sendJsonResponse(res, 200, {
           semester: profile.semester,
           groupName: profile.groupName,
@@ -1296,11 +1308,185 @@ export const createServer = () => {
           keyPoints: Array.isArray(body.keyPoints) ? body.keyPoints.map(String) : [String(body.topic)],
         });
 
+        const compiledJson = await MaterialJsonCompilerService.compileMaterialToJson(newMaterial, true);
+
         sendJsonResponse(res, 201, {
           success: true,
-          message: "Матеріал успішно внесено до бази даних",
+          message: "Матеріал успішно внесено до бази даних та перетворено у структурований JSON",
           material: newMaterial,
+          compiledJson,
         });
+        return;
+      }
+
+      // Upload teacher material file (.docx, .pptx, .txt, .md, .json) -> extract -> ingest -> compile to Canonical JSON!
+      if (method === "POST" && cleanUrl === "/api/materials/upload-file") {
+        const body = await parseJsonBody<{
+          fileName?: string;
+          dataBase64?: string;
+          disciplineId?: string;
+          disciplineTitle?: string;
+          type?: "lecture" | "presentation" | "guideline" | "syllabus";
+          teacher?: string;
+          title?: string;
+          topic?: string;
+          sourceUrl?: string;
+        }>(req);
+
+        if (!body.fileName || !body.dataBase64) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Обов'язкові поля для завантаження файлу: fileName та dataBase64",
+          });
+          return;
+        }
+
+        const extracted = MaterialJsonCompilerService.extractContentFromUploadedFile({
+          fileName: String(body.fileName),
+          dataBase64: String(body.dataBase64),
+        });
+
+        if (!extracted.extractedText || extracted.extractedText.length < 15) {
+          sendJsonResponse(res, 400, {
+            error: "Bad Request",
+            message: "Не вдалося витягнути текстовий вміст із завантаженого файлу",
+          });
+          return;
+        }
+
+        const cleanBaseName = String(body.fileName).replace(/\.(docx?|pptx?|txt|md|json|csv)$/i, "").trim();
+        const discId = body.disciplineId ? String(body.disciplineId) : "disc_prog";
+        const matchedDisc = JetiqAuthService.getDisciplineById(discId);
+        const resolvedTitle = (body.title && body.title.trim()) || cleanBaseName || "Завантажений матеріал викладача";
+        const resolvedTopic = (body.topic && body.topic.trim()) || resolvedTitle;
+        const resolvedTeacher = (body.teacher && body.teacher.trim()) || matchedDisc?.teacher || "Викладач ВНТУ";
+        const resolvedType = body.type || extracted.detectedType;
+
+        const firstLines = extracted.extractedText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => l.length > 15);
+
+        const newMaterial = await JetIqMaterialSyncService.ingestMaterial({
+          disciplineId: discId,
+          disciplineTitle: body.disciplineTitle || matchedDisc?.title,
+          title: resolvedTitle,
+          type: resolvedType,
+          teacher: resolvedTeacher,
+          topic: resolvedTopic,
+          pagesOrSlides: extracted.pagesOrSlidesLabel,
+          sourceUrl: body.sourceUrl || undefined,
+          summary: firstLines[0]?.slice(0, 220) || resolvedTopic,
+          content: extracted.extractedText,
+          keyPoints: firstLines.slice(0, 4).map((l) => l.slice(0, 140)),
+        });
+
+        const compiledJson = await MaterialJsonCompilerService.compileMaterialToJson(newMaterial, true);
+
+        sendJsonResponse(res, 201, {
+          success: true,
+          message: `Файл «${body.fileName}» оброблено, збережено та конвертовано у JSON (${compiledJson?.stats.modulesCount || 1} блоків, ${compiledJson?.stats.quizQuestionsCount || 0} питань)`,
+          material: newMaterial,
+          compiledJson,
+        }, req);
+        return;
+      }
+
+      // Batch compile teacher materials into Canonical JSON v2.0: POST /api/materials/compile-json
+      if (method === "POST" && cleanUrl === "/api/materials/compile-json") {
+        const body = await parseJsonBody<{ disciplineId?: string; materialId?: string; forceRefresh?: boolean }>(req);
+        if (body.materialId) {
+          const compiled = await MaterialJsonCompilerService.compileMaterialToJson(
+            String(body.materialId),
+            Boolean(body.forceRefresh)
+          );
+          if (!compiled) {
+            sendJsonResponse(res, 404, { error: "Not Found", message: "Матеріал не знайдено" });
+            return;
+          }
+          sendJsonResponse(res, 200, { success: true, compiledJson: compiled }, req);
+          return;
+        }
+
+        const batchSummary = await MaterialJsonCompilerService.compileDisciplineMaterialsBatch(body.disciplineId);
+        sendJsonResponse(res, 200, {
+          success: true,
+          ...batchSummary,
+        }, req);
+        return;
+      }
+
+      // Get / Export Canonical JSON v2.0 of a specific TeacherMaterial: GET /api/materials/:id/json
+      const materialJsonMatch = cleanUrl.match(/^\/api\/materials\/([^/]+)\/json$/);
+      if (method === "GET" && materialJsonMatch) {
+        const matId = decodeURIComponent(materialJsonMatch[1]);
+        const forceRefresh = reqUrl.searchParams.get("refresh") === "true";
+        const isDownload = reqUrl.searchParams.get("download") === "1";
+
+        const compiled = await MaterialJsonCompilerService.compileMaterialToJson(matId, forceRefresh);
+        if (!compiled) {
+          sendJsonResponse(res, 404, {
+            error: "Not Found",
+            message: `Матеріал '${matId}' не знайдено для JSON-компіляції`,
+          });
+          return;
+        }
+
+        if (isDownload) {
+          const prettyBuf = Buffer.from(JSON.stringify(compiled, null, 2), "utf-8");
+          const asciiSafe = matId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
+          setCorsHeaders(res);
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="StudyFlow_${asciiSafe}.json"`,
+            "Content-Length": prettyBuf.length,
+          });
+          res.end(prettyBuf);
+          return;
+        }
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          compiledJson: compiled,
+        }, req);
+        return;
+      }
+
+      // Parse an uploaded Lab Guideline (.docx / .txt / .json) into a structured JSON Lab Template for #/reports
+      if (method === "POST" && cleanUrl === "/api/reports/parse-guideline-json") {
+        const body = await parseJsonBody<{ fileName?: string; dataBase64?: string; discipline?: string }>(req);
+        if (!body.fileName || !body.dataBase64) {
+          sendJsonResponse(res, 400, { error: "Bad Request", message: "Потрібні fileName та dataBase64" });
+          return;
+        }
+
+        const extracted = MaterialJsonCompilerService.extractContentFromUploadedFile({
+          fileName: String(body.fileName),
+          dataBase64: String(body.dataBase64),
+        });
+
+        const tempMat: import("./services/jetiqAuthService").TeacherMaterial = {
+          id: `guideline_tmp_${Date.now()}`,
+          disciplineId: "disc_prog",
+          disciplineTitle: body.discipline || "Дисципліна ВНТУ",
+          title: String(body.fileName).replace(/\.(docx?|pptx?|txt|md|json)$/i, ""),
+          type: "guideline",
+          typeLabel: "Методичні вказівки",
+          teacher: "Викладач кафедри",
+          semester: "Поточний семестр",
+          topic: String(body.fileName).replace(/\.(docx?|pptx?|txt|md|json)$/i, ""),
+          pagesOrSlides: extracted.pagesOrSlidesLabel,
+          summary: extracted.extractedText.slice(0, 200),
+          content: extracted.extractedText,
+          keyPoints: [],
+        };
+
+        const compiled = await MaterialJsonCompilerService.compileMaterialToJson(tempMat, true);
+        sendJsonResponse(res, 200, {
+          success: true,
+          labTemplate: compiled?.labTemplate,
+          compiledJson: compiled,
+        }, req);
         return;
       }
 

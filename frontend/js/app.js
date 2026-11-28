@@ -53,6 +53,30 @@ let API_BASE_URL = (() => {
   return '';
 })();
 
+// Transparent per-student session token header injector for multi-user cloud deployments + PWA Service Worker
+(() => {
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const token = localStorage.getItem('studyflow_session_token');
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    const isApiCall = urlStr.includes('/api/') || urlStr.endsWith('/health');
+    if (token && isApiCall) {
+      const headers = new Headers(init.headers || {});
+      if (!headers.has('X-StudyFlow-Session')) {
+        headers.set('X-StudyFlow-Session', token);
+      }
+      return nativeFetch(input, { ...init, headers });
+    }
+    return nativeFetch(input, init);
+  };
+
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    });
+  }
+})();
+
 /* ==========================================================================
    1. Toast Notifications & Utilities
    ========================================================================== */
@@ -246,7 +270,24 @@ async function loadSubjects() {
         populateReportDisciplines(data.subjects);
       }
 
-      // Auto-load initial quiz for the weakest subject if not yet prepared
+      // Auto-load initial quiz for the weakest subject (or shared URL ?subject=...&topic=...)
+      try {
+        const qp = new URLSearchParams(window.location.search);
+        const sharedSubj = qp.get('subject');
+        const sharedTopic = qp.get('topic');
+        if (sharedSubj && !window.__sfSharedHandled) {
+          window.__sfSharedHandled = true;
+          const targetSubj = data.subjects.find((s) => s.id === sharedSubj) || data.subjects[0];
+          if (sharedTopic) {
+            navigateToPage('page-prep');
+            launchSubjectTopicQuiz(targetSubj.id, targetSubj.title, sharedTopic);
+            return;
+          }
+          prepareSubjectQuiz(targetSubj.id, targetSubj.title, true);
+          return;
+        }
+      } catch {}
+
       if (!cachedPreparedQuizzes) {
         prepareSubjectQuiz(data.subjects[0].id, data.subjects[0].title, false);
       }
@@ -1250,7 +1291,7 @@ async function handleSm2Review(quality) {
     // Push copy to end of current session
     cardDeck.push({ ...card, category: 'Повторення' });
   } else if (quality === 2) {
-    // "Важко" (1 день)
+    // "Важко" (1 день — або повтор у кінці колоди в режимі Експрес-заліку!)
     StudyFlowSound.hard();
     awardedXp = 10;
     sessionXp += awardedXp;
@@ -1258,7 +1299,12 @@ async function handleSm2Review(quality) {
 
     cardBox?.classList.add('card-glow-pulse');
     setTimeout(() => cardBox?.classList.remove('card-glow-pulse'), 600);
-    showToast('🟡 Позначено як складне. Інтервал SM-2: 1 день (+10 XP)', 'info', 2200);
+    if (window.__isCramMode) {
+      cardDeck.push({ ...card, category: 'Експрес-залік' });
+      showToast('⚡ Режим заліку: картку повернуто в кінець колоди до впевненого засвоєння (+10 XP)', 'warning', 2200);
+    } else {
+      showToast('🟡 Позначено як складне. Інтервал SM-2: 1 день (+10 XP)', 'info', 2200);
+    }
   } else if (quality === 3) {
     // "Добре" (3 дні)
     StudyFlowSound.good();
@@ -1711,6 +1757,19 @@ function initPrepModule() {
   const filterHardBtn = document.getElementById('fc-filter-hard-btn');
   filterHardBtn?.addEventListener('click', () => filterHardCards());
 
+  const cramBtn = document.getElementById('fc-cram-mode-btn');
+  cramBtn?.addEventListener('click', () => {
+    window.__isCramMode = !window.__isCramMode;
+    cramBtn.classList.toggle('btn-primary', Boolean(window.__isCramMode));
+    showToast(
+      window.__isCramMode
+        ? '⚡ Режим «Експрес-залік» увімкнено: картки на «Знову» і «Важко» крутитимуться до 100% засвоєння!'
+        : '📚 Стандартний режим інтервального повторення SM-2 відновлено',
+      window.__isCramMode ? 'success' : 'info',
+      2800
+    );
+  });
+
   const ankiBtn = document.getElementById('fc-export-anki-btn');
   ankiBtn?.addEventListener('click', () => exportAnkiCsv());
 
@@ -1780,6 +1839,22 @@ function initPrepModule() {
   // Quiz New Variant Button
   document.getElementById('btn-quiz-new-variant')?.addEventListener('click', () => {
     prepareSubjectQuiz(currentDisciplineId, currentDisciplineTitle, false, true);
+  });
+
+  // Share Quiz Link Button
+  document.getElementById('btn-quiz-share-link')?.addEventListener('click', async () => {
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const qs = new URLSearchParams({ subject: currentDisciplineId });
+    const selectedTopic = document.getElementById('prep-topic-dropdown')?.value || '';
+    if (selectedTopic) qs.set('topic', selectedTopic);
+    const shareUrl = `${base}?${qs.toString()}#/prep`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      StudyFlowSound.good();
+      showToast('🔗 Пряме посилання на квіз скопійовано в буфер обміну!', 'success', 2600);
+    } catch {
+      window.prompt('Скопіюйте посилання для одногрупників:', shareUrl);
+    }
   });
 
   // Exit Material Quiz back to full discipline quiz
@@ -2159,8 +2234,9 @@ async function handleJetIQLogin(login, password) {
       throw new Error(data.message || 'Невірний логін або пароль');
     }
 
-    // Persist login state
+    // Persist login state & isolated session token
     localStorage.setItem('studyflow_logged_in', 'true');
+    if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
 
     if (data.student) {
       localStorage.setItem('studyflow_user', JSON.stringify(data.student));
@@ -2230,8 +2306,9 @@ async function handleGoogleLogin(email, name, photoUrl) {
       throw new Error(data.message || 'Помилка авторизації Google');
     }
 
-    // Persist login state
+    // Persist login state & isolated session token
     localStorage.setItem('studyflow_logged_in', 'true');
+    if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
 
     if (data.student) {
       localStorage.setItem('studyflow_user', JSON.stringify(data.student));
@@ -2284,6 +2361,7 @@ async function handleMockLogin() {
     const data = await res.json();
 
     localStorage.setItem('studyflow_logged_in', 'true');
+    if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
     if (data.student) {
       localStorage.setItem('studyflow_user', JSON.stringify(data.student));
       updateStudentUI(data.student, data.game);
@@ -2336,6 +2414,7 @@ function initLoginForm() {
   logoutBtn?.addEventListener('click', async () => {
     localStorage.removeItem('studyflow_logged_in');
     localStorage.removeItem('studyflow_user');
+    localStorage.removeItem('studyflow_session_token');
     try {
       await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
     } catch {}
@@ -3091,10 +3170,11 @@ async function downloadGeneratedReport(format = 'docx') {
   const theme = document.getElementById('rep-theme')?.value?.trim();
   const goal = document.getElementById('rep-goal')?.value?.trim();
   const reportContent = document.getElementById('rep-content')?.value?.trim();
+  const controlQuestions = document.getElementById('rep-control-questions')?.value?.trim();
   const conclusion = document.getElementById('rep-conclusion')?.value?.trim();
 
   if (!discipline || !theme || !goal || !studentName || !groupName) {
-    showToast('Будь ласка, заповніть дисципліну, тему, мету, ПІБ та групу (або натисніть «Автозаповнити чернетку з ШІ»)', 'warning', 3500);
+    showToast('Будь ласка, заповніть дисципліну, тему, мету, ПІБ та групу (або натисніть «Авточернетка з ШІ»)', 'warning', 3500);
     return;
   }
 
@@ -3123,6 +3203,7 @@ async function downloadGeneratedReport(format = 'docx') {
         theme,
         goal,
         reportContent: reportContent || undefined,
+        controlQuestions: controlQuestions || undefined,
         conclusion: conclusion || undefined,
         attachments: reportAttachments.map((a) => ({
           name: a.name,
@@ -3183,8 +3264,86 @@ function initReportsModule() {
     if (found) applyReportDisciplineSelection(found);
   });
 
-  form.addEventListener('input', syncReportTitlePreview);
+  // Restore auto-saved draft from localStorage
+  const DRAFT_KEY = 'studyflow_lab_draft_v1';
+  try {
+    const savedDraft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (savedDraft) {
+      ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && savedDraft[id] && !el.value) el.value = savedDraft[id];
+      });
+    }
+  } catch {}
+
+  const persistReportDraft = () => {
+    syncReportTitlePreview();
+    try {
+      const snap = {};
+      ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
+        snap[id] = document.getElementById(id)?.value || '';
+      });
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(snap));
+    } catch {}
+  };
+
+  form.addEventListener('input', persistReportDraft);
   syncReportTitlePreview();
+
+  // Import Lab Guideline File (.DOCX / .TXT / .JSON) -> Compile to JSON -> Auto-fill form!
+  const importGuidelineBtn = document.getElementById('btn-rep-import-guideline');
+  const guidelineFileInput = document.getElementById('rep-guideline-file-input');
+  importGuidelineBtn?.addEventListener('click', () => guidelineFileInput?.click());
+  guidelineFileInput?.addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    guidelineFileInput.value = '';
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const orig = importGuidelineBtn.textContent;
+      importGuidelineBtn.disabled = true;
+      importGuidelineBtn.textContent = '⏳ JSON-парсинг методички...';
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/reports/parse-guideline-json`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name,
+            dataBase64: String(reader.result || ''),
+            discipline: document.getElementById('rep-discipline-input')?.value || '',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Помилка обробки файлу методички');
+
+        const lt = data.labTemplate;
+        if (lt) {
+          if (lt.labNumber) document.getElementById('rep-lab-number').value = String(lt.labNumber);
+          if (lt.theme) document.getElementById('rep-theme').value = lt.theme;
+          if (lt.goal) document.getElementById('rep-goal').value = lt.goal;
+          if (Array.isArray(lt.tasks) && lt.tasks.length > 0) {
+            document.getElementById('rep-content').value = lt.tasks
+              .map((t, i) => `Завдання ${i + 1}.\n${t}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
+              .join('\n\n');
+          }
+          if (Array.isArray(lt.controlQuestions) && lt.controlQuestions.length > 0) {
+            document.getElementById('rep-control-questions').value = lt.controlQuestions
+              .map((qa, i) => `${i + 1}. ${qa.question}\n${qa.answer}`)
+              .join('\n\n');
+          }
+        }
+        persistReportDraft();
+        StudyFlowSound.easy();
+        showToast(`📦 Методичку «${file.name}» переведено в JSON та підставлено у звіт!`, 'success', 3200);
+      } catch (err) {
+        showToast(`❌ ${err.message}`, 'error');
+      } finally {
+        importGuidelineBtn.disabled = false;
+        importGuidelineBtn.textContent = orig;
+      }
+    };
+    reader.readAsDataURL(file);
+  });
 
   // AI Draft Auto-Fill button (TASK-S2-04)
   const aiBtn = document.getElementById('btn-rep-ai-draft');
@@ -3292,7 +3451,10 @@ function initReportsModule() {
     document.getElementById('rep-ai-notes').value = '';
     document.getElementById('rep-goal').value = '';
     document.getElementById('rep-content').value = '';
+    const cqEl = document.getElementById('rep-control-questions');
+    if (cqEl) cqEl.value = '';
     document.getElementById('rep-conclusion').value = '';
+    localStorage.removeItem('studyflow_lab_draft_v1');
     reportAttachments = [];
     renderReportAttachments();
     syncReportTitlePreview();
@@ -3380,6 +3542,13 @@ function initMaterialsModule() {
         return;
       }
 
+      const jsonBtn = e.target.closest('.btn-json-material');
+      if (jsonBtn) {
+        const matId = jsonBtn.getAttribute('data-material-id');
+        if (matId) openMaterialReader(matId, 'json');
+        return;
+      }
+
       const quizBtn = e.target.closest('.btn-quiz-material');
       if (quizBtn) {
         const matId = quizBtn.getAttribute('data-material-id');
@@ -3432,9 +3601,12 @@ function initMaterialsModule() {
     });
   }
 
-  // Footer Analyze button
+  // Footer Analyze & JSON buttons
   document.getElementById('btn-reader-open-analysis')?.addEventListener('click', () => {
     switchReaderTab('analysis');
+  });
+  document.getElementById('btn-reader-open-json')?.addEventListener('click', () => {
+    switchReaderTab('json');
   });
 
   // Footer Start Material Quiz button
@@ -3671,6 +3843,7 @@ function renderMaterialsGrid(materials) {
       '<div class="material-actions" style="display:flex;gap:0.45rem;flex-wrap:wrap;">' +
         '<button type="button" class="btn btn-primary btn-sm btn-read-material" data-material-id="' + escapeHtml(m.id) + '">📖 Читати</button>' +
         '<button type="button" class="btn btn-outline btn-sm btn-analyze-material" data-material-id="' + escapeHtml(m.id) + '">🧠 Аналіз</button>' +
+        '<button type="button" class="btn btn-outline btn-sm btn-json-material" data-material-id="' + escapeHtml(m.id) + '" title="Перевести матеріал у структурований JSON">📦 JSON</button>' +
         '<button type="button" class="btn btn-outline btn-sm btn-quiz-material" data-material-id="' + escapeHtml(m.id) + '">🎯 Квіз</button>' +
       '</div>';
 
@@ -3725,14 +3898,124 @@ function switchReaderTab(tabName) {
   const contentPanel = document.getElementById('reader-tab-content');
   const analysisPanel = document.getElementById('reader-tab-analysis');
   const quizPanel = document.getElementById('reader-tab-quiz');
+  const jsonPanel = document.getElementById('reader-tab-json');
 
   if (contentPanel) contentPanel.style.display = tabName === 'content' ? 'block' : 'none';
   if (analysisPanel) analysisPanel.style.display = tabName === 'analysis' ? 'block' : 'none';
   if (quizPanel) quizPanel.style.display = tabName === 'quiz' ? 'block' : 'none';
+  if (jsonPanel) jsonPanel.style.display = tabName === 'json' ? 'block' : 'none';
 
   if ((tabName === 'analysis' || tabName === 'quiz') && activeReaderMaterial?.id) {
     loadMaterialAnalysis(activeReaderMaterial.id, false);
   }
+  if (tabName === 'json' && activeReaderMaterial?.id) {
+    loadMaterialJsonModel(activeReaderMaterial.id, false);
+  }
+}
+
+const materialJsonCache = new Map();
+
+async function loadMaterialJsonModel(materialId, forceRefresh = false) {
+  const jsonBody = document.getElementById('reader-json-body');
+  if (!jsonBody) return;
+
+  if (!forceRefresh && materialJsonCache.has(materialId)) {
+    renderMaterialJsonPanel(materialJsonCache.get(materialId));
+    return;
+  }
+
+  jsonBody.innerHTML =
+    '<div class="analysis-loading-state">📦 Конвертуємо матеріал викладача у валідовану структуру CanonicalMaterialJson v2.0...</div>';
+
+  try {
+    const qs = forceRefresh ? '?refresh=true' : '';
+    const res = await fetch(`${API_BASE_URL}/api/materials/${encodeURIComponent(materialId)}/json${qs}`);
+    if (!res.ok) throw new Error('Не вдалося скомпілювати JSON');
+    const data = await res.json();
+    if (!data?.compiledJson) throw new Error('Порожня JSON-модель');
+
+    materialJsonCache.set(materialId, data.compiledJson);
+    renderMaterialJsonPanel(data.compiledJson);
+  } catch (err) {
+    jsonBody.innerHTML = `<div class="analysis-loading-state" style="color:var(--color-error);">❌ Помилка JSON-обробки: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function renderMaterialJsonPanel(j) {
+  const jsonBody = document.getElementById('reader-json-body');
+  if (!jsonBody || !j) return;
+
+  const prettyStr = JSON.stringify(j, null, 2);
+
+  jsonBody.innerHTML =
+    `<div class="analysis-summary-banner" style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.85rem;">` +
+      `<div>` +
+        `<strong>📦 Структурована JSON-модель матеріалу (Schema v${escapeHtml(j.schemaVersion)})</strong>` +
+        `<div style="font-size:0.82rem;color:var(--color-text-muted);">Відбиток SHA-256: <code>${escapeHtml(j.fingerprint)}</code> · Згенеровано: ${escapeHtml((j.compiledAt || '').slice(0, 19).replace('T', ' '))}</div>` +
+      `</div>` +
+      `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">` +
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-json-copy">📋 Копіювати JSON</button>` +
+        `<button type="button" class="btn btn-primary btn-sm" id="btn-json-download">📥 Завантажити .JSON</button>` +
+        `<button type="button" class="btn btn-outline btn-sm" id="btn-json-to-report">📝 У звіт ЛР</button>` +
+      `</div>` +
+    `</div>` +
+    `<div class="json-stats-grid">` +
+      `<div class="json-stat-box"><span class="json-stat-val">${j.stats?.modulesCount || 0}</span><span class="json-stat-lbl">Змістових блоків</span></div>` +
+      `<div class="json-stat-box"><span class="json-stat-val">${j.stats?.conceptsCount || 0}</span><span class="json-stat-lbl">Понять у JSON</span></div>` +
+      `<div class="json-stat-box"><span class="json-stat-val">${j.stats?.formulasCount || 0}</span><span class="json-stat-lbl">Формул / правил</span></div>` +
+      `<div class="json-stat-box"><span class="json-stat-val">${j.stats?.quizQuestionsCount || 0}</span><span class="json-stat-lbl">Питань у квіз-банку</span></div>` +
+      `<div class="json-stat-box"><span class="json-stat-val">${(j.flashcardSeeds || []).length}</span><span class="json-stat-lbl">Насінин карток SM-2</span></div>` +
+    `</div>` +
+    `<pre class="json-code-viewer" id="json-raw-pre">${escapeHtml(prettyStr)}</pre>`;
+
+  document.getElementById('btn-json-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(prettyStr);
+      StudyFlowSound.good();
+      showToast('📋 Структурований JSON скопійовано в буфер обміну!', 'success', 2200);
+    } catch {
+      showToast('Не вдалося скопіювати JSON автоматично', 'warning');
+    }
+  });
+
+  document.getElementById('btn-json-download')?.addEventListener('click', () => {
+    window.open(`${API_BASE_URL}/api/materials/${encodeURIComponent(j.materialId)}/json?download=1`, '_blank');
+    StudyFlowSound.good();
+    showToast('📥 Завантажуємо файл JSON-моделі...', 'success', 2000);
+  });
+
+  document.getElementById('btn-json-to-report')?.addEventListener('click', () => {
+    closeReaderModal();
+    openReportStudioForDiscipline(j.metadata?.disciplineId);
+    const themeEl = document.getElementById('rep-theme');
+    const goalEl = document.getElementById('rep-goal');
+    const contentEl = document.getElementById('rep-content');
+    const cqEl = document.getElementById('rep-control-questions');
+
+    if (j.labTemplate) {
+      if (j.labTemplate.labNumber) document.getElementById('rep-lab-number').value = String(j.labTemplate.labNumber);
+      if (themeEl) themeEl.value = j.labTemplate.theme || j.metadata?.cleanTopic || '';
+      if (goalEl) goalEl.value = j.labTemplate.goal || '';
+      if (contentEl && Array.isArray(j.labTemplate.tasks)) {
+        contentEl.value = j.labTemplate.tasks
+          .map((t, i) => `Завдання ${i + 1}.\n${t}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
+          .join('\n\n');
+      }
+      if (cqEl && Array.isArray(j.labTemplate.controlQuestions)) {
+        cqEl.value = j.labTemplate.controlQuestions.map((qa, i) => `${i + 1}. ${qa.question}\n${qa.answer}`).join('\n\n');
+      }
+    } else {
+      if (themeEl) themeEl.value = j.metadata?.cleanTopic || j.metadata?.title || '';
+      if (goalEl) goalEl.value = `Дослідити основні положення теми «${j.metadata?.cleanTopic || ''}» та виконати практичну верифікацію.`;
+      if (contentEl && Array.isArray(j.modules)) {
+        contentEl.value = j.modules
+          .map((m, i) => `Завдання ${i + 1}. ${m.title}\n${m.summary}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
+          .join('\n\n');
+      }
+    }
+    syncReportTitlePreview();
+    showToast('📝 Дані з JSON-моделі матеріалу перенесено у конструктор звіту ЛР!', 'success', 2800);
+  });
 }
 
 async function loadMaterialAnalysis(materialId, forceRefresh = false) {
@@ -4131,12 +4414,116 @@ function closeReaderModal() {
    ========================================================================== */
 
 function initJetIqMaterialSyncUI() {
+  const compileAllBtn = document.getElementById('btn-compile-all-json');
   const syncBtn = document.getElementById('btn-sync-jetiq-materials');
   const openAddBtn = document.getElementById('btn-open-add-material-modal');
   const addModal = document.getElementById('add-material-modal');
   const closeAddBtn = document.getElementById('btn-close-add-material');
   const cancelAddBtn = document.getElementById('btn-cancel-add-material');
   const addForm = document.getElementById('form-add-material');
+  const fileDropzone = document.getElementById('add-mat-file-dropzone');
+  const fileInput = document.getElementById('add-mat-file-input');
+
+  // Batch-compile all materials of current discipline into Canonical JSON v2.0
+  if (compileAllBtn) {
+    compileAllBtn.addEventListener('click', async () => {
+      compileAllBtn.disabled = true;
+      const orig = compileAllBtn.textContent;
+      compileAllBtn.textContent = '⏳ Компіляція JSON...';
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/materials/compile-json`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ disciplineId: currentMaterialDiscFilter }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Помилка JSON-компіляції');
+
+        StudyFlowSound.easy();
+        showToast(
+          `📦 Успішно переведено в JSON: ${data.compiledCount} матеріалів (${data.totalModules} блоків · ${data.totalQuizQuestions} питань)!`,
+          'success',
+          3800
+        );
+        loadDisciplineAnalyticsBar(currentMaterialDiscFilter);
+      } catch (err) {
+        showToast(`❌ ${err.message}`, 'error');
+      } finally {
+        compileAllBtn.disabled = false;
+        compileAllBtn.textContent = orig;
+      }
+    });
+  }
+
+  // Fast File Upload (.DOCX, .PPTX, .TXT, .MD, .JSON) -> Extract -> Save -> Compile JSON
+  const handleUploadedTeacherFile = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const discSelect = document.getElementById('add-mat-disc');
+      const discId = discSelect ? discSelect.value : 'disc_prog';
+      const discTitle = discSelect && discSelect.selectedOptions[0] ? discSelect.selectedOptions[0].textContent : undefined;
+      const teacherVal = document.getElementById('add-mat-teacher')?.value?.trim() || undefined;
+      const titleVal = document.getElementById('add-mat-title-input')?.value?.trim() || undefined;
+
+      showToast(`📂 Обробляємо файл «${file.name}» та переводимо в JSON...`, 'info', 2500);
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/materials/upload-file`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name,
+            dataBase64: String(reader.result || ''),
+            disciplineId: discId,
+            disciplineTitle: discTitle,
+            teacher: teacherVal,
+            title: titleVal,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Помилка обробки файлу');
+
+        if (data.material) {
+          allMaterials.unshift(data.material);
+          if (data.compiledJson) materialJsonCache.set(data.material.id, data.compiledJson);
+          updateMaterialDisciplinePills(allMaterials);
+          renderFilteredMaterials();
+        }
+        if (addModal) {
+          addModal.style.display = 'none';
+          document.body.style.overflow = '';
+        }
+        StudyFlowSound.fanfare();
+        showToast(`✅ ${data.message}`, 'success', 3800);
+        if (data.material?.id) {
+          openMaterialReader(data.material.id, 'json');
+        }
+      } catch (err) {
+        showToast(`❌ ${err.message}`, 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  fileDropzone?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files[0]) handleUploadedTeacherFile(e.target.files[0]);
+    fileInput.value = '';
+  });
+  fileDropzone?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    fileDropzone.style.borderColor = 'var(--color-primary)';
+  });
+  fileDropzone?.addEventListener('dragleave', () => {
+    fileDropzone.style.borderColor = '';
+  });
+  fileDropzone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    fileDropzone.style.borderColor = '';
+    if (e.dataTransfer?.files && e.dataTransfer.files[0]) {
+      handleUploadedTeacherFile(e.dataTransfer.files[0]);
+    }
+  });
 
   // Sync with JetIQ API
   if (syncBtn) {

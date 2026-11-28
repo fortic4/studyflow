@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 export const setCorsHeaders = (res: ServerResponse): void => {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-StudyFlow-Session");
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
 };
 
@@ -43,7 +43,7 @@ export const sendJsonResponse = (
 /**
  * Parses JSON body from an incoming HTTP request stream with payload size limit.
  */
-export const parseJsonBody = <T>(req: IncomingMessage, maxBytes: number = 1024 * 1024): Promise<T> => {
+export const parseJsonBody = <T>(req: IncomingMessage, maxBytes: number = 12 * 1024 * 1024): Promise<T> => {
   return new Promise((resolve, reject) => {
     let rawBody = "";
     let receivedBytes = 0;

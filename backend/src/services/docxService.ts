@@ -27,6 +27,7 @@ export interface LabReportPayload {
   teacherName?: string;
   cityAndYear?: string;
   reportContent?: string;
+  controlQuestions?: string;
   conclusion?: string;
 }
 
@@ -67,17 +68,62 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
   // Standard font family for VNTU
   const FONT_NAME = "Times New Roman";
 
-  // Build content paragraphs for body
+  // Build content paragraphs for body (supports fenced ``` code blocks, Завдання N, Рисунок N)
   const contentParagraphs: Paragraph[] = [];
-  const contentLines = rawContent.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  const rawLines = rawContent.split(/\r?\n/);
+  let inCodeFence = false;
+  let listingCounter = 0;
 
-  for (const line of contentLines) {
-    if (/^Завдання\s+\d+/i.test(line)) {
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.startsWith("```")) {
+      if (!inCodeFence) {
+        inCodeFence = true;
+        listingCounter += 1;
+        contentParagraphs.push(
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `Лістинг ${listingCounter} – Програмна реалізація`,
+                italics: true,
+                font: FONT_NAME,
+                size: 24, // 12pt
+              }),
+            ],
+            spacing: { before: 180, after: 60 },
+          })
+        );
+      } else {
+        inCodeFence = false;
+      }
+      continue;
+    }
+
+    if (inCodeFence) {
       contentParagraphs.push(
         new Paragraph({
           children: [
             new TextRun({
-              text: line,
+              text: rawLine.replace(/\t/g, "  ") || " ",
+              font: "Courier New",
+              size: 20, // 10pt monospace code
+            }),
+          ],
+          spacing: { line: 240, after: 20 },
+          indent: { left: 360 },
+        })
+      );
+      continue;
+    }
+
+    if (!trimmed) continue;
+
+    if (/^(Завдання|Короткі теоретичні відомості|Етап)\s*\d*/i.test(trimmed)) {
+      contentParagraphs.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: trimmed,
               bold: true,
               font: FONT_NAME,
               size: 28, // 14pt
@@ -87,12 +133,12 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
           indent: { firstLine: 708 }, // 1.25 cm
         })
       );
-    } else if (/^Рисунок\s+\d+/i.test(line)) {
+    } else if (/^(Рисунок|Таблиця)\s+\d+/i.test(trimmed)) {
       contentParagraphs.push(
         new Paragraph({
           children: [
             new TextRun({
-              text: line,
+              text: trimmed,
               italics: true,
               font: FONT_NAME,
               size: 24, // 12pt caption
@@ -107,7 +153,7 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
         new Paragraph({
           children: [
             new TextRun({
-              text: line,
+              text: trimmed,
               font: FONT_NAME,
               size: 28, // 14pt
             }),
@@ -115,6 +161,88 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
           alignment: AlignmentType.JUSTIFIED,
           spacing: { line: 360, after: 120 }, // 1.5 line spacing
           indent: { firstLine: 708 }, // 1.25 cm
+        })
+      );
+    }
+  }
+
+  // Build embedded screenshot paragraphs if attachments were uploaded
+  const attachmentParagraphs: Paragraph[] = [];
+  if (Array.isArray(data.attachments) && data.attachments.length > 0) {
+    let figIdx = 1;
+    for (const att of data.attachments) {
+      try {
+        const cleanB64 = att.dataBase64.includes(",") ? att.dataBase64.split(",")[1] : att.dataBase64;
+        const imgBuf = Buffer.from(cleanB64, "base64");
+        const isJpg = imgBuf[0] === 0xff && imgBuf[1] === 0xd8;
+        attachmentParagraphs.push(
+          new Paragraph({
+            children: [
+              new ImageRun({
+                data: imgBuf,
+                transformation: {
+                  width: att.width || 440,
+                  height: att.height || 255,
+                },
+                type: isJpg ? "jpg" : "png",
+              }),
+            ],
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 200, after: 80 },
+          }),
+          new Paragraph({
+            children: [
+              new TextRun({
+                text: `Рисунок ${figIdx} – ${att.caption || "Результат виконання роботи"}`,
+                italics: true,
+                font: FONT_NAME,
+                size: 24,
+              }),
+            ],
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 220 },
+          })
+        );
+        figIdx += 1;
+      } catch {
+        // Skip malformed attachment buffer gracefully
+      }
+    }
+  }
+
+  // Build Control Questions & Answers paragraphs if provided
+  const controlQaParagraphs: Paragraph[] = [];
+  if (data.controlQuestions && data.controlQuestions.trim().length > 0) {
+    controlQaParagraphs.push(
+      new Paragraph({
+        children: [
+          new TextRun({
+            text: "Відповіді на контрольні запитання",
+            bold: true,
+            font: FONT_NAME,
+            size: 28,
+          }),
+        ],
+        alignment: AlignmentType.CENTER,
+        spacing: { before: 240, after: 160 },
+      })
+    );
+    const qaLines = data.controlQuestions.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    for (const ql of qaLines) {
+      const isQuestionLine = /^(\d+[.)]|Питання|Запитання|\?)/i.test(ql) || ql.endsWith("?");
+      controlQaParagraphs.push(
+        new Paragraph({
+          children: [
+            new TextRun({
+              text: ql,
+              bold: isQuestionLine,
+              font: FONT_NAME,
+              size: 28,
+            }),
+          ],
+          alignment: AlignmentType.JUSTIFIED,
+          indent: { firstLine: 708 },
+          spacing: { line: 360, after: 100 },
         })
       );
     }
@@ -405,8 +533,10 @@ export const buildLabReportDocxBuffer = async (data: LabReportPayload): Promise<
             spacing: { before: 180, after: 180 },
           }),
 
-          // Вміст завдань
+          // Вміст завдань, ілюстрації та контрольні запитання
           ...contentParagraphs,
+          ...attachmentParagraphs,
+          ...controlQaParagraphs,
 
           // Висновок
           new Paragraph({
