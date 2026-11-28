@@ -346,6 +346,19 @@ export const createServer = () => {
           });
 
           const filename = `report-lab${labNum}.docx`;
+          studentGameState.totalXp += 45;
+          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
+          studentResultsHistory.unshift({
+            id: `rep_${Date.now().toString().slice(-4)}`,
+            date: new Date().toISOString().slice(0, 16).replace("T", " "),
+            subjectTitle: (body.discipline as string).trim(),
+            quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.DOCX)`,
+            score: 1,
+            total: 1,
+            percentage: 100,
+            xpEarned: 45,
+            status: "passed",
+          });
           setCorsHeaders(res);
           res.writeHead(200, {
             "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -427,6 +440,19 @@ export const createServer = () => {
               : undefined,
           });
 
+          studentGameState.totalXp += 45;
+          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
+          studentResultsHistory.unshift({
+            id: `pdf_${Date.now().toString().slice(-4)}`,
+            date: new Date().toISOString().slice(0, 16).replace("T", " "),
+            subjectTitle: (body.discipline as string).trim(),
+            quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.PDF)`,
+            score: 1,
+            total: 1,
+            percentage: 100,
+            xpEarned: 45,
+            status: "passed",
+          });
           setCorsHeaders(res);
           res.writeHead(200, {
             "Content-Type": "application/pdf",
