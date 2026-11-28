@@ -142,3 +142,7 @@ test-output/
 
 # Allow coursework DOCX artifact
 !docs/course/*.docx
+
+# Runtime compiled JSON material cache
+backend/data/materials_json/
+

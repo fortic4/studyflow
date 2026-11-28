@@ -5629,3 +5629,51 @@ body {
     grid-column: 1 / -1;
   }
 }
+
+/* JSON Compiler Viewer & Cram Badge Styles */
+.json-code-viewer {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: var(--radius-md);
+  border: 1px solid #334155;
+  padding: 1rem 1.15rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre;
+}
+
+.json-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.json-stat-box {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.json-stat-val {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.json-stat-lbl {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+[data-theme="dark"] .json-stat-box {
+  background: #111827 !important;
+  border-color: #1e293b !important;
+}

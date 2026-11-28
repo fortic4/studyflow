@@ -98,6 +98,27 @@ export interface StudentProfile {
 export class JetiqAuthService {
   /** Cached profile from real API login */
   private static realProfile: StudentProfile | null = null;
+  /** Isolated multi-user token sessions for cloud deployments */
+  private static tokenSessions = new Map<string, StudentProfile>();
+
+  public static issueSessionToken(profile: StudentProfile): string {
+    const token = `sf_sess_${profile.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    this.tokenSessions.set(token, profile);
+    return token;
+  }
+
+  public static getProfileForToken(token?: string | null): StudentProfile {
+    if (token && this.tokenSessions.has(token)) {
+      return this.tokenSessions.get(token)!;
+    }
+    return this.getStudentProfile();
+  }
+
+  public static revokeToken(token?: string | null): void {
+    if (token) {
+      this.tokenSessions.delete(token);
+    }
+  }
 
   /** Source mode */
   private static get source(): "api" | "mock" {

@@ -1,0 +1,18 @@
+{
+  "name": "StudyFlow ВНТУ — Звіти, Квізи та Аналіз Матеріалів",
+  "short_name": "StudyFlow ВНТУ",
+  "description": "Освітня платформа для студентів ВНТУ: генератор звітів у DOCX/PDF, JSON-аналізатор матеріалів викладачів, інтерактивні квізи та флеш-картки SM-2.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "lang": "uk",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%232563eb'/%3E%3Ctext x='64' y='84' font-size='68' text-anchor='middle'%3E%F0%9F%8E%93%3C/text%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

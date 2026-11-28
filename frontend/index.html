@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -202,11 +203,14 @@
             </p>
           </div>
           <div class="materials-header-actions" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+            <button type="button" class="btn btn-outline" id="btn-compile-all-json" title="Перевести всі матеріали поточної дисципліни у структурований JSON v2.0">
+              📦 Перевести в JSON
+            </button>
             <button type="button" class="btn btn-outline" id="btn-sync-jetiq-materials" title="Синхронізувати з навчальними журналами JetIQ VNTU">
               🔄 Синхронізувати з JetIQ
             </button>
-            <button type="button" class="btn btn-primary" id="btn-open-add-material-modal" title="Внести новий матеріал вручну або за посиланням JetIQ">
-              ➕ Внести матеріал JetIQ
+            <button type="button" class="btn btn-primary" id="btn-open-add-material-modal" title="Завантажити файл .DOCX/.PPTX/.JSON або внести матеріал">
+              ➕ Завантажити / Внести матеріал
             </button>
           </div>
         </div>
@@ -334,6 +338,9 @@
               </button>
               <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-new-variant" title="Згенерувати новий перемішаний варіант квізу">
                 🔄 Новий варіант
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-share-link" title="Скопіювати пряме посилання на цей квіз для одногрупників">
+                🔗 Поділитись
               </button>
             </div>
           </div>
@@ -631,6 +638,9 @@
             <button type="button" id="fc-filter-hard-btn" class="btn btn-outline btn-sm" title="Показати лише складні картки">
               ⚠️ Складні
             </button>
+            <button type="button" id="fc-cram-mode-btn" class="btn btn-outline btn-sm" title="Експрес-шліфування перед заліком: повторювати невивчені картки до 100% засвоєння">
+              ⚡ Режим заліку
+            </button>
             <button type="button" id="fc-export-anki-btn" class="btn btn-outline btn-sm" title="Експортувати картки у формат Anki (.csv)">
               📥 Експорт Anki (.csv)
             </button>
@@ -728,9 +738,15 @@
             <hr class="report-divider" />
             <div class="report-form-section-head">
               <span class="report-form-section-title">2. Тема, мета та зміст роботи</span>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-rep-ai-draft" title="Згенерувати мету, хід роботи та висновки за допомогою Qwen AI">
-                ✨ Автозаповнити чернетку з ШІ
-              </button>
+              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                <input type="file" id="rep-guideline-file-input" accept=".docx,.txt,.md,.json" style="display: none;" />
+                <button type="button" class="btn btn-outline btn-sm" id="btn-rep-import-guideline" title="Завантажити файл методички (.DOCX/.TXT/.JSON), перевести в JSON та автоматично витягнути тему, мету й контрольні питання">
+                  📂 Імпорт методички (.DOCX / .JSON)
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-rep-ai-draft" title="Згенерувати мету, хід роботи та висновки за допомогою Qwen AI">
+                  ✨ Авточернетка з ШІ
+                </button>
+              </div>
             </div>
 
             <div class="form-group">
@@ -749,8 +765,13 @@
             </div>
 
             <div class="form-group">
-              <label for="rep-content" class="form-label"><strong>📝 Хід роботи (підтримуються підзаголовки «Завдання 1.» та «Рисунок 1 – ...»)</strong></label>
-              <textarea id="rep-content" class="form-input" rows="7" placeholder="Завдання 1.&#10;Ознайомитися з теоретичними відомостями та розробити програмний модуль...&#10;&#10;Завдання 2.&#10;Провести тестування розробленого рішення на контрольних прикладах..."></textarea>
+              <label for="rep-content" class="form-label"><strong>📝 Хід роботи (підтримуються «Завдання 1.», «Рисунок 1 – ...» та блоки коду ``` ... ```)</strong></label>
+              <textarea id="rep-content" class="form-input" rows="7" placeholder="Завдання 1.&#10;Ознайомитися з теоретичними відомостями та розробити програмний модуль...&#10;&#10;```&#10;// Фрагмент коду автоматично форматується шрифтом Courier New 10pt як Лістинг 1&#10;```"></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="rep-control-questions" class="form-label"><strong>🎓 Відповіді на контрольні запитання (необов'язково — додається окремим розділом)</strong></label>
+              <textarea id="rep-control-questions" class="form-input" rows="3" placeholder="1. Що таке нормалізація бази даних?&#10;Це процес організації таблиць для усунення надлишковості та аномалій оновлення..."></textarea>
             </div>
 
             <div class="form-group">
@@ -924,7 +945,7 @@
           <a href="#" target="_blank" id="reader-source-link" class="reader-source-link">🔗 Офіційний репозиторій ВНТУ</a>
         </div>
 
-        <!-- Reader Modal Tabs: Content | AI Analysis | Material Quiz -->
+        <!-- Reader Modal Tabs: Content | AI Analysis | Material Quiz | JSON Model -->
         <div class="reader-tabs" id="reader-tabs" role="tablist">
           <button type="button" class="reader-tab-btn active" data-reader-tab="content" role="tab" aria-selected="true">
             📄 Конспект / Матеріал
@@ -934,6 +955,9 @@
           </button>
           <button type="button" class="reader-tab-btn" data-reader-tab="quiz" role="tab" aria-selected="false">
             🎯 Квіз за темою
+          </button>
+          <button type="button" class="reader-tab-btn" data-reader-tab="json" role="tab" aria-selected="false">
+            📦 JSON-модель (v2.0)
           </button>
         </div>
 
@@ -971,6 +995,15 @@
           </div>
         </div>
 
+        <!-- TAB 4: Canonical JSON v2.0 Model & Export -->
+        <div class="reader-tab-panel" id="reader-tab-json" style="display: none;">
+          <div id="reader-json-body" class="reader-analysis-body">
+            <div class="analysis-loading-state">
+              📦 Компілюємо матеріал викладача у структурований JSON v2.0...
+            </div>
+          </div>
+        </div>
+
         <!-- Modal Footer -->
         <div class="reader-footer">
           <button type="button" class="btn btn-outline" id="btn-reader-close-footer">
@@ -979,6 +1012,9 @@
           <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
             <button type="button" class="btn btn-outline" id="btn-reader-open-analysis">
               🧠 Аналіз і теми
+            </button>
+            <button type="button" class="btn btn-outline" id="btn-reader-open-json" title="Переглянути або завантажити структурований JSON матеріалу">
+              📦 JSON
             </button>
             <button type="button" class="btn btn-primary" id="btn-reader-start-quiz">
               🎯 Квіз за матеріалом
@@ -1066,6 +1102,15 @@
         </div>
 
         <form id="form-add-material" class="add-material-form" style="padding: 1.5rem; overflow-y: auto; display: flex; flex-direction: column; gap: 1rem;">
+          <!-- Fast File-to-JSON Uploader (.DOCX, .PPTX, .TXT, .MD, .JSON) -->
+          <div class="rep-dropzone" id="add-mat-file-dropzone" tabindex="0">
+            <input type="file" id="add-mat-file-input" accept=".docx,.pptx,.txt,.md,.json" style="display: none;" />
+            <div><strong>📂 Швидке завантаження файлу викладача (.DOCX, .PPTX, .TXT, .JSON)</strong></div>
+            <div style="font-size: 0.8rem; color: var(--color-text-muted); margin-top: 0.2rem;">
+              Натисніть або перетягніть лекцію Word, презентацію PowerPoint чи JSON — система автоматично витягне текст, розіб'є на змістові блоки та створить JSON-модель!
+            </div>
+          </div>
+
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
             <div class="form-group">
               <label for="add-mat-disc" class="form-label"><strong>🎯 Дисципліна</strong></label>
