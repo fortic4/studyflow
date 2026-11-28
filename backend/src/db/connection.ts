@@ -3,6 +3,10 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const isCloudWithoutDb =
+  process.env.DB_DISABLED === "true" ||
+  (Boolean(process.env.RENDER || process.env.KOYEB_SERVICE_NAME) && !process.env.DB_HOST);
+
 const poolConfig: PoolConfig = {
   host: process.env.DB_HOST || "localhost",
   port: Number(process.env.DB_PORT) || 3306,
@@ -10,8 +14,9 @@ const poolConfig: PoolConfig = {
   password: process.env.DB_PASSWORD || "your_local_password",
   database: process.env.DB_NAME || "studyflow_db",
   connectionLimit: Number(process.env.DB_CONNECTION_LIMIT) || 10,
-  connectTimeout: 5000,
+  connectTimeout: 4000,
   multipleStatements: true,
+  ...(process.env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: false } } : {}),
 };
 
 // Lazy-initialized or eagerly created pool
@@ -35,6 +40,9 @@ export const query = async <T = unknown>(
   sql: string,
   params?: readonly unknown[] | unknown[]
 ): Promise<T> => {
+  if (isCloudWithoutDb) {
+    throw new Error("In-memory mode enabled (DB_DISABLED or cloud deployment without DB_HOST)");
+  }
   if (Date.now() - lastFailureTimestamp < FAILURE_BACKOFF_MS) {
     throw new Error("MariaDB connection temporarily unreachable (circuit breaker fast-fail)");
   }
@@ -60,6 +68,9 @@ export const query = async <T = unknown>(
  * Test connectivity to MariaDB instance.
  */
 export const pingDatabase = async (): Promise<boolean> => {
+  if (isCloudWithoutDb) {
+    return false;
+  }
   try {
     const result = await query<[{ ping: number }]>("SELECT 1 AS ping");
     return Array.isArray(result) && result.length > 0 && result[0].ping === 1;

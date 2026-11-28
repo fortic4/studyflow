@@ -1,0 +1,51 @@
+name: Deploy StudyFlow Frontend to GitHub Pages
+
+on:
+  push:
+    branches:
+      - dev
+      - develop_sprint_two
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy-frontend:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Inject Cloud Backend API URL into frontend/js/config.js
+        env:
+          API_URL: ${{ vars.STUDYFLOW_API_URL }}
+        run: |
+          TARGET_URL="${API_URL:-https://studyflow-api.onrender.com}"
+          cat <<EOF > frontend/js/config.js
+          window.STUDYFLOW_CONFIG = {
+            apiBaseUrl: "${TARGET_URL}"
+          };
+          EOF
+          echo "Configured StudyFlow API URL: ${TARGET_URL}"
+
+      - name: Upload frontend artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./frontend
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
