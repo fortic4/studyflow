@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: studyflow-api
+    runtime: node
+    plan: free
+    branch: dev
+    rootDir: backend
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_DISABLED
+        value: "true"
+      - key: JETIQ_BASE_URL
+        value: https://iq.vntu.edu.ua

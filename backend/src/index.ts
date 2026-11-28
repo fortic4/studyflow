@@ -97,11 +97,12 @@ export const createServer = () => {
         return;
       }
 
-      // Health check endpoint
-      if (method === "GET" && cleanUrl === "/health") {
+      // Health check endpoint (/health and /api/health for Render & GitHub Pages frontend)
+      if (method === "GET" && (cleanUrl === "/health" || cleanUrl === "/api/health")) {
         const isDbConnected = await pingDatabase();
         sendJsonResponse(res, 200, {
-          status: isDbConnected ? "ok" : "degraded",
+          status: "ok",
+          mode: isDbConnected ? "mariadb" : "in-memory",
           service: "studyflow-backend",
           database: isDbConnected ? "connected" : "disconnected",
           timestamp: new Date().toISOString(),
@@ -1964,8 +1965,9 @@ export const createServer = () => {
 const server = createServer();
 
 if (require.main === module) {
-  server.listen(PORT, async () => {
-    console.log(`[StudyFlow Backend] Server running on http://localhost:${PORT}`);
+  const HOST = process.env.HOST || "0.0.0.0";
+  server.listen(PORT, HOST, async () => {
+    console.log(`[StudyFlow Backend] Server running on http://${HOST}:${PORT}`);
     const isDbConnected = await pingDatabase();
     console.log(
       `[StudyFlow Backend] Initial MariaDB check: ${

@@ -9,15 +9,48 @@
  * 5. Журнал результатів студента (лише власні спроби)
  */
 
-// API Configuration
-const API_BASE_URL = (() => {
-  if (window.location.port === '3000') {
-    return '';
+// API Configuration (supports Localhost, Render/Koyeb all-in-one, and GitHub Pages + Cloud API)
+function normalizeApiUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw.trim().replace(/\/+$/, '');
+}
+
+let API_BASE_URL = (() => {
+  // 1. Allow instant override via ?api=https://your-app.onrender.com (persisted in localStorage)
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const queryApi = normalizeApiUrl(params.get('api'));
+    if (queryApi && /^https?:\/\//i.test(queryApi)) {
+      localStorage.setItem('studyflow_api_url', queryApi);
+      return queryApi;
+    }
+  } catch {
+    // Ignore URL parse issues
   }
-  if (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
-    return '';
+
+  const host = window.location.hostname;
+
+  // 2. Local development
+  if (host === 'localhost' || host === '127.0.0.1') {
+    return window.location.port === '3000' ? '' : 'http://localhost:3000';
   }
-  return 'http://localhost:3000';
+
+  // 3. Static frontend hosts (GitHub Pages, Cloudflare Pages, Netlify, Vercel) -> point to Cloud Backend API
+  const isStaticHost =
+    host.endsWith('.github.io') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.vercel.app');
+
+  if (isStaticHost) {
+    const saved = normalizeApiUrl(localStorage.getItem('studyflow_api_url'));
+    if (saved) return saved;
+    const configured = normalizeApiUrl(window.STUDYFLOW_CONFIG && window.STUDYFLOW_CONFIG.apiBaseUrl);
+    return configured || 'https://studyflow-api.onrender.com';
+  }
+
+  // 4. Same-origin cloud deployment (e.g. opened directly on Render / Koyeb)
+  return '';
 })();
 
 /* ==========================================================================
@@ -75,23 +108,68 @@ function escapeHtml(text) {
    2. Backend Health & Student Profile Initialization
    ========================================================================== */
 
-async function checkBackendHealth() {
+let apiConfigBound = false;
+async function checkBackendHealth(retryAttempt = 0) {
   const statusEl = document.getElementById('backend-status');
   if (!statusEl) return;
+
+  if (!apiConfigBound) {
+    apiConfigBound = true;
+    statusEl.style.cursor = 'pointer';
+    statusEl.title = `Поточний сервер API: ${API_BASE_URL || window.location.origin} (натисніть, щоб змінити URL Render API)`;
+    statusEl.addEventListener('click', () => {
+      const current = API_BASE_URL || window.location.origin;
+      const next = window.prompt(
+        'Вкажіть адресу вашого хмарного сервера StudyFlow API (наприклад, https://studyflow-api.onrender.com):',
+        current
+      );
+      if (next === null) return;
+      const cleaned = normalizeApiUrl(next);
+      if (!cleaned) {
+        localStorage.removeItem('studyflow_api_url');
+      } else {
+        localStorage.setItem('studyflow_api_url', cleaned);
+        API_BASE_URL = cleaned;
+      }
+      statusEl.title = `Поточний сервер API: ${API_BASE_URL || window.location.origin}`;
+      showToast(`🔗 Сервер API оновлено: ${API_BASE_URL || 'поточний домен'}`, 'info', 2500);
+      checkBackendHealth(0);
+      loadSubjects();
+      loadMaterials();
+    });
+  }
 
   const dot = statusEl.querySelector('.status-dot');
   const text = statusEl.querySelector('.status-text');
 
+  if (retryAttempt > 0 && text) {
+    text.textContent = '⏳ Пробудження API...';
+  }
+
   try {
-    const res = await fetch(`${API_BASE_URL}/health`);
+    const res = await fetch(`${API_BASE_URL}/api/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    await res.json();
 
     if (dot) dot.className = 'status-dot status-ok';
     if (text) text.textContent = 'API ВНТУ онлайн';
+
+    if (retryAttempt > 0) {
+      showToast('✅ Хмарний сервер StudyFlow прокинувся і готовий до роботи!', 'success', 2800);
+      initStudentProfile();
+      loadSubjects();
+      loadMaterials();
+    }
   } catch {
+    // On Render free tier cold-start, automatically retry up to 6 times every 5s
+    if (API_BASE_URL.includes('onrender.com') && retryAttempt < 6) {
+      if (dot) dot.className = 'status-dot status-unknown';
+      if (text) text.textContent = '⏳ Запуск хмарного API...';
+      setTimeout(() => checkBackendHealth(retryAttempt + 1), 5000);
+      return;
+    }
     if (dot) dot.className = 'status-dot status-offline';
-    if (text) text.textContent = 'Офлайн (Локальний банк)';
+    if (text) text.textContent = 'API офлайн (натисніть)';
   }
 }
 
