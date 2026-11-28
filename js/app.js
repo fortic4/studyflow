@@ -242,6 +242,9 @@ async function loadSubjects() {
       cachedSubjectsList = data.subjects;
       renderSubjectsGrid(data.subjects);
       populatePrepDisciplineDropdown(data.subjects);
+      if (typeof populateReportDisciplines === 'function') {
+        populateReportDisciplines(data.subjects);
+      }
 
       // Auto-load initial quiz for the weakest subject if not yet prepared
       if (!cachedPreparedQuizzes) {
@@ -293,14 +296,17 @@ function renderSubjectsGrid(subjects) {
 
       <div class="subject-meta-row">
         <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми опрацьовано'}</span>
-        <span class="bank-tag">Квізи 5 / 10 / 20</span>
+        <span class="bank-tag">Квізи 10 / 15 / 25</span>
       </div>
-      <div class="subject-actions-row">
+      <div class="subject-actions-row" style="flex-wrap: wrap;">
         <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
-          🎯 Пройти квіз
+          🎯 Квіз
         </button>
         <button type="button" class="btn btn-outline btn-materials-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
           📁 Матеріали (${s.materialsCount || 0})
+        </button>
+        <button type="button" class="btn btn-outline btn-report-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}" title="Сформувати звіт ЛР у DOCX або PDF за стандартом ВНТУ">
+          📝 Звіт ЛР
         </button>
       </div>
     `;
@@ -1916,36 +1922,151 @@ function initPrepModule() {
 }
 
 /* ==========================================================================
-   6. SECTION: «Мої результати» Table (TASK-Q-10)
+   6. SECTION: «Журнал та аналітика успішності» (TASK-Q-10 / TASK-S2-10)
    ========================================================================== */
 
-async function loadResultsTable() {
+let cachedResultsHistory = [];
+let activeResultsFilter = 'all';
+
+function classifyResultKind(record) {
+  const id = String(record.id || '').toLowerCase();
+  const title = String(record.quizTitle || '').toLowerCase();
+  if (id.startsWith('rep_') || id.startsWith('pdf_') || title.includes('звіт лр')) return 'report';
+  if (id.startsWith('fc_') || title.includes('флеш-картки') || title.includes('sm-2')) return 'cards';
+  return 'quiz';
+}
+
+function renderResultsAnalyticsChart(results) {
+  const chartEl = document.getElementById('results-subject-chart');
+  if (!chartEl) return;
+
+  const bySubj = new Map();
+  // Seed with current student subjects scores so chart is rich from the very start
+  cachedSubjectsList.forEach((s) => {
+    bySubj.set(s.title, { sumPct: Number(s.score) || 60, count: 1, sessions: 0 });
+  });
+
+  (results || []).forEach((r) => {
+    const subj = r.subjectTitle || 'Дисципліна ВНТУ';
+    const cur = bySubj.get(subj) || { sumPct: 0, count: 0, sessions: 0 };
+    cur.sumPct += Number(r.percentage) || 0;
+    cur.count += 1;
+    cur.sessions += 1;
+    bySubj.set(subj, cur);
+  });
+
+  if (bySubj.size === 0) {
+    chartEl.innerHTML =
+      '<div style="text-align:center;color:var(--color-text-muted);padding:1.2rem;">Пройдіть перший тест або опрацюйте колоду карток, щоб побачити статистику успішності 📈</div>';
+    return;
+  }
+
+  const rows = Array.from(bySubj.entries())
+    .map(([title, v]) => ({
+      title,
+      avg: Math.round(v.sumPct / Math.max(1, v.count)),
+      sessions: v.sessions,
+    }))
+    .sort((a, b) => b.avg - a.avg)
+    .slice(0, 8);
+
+  chartEl.innerHTML = rows
+    .map((r) => {
+      const toneClass = r.avg >= 82 ? 'is-high' : r.avg < 65 ? 'is-low' : '';
+      const sessTag = r.sessions > 0 ? ` (${r.sessions} сес.)` : '';
+      return (
+        `<div class="mastery-bar-row">` +
+          `<div class="mastery-bar-label" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}${escapeHtml(sessTag)}</div>` +
+          `<div class="mastery-bar-track"><div class="mastery-bar-fill ${toneClass}" style="width:${Math.min(100, Math.max(4, r.avg))}%;"></div></div>` +
+          `<div class="mastery-bar-pct">${r.avg}%</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+}
+
+function renderFilteredResultsTable() {
   const tbody = document.getElementById('results-table-body');
   if (!tbody) return;
 
+  const filtered =
+    activeResultsFilter === 'all'
+      ? cachedResultsHistory
+      : cachedResultsHistory.filter((r) => classifyResultKind(r) === activeResultsFilter);
+
+  if (filtered.length === 0) {
+    tbody.innerHTML =
+      '<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:1.5rem;">За обраним фільтром записів поки немає.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = '';
+  filtered.forEach((r) => {
+    const kind = classifyResultKind(r);
+    const resultLabel = kind === 'report' ? 'Готовий документ' : `${r.score} / ${r.total} (${r.percentage}%)`;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><code>${escapeHtml(r.id)}</code></td>
+      <td>${escapeHtml(r.date)}</td>
+      <td><strong>${escapeHtml(r.subjectTitle)}</strong></td>
+      <td>${escapeHtml(r.quizTitle)}</td>
+      <td><strong>${escapeHtml(resultLabel)}</strong></td>
+      <td><span class="xp-gain">+${r.xpEarned} XP</span></td>
+      <td><span class="${r.status === 'passed' ? 'status-badge-success' : 'subject-badge badge-weak'}">${r.status === 'passed' ? 'Зараховано ✅' : 'Потребує повторення ⚠️'}</span></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadResultsTable() {
+  const filterBar = document.getElementById('results-filter-pills');
+  if (filterBar && !filterBar.dataset.bound) {
+    filterBar.dataset.bound = '1';
+    filterBar.addEventListener('click', (e) => {
+      const pill = e.target.closest('.filter-pill');
+      if (!pill) return;
+      activeResultsFilter = pill.getAttribute('data-res-filter') || 'all';
+      filterBar.querySelectorAll('.filter-pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      renderFilteredResultsTable();
+    });
+  }
+
   try {
-    const res = await fetch(`${API_BASE_URL}/api/student/results`);
-    if (!res.ok) throw new Error('Results load error');
-    const data = await res.json();
+    const [resResp, gameResp] = await Promise.all([
+      fetch(`${API_BASE_URL}/api/student/results`),
+      fetch(`${API_BASE_URL}/api/student/game-profile`).catch(() => null),
+    ]);
+    if (!resResp.ok) throw new Error('Results load error');
+    const data = await resResp.json();
+    const game = gameResp && gameResp.ok ? await gameResp.json() : null;
 
     if (data && Array.isArray(data.results)) {
-      tbody.innerHTML = '';
-      data.results.forEach((r) => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td><code>${escapeHtml(r.id)}</code></td>
-          <td>${escapeHtml(r.date)}</td>
-          <td><strong>${escapeHtml(r.subjectTitle)}</strong></td>
-          <td>${escapeHtml(r.quizTitle)}</td>
-          <td><strong>${r.score} / ${r.total} (${r.percentage}%)</strong></td>
-          <td><span class="xp-gain">+${r.xpEarned} XP</span></td>
-          <td><span class="${r.status === 'passed' ? 'status-badge-success' : 'subject-badge badge-weak'}">${r.status === 'passed' ? 'Засвоєно ✅' : 'Потребує повторення ⚠️'}</span></td>
-        `;
-        tbody.appendChild(tr);
-      });
+      cachedResultsHistory = data.results;
+      renderFilteredResultsTable();
+      renderResultsAnalyticsChart(cachedResultsHistory);
+
+      const sessionsEl = document.getElementById('res-kpi-sessions');
+      const avgEl = document.getElementById('res-kpi-avg');
+      if (sessionsEl) sessionsEl.textContent = String(cachedResultsHistory.length);
+      if (avgEl && cachedResultsHistory.length > 0) {
+        const avgPct = Math.round(
+          cachedResultsHistory.reduce((acc, r) => acc + (Number(r.percentage) || 0), 0) / cachedResultsHistory.length
+        );
+        avgEl.textContent = `${avgPct}%`;
+      }
+    }
+
+    if (game) {
+      const xpEl = document.getElementById('res-kpi-xp');
+      const lvlEl = document.getElementById('res-kpi-level');
+      const streakEl = document.getElementById('res-kpi-streak');
+      if (xpEl) xpEl.textContent = `⭐ ${game.totalXp || 0} XP`;
+      if (lvlEl) lvlEl.textContent = `Рівень ${game.level || 1} · ${game.levelInfo?.title || 'Студент ВНТУ'}`;
+      if (streakEl) streakEl.textContent = `🔥 ${game.streakDays || 1} дн.`;
     }
   } catch {
-    // Keep initial HTML fallback
+    renderResultsAnalyticsChart(cachedResultsHistory);
   }
 }
 
@@ -2683,6 +2804,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initLoginForm();
   initScheduleModule();
   initSubjectsModule();
+  initReportsModule();
   initMaterialsModule();
   initPrepModule();
 
@@ -2734,6 +2856,7 @@ function navigateToPage(pageId, updateHash = true) {
 
   const hashMap = {
     'page-subjects': '#/subjects',
+    'page-reports': '#/reports',
     'page-materials': '#/materials',
     'page-prep': '#/prep',
     'page-results': '#/results',
@@ -2748,6 +2871,9 @@ function navigateToPage(pageId, updateHash = true) {
   // Auto-load materials when switching to that page
   if (pageId === 'page-materials' && !materialsLoaded) {
     loadMaterials();
+  }
+  if (pageId === 'page-results') {
+    loadResultsTable();
   }
 }
 
@@ -2777,18 +2903,400 @@ function initPageRouter() {
       navigateToPage('page-materials');
       if (discId) filterMaterialsByDisc(discId);
     }
+
+    // Lab Report trigger from subject cards
+    const repTrigger = e.target.closest('.btn-report-trigger');
+    if (repTrigger) {
+      const discId = repTrigger.getAttribute('data-subject-id');
+      openReportStudioForDiscipline(discId);
+    }
   });
 
   // Hash change
   window.addEventListener('hashchange', () => {
     const hashMap = {
       '#/subjects': 'page-subjects',
+      '#/reports': 'page-reports',
       '#/materials': 'page-materials',
       '#/prep': 'page-prep',
       '#/results': 'page-results',
     };
     const target = hashMap[window.location.hash];
     if (target) navigateToPage(target, false);
+  });
+}
+
+/* ==========================================================================
+   9.5. VNTU Lab Report Studio (.DOCX / .PDF + AI Draft + Screenshots)
+   ========================================================================== */
+
+let reportAttachments = [];
+
+function populateReportDisciplines(subjects) {
+  const select = document.getElementById('rep-discipline-select');
+  if (!select || !Array.isArray(subjects)) return;
+
+  let html = '<option value="">-- Оберіть дисципліну зі списку --</option>';
+  subjects.forEach((s) => {
+    html += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.teacher || '')})</option>`;
+  });
+  select.innerHTML = html;
+
+  const discInput = document.getElementById('rep-discipline-input');
+  if (discInput && !discInput.value && subjects[0]) {
+    select.value = subjects[0].id;
+    applyReportDisciplineSelection(subjects[0]);
+  }
+}
+
+function applyReportDisciplineSelection(subj) {
+  if (!subj) return;
+  const discInput = document.getElementById('rep-discipline-input');
+  const teacherInput = document.getElementById('rep-teacher-name');
+  const deptInput = document.getElementById('rep-department');
+  const titleInput = document.getElementById('rep-teacher-title');
+
+  if (discInput) discInput.value = subj.title || '';
+  if (deptInput && subj.department) deptInput.value = subj.department;
+
+  if (teacherInput && subj.teacher) {
+    const rawTeacher = String(subj.teacher).trim();
+    const cleanedName = rawTeacher.replace(/^(проф\.|доц\.|ст\.\s*викл\.|асист\.|к\.т\.н\.|д\.т\.н\.)[\s,.]*/gi, '').trim();
+    teacherInput.value = cleanedName || rawTeacher;
+    if (titleInput) {
+      if (/проф/i.test(rawTeacher)) titleInput.value = `д.т.н., проф. (${subj.department || 'ВНТУ'})`;
+      else if (/ст\.\s*викл/i.test(rawTeacher)) titleInput.value = `ст. викл. (${subj.department || 'ВНТУ'})`;
+      else titleInput.value = `к.т.н., доц. (${subj.department || 'ВНТУ'})`;
+    }
+  }
+  syncReportTitlePreview();
+}
+
+function openReportStudioForDiscipline(subjectId) {
+  const found = cachedSubjectsList.find((s) => s.id === subjectId);
+  const select = document.getElementById('rep-discipline-select');
+  if (found) {
+    if (select) select.value = found.id;
+    applyReportDisciplineSelection(found);
+  }
+  navigateToPage('page-reports');
+  showToast(`📝 Відкрито конструктор звіту ВНТУ${found ? ': ' + found.title : ''}`, 'info', 2000);
+}
+
+function syncReportTitlePreview() {
+  // Auto-sync student profile if stored
+  const dept = document.getElementById('rep-department')?.value || 'Кафедра АІІТ';
+  const labNum = document.getElementById('rep-lab-number')?.value || '1';
+  const disc = document.getElementById('rep-discipline-input')?.value || 'Назва дисципліни';
+  const theme = document.getElementById('rep-theme')?.value || 'Тема лабораторної роботи';
+  const variant = document.getElementById('rep-variant')?.value?.trim() || '';
+  const studentName = document.getElementById('rep-student-name')?.value || 'Студент ВНТУ';
+  const groupName = document.getElementById('rep-group-name')?.value || '1АКІТР-26б';
+  const gender = document.getElementById('rep-gender')?.value || 'male';
+  const teacherName = document.getElementById('rep-teacher-name')?.value || 'Викладач кафедри';
+  const teacherTitle = document.getElementById('rep-teacher-title')?.value || 'к.т.н., доц.';
+
+  const setTxt = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
+
+  setTxt('prev-dept', dept);
+  setTxt('prev-lab-num', `Лабораторна робота № ${labNum}`);
+  setTxt('prev-disc', disc);
+  setTxt('prev-theme', theme);
+  setTxt('prev-variant', variant ? `Варіант № ${variant}` : '');
+  setTxt(
+    'prev-student-role',
+    `${gender === 'female' ? 'Виконала студентка' : 'Виконав студент'} групи ${groupName}`
+  );
+  const prevStudentEl = document.getElementById('prev-student-name');
+  if (prevStudentEl) prevStudentEl.innerHTML = `<strong>${escapeHtml(studentName)}</strong>`;
+  setTxt('prev-teacher-title', teacherTitle);
+  const prevTeacherEl = document.getElementById('prev-teacher-name');
+  if (prevTeacherEl) prevTeacherEl.innerHTML = `<strong>${escapeHtml(teacherName)}</strong>`;
+  setTxt('prev-city-year', `м. Вінниця — ${new Date().getFullYear()}`);
+}
+
+function renderReportAttachments() {
+  const list = document.getElementById('rep-attachments-list');
+  if (!list) return;
+  if (reportAttachments.length === 0) {
+    list.innerHTML = '';
+    return;
+  }
+
+  list.innerHTML = reportAttachments
+    .map(
+      (att, idx) =>
+        `<div class="rep-attachment-item">` +
+          `<img src="${att.dataUrl}" alt="Рисунок ${idx + 1}" class="rep-attachment-thumb" />` +
+          `<input type="text" class="form-input rep-attachment-caption" data-att-idx="${idx}" value="${escapeHtml(att.caption)}" placeholder="Підпис рисунка (напр. Результат роботи програми)" />` +
+          `<button type="button" class="btn btn-outline btn-xs btn-remove-att" data-att-idx="${idx}" title="Видалити скріншот">✕</button>` +
+        `</div>`
+    )
+    .join('');
+
+  list.querySelectorAll('.rep-attachment-caption').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const idx = Number(e.target.getAttribute('data-att-idx'));
+      if (reportAttachments[idx]) reportAttachments[idx].caption = e.target.value;
+    });
+  });
+
+  list.querySelectorAll('.btn-remove-att').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-att-idx'));
+      reportAttachments.splice(idx, 1);
+      renderReportAttachments();
+    });
+  });
+}
+
+function addScreenshotFiles(files) {
+  Array.from(files || []).forEach((file) => {
+    if (!file.type.startsWith('image/')) return;
+    if (reportAttachments.length >= 6) {
+      showToast('Максимум 6 скріншотів у звіті', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const figNum = reportAttachments.length + 1;
+      reportAttachments.push({
+        name: file.name || `figure_${figNum}.png`,
+        caption: `Результат виконання завдання ${figNum}`,
+        dataUrl,
+        dataBase64: base64,
+      });
+      renderReportAttachments();
+      showToast(`📸 Додано Рисунок ${figNum} у звіт`, 'success', 1800);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function downloadGeneratedReport(format = 'docx') {
+  const discipline = document.getElementById('rep-discipline-input')?.value?.trim();
+  const labNumber = Number(document.getElementById('rep-lab-number')?.value) || 1;
+  const variant = document.getElementById('rep-variant')?.value?.trim();
+  const department = document.getElementById('rep-department')?.value?.trim();
+  const studentName = document.getElementById('rep-student-name')?.value?.trim();
+  const groupName = document.getElementById('rep-group-name')?.value?.trim();
+  const studentGender = document.getElementById('rep-gender')?.value || 'male';
+  const teacherName = document.getElementById('rep-teacher-name')?.value?.trim();
+  const teacherTitle = document.getElementById('rep-teacher-title')?.value?.trim();
+  const theme = document.getElementById('rep-theme')?.value?.trim();
+  const goal = document.getElementById('rep-goal')?.value?.trim();
+  const reportContent = document.getElementById('rep-content')?.value?.trim();
+  const conclusion = document.getElementById('rep-conclusion')?.value?.trim();
+
+  if (!discipline || !theme || !goal || !studentName || !groupName) {
+    showToast('Будь ласка, заповніть дисципліну, тему, мету, ПІБ та групу (або натисніть «Автозаповнити чернетку з ШІ»)', 'warning', 3500);
+    return;
+  }
+
+  const endpoint = format === 'pdf' ? '/api/reports/generate-pdf' : '/api/reports/generate-docx';
+  const btn = document.getElementById(format === 'pdf' ? 'btn-download-pdf' : 'btn-download-docx');
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = `⏳ Формуємо .${format.toUpperCase()}...`;
+  }
+
+  try {
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        discipline,
+        labNumber,
+        variant,
+        department,
+        studentName,
+        groupName,
+        studentGender,
+        teacherName,
+        teacherTitle,
+        theme,
+        goal,
+        reportContent: reportContent || undefined,
+        conclusion: conclusion || undefined,
+        attachments: reportAttachments.map((a) => ({
+          name: a.name,
+          caption: a.caption,
+          dataBase64: a.dataBase64,
+        })),
+      }),
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.message || `HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeGroup = groupName.replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9_-]/g, '');
+    a.href = url;
+    a.download = `Zvit_LR${labNumber}_${safeGroup || 'VNTU'}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+
+    StudyFlowSound.fanfare();
+    showToast(`🎉 Звіт ЛР №${labNumber} завантажено у форматі .${format.toUpperCase()} (+45 XP)!`, 'success', 3200);
+    initStudentProfile();
+    loadResultsTable();
+  } catch (err) {
+    showToast(`❌ Помилка генерації звіту: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origLabel;
+    }
+  }
+}
+
+function initReportsModule() {
+  const form = document.getElementById('lab-report-form');
+  if (!form) return;
+
+  // Hydrate student name & group from stored profile if available
+  try {
+    const saved = JSON.parse(localStorage.getItem('studyflow_user') || 'null');
+    if (saved) {
+      const sNameEl = document.getElementById('rep-student-name');
+      const sGrpEl = document.getElementById('rep-group-name');
+      if (sNameEl && saved.displayName) sNameEl.value = saved.displayName;
+      if (sGrpEl && saved.groupName) sGrpEl.value = saved.groupName;
+    }
+  } catch {}
+
+  const discSelect = document.getElementById('rep-discipline-select');
+  discSelect?.addEventListener('change', (e) => {
+    const found = cachedSubjectsList.find((s) => s.id === e.target.value);
+    if (found) applyReportDisciplineSelection(found);
+  });
+
+  form.addEventListener('input', syncReportTitlePreview);
+  syncReportTitlePreview();
+
+  // AI Draft Auto-Fill button (TASK-S2-04)
+  const aiBtn = document.getElementById('btn-rep-ai-draft');
+  aiBtn?.addEventListener('click', async () => {
+    const discipline = document.getElementById('rep-discipline-input')?.value?.trim();
+    const labNumber = Number(document.getElementById('rep-lab-number')?.value) || 1;
+    const theme = document.getElementById('rep-theme')?.value?.trim() || `Лабораторна робота №${labNumber}`;
+    const goal = document.getElementById('rep-goal')?.value?.trim();
+    const notes = document.getElementById('rep-ai-notes')?.value?.trim();
+
+    if (!discipline) {
+      showToast('Оберіть або введіть назву дисципліни', 'warning');
+      return;
+    }
+    const themeEl = document.getElementById('rep-theme');
+    if (themeEl && !themeEl.value.trim()) themeEl.value = theme;
+
+    aiBtn.disabled = true;
+    const orig = aiBtn.textContent;
+    aiBtn.textContent = '⏳ Генерація чернетки ШІ...';
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reports/ai-draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ discipline, labNumber, theme, goal, notes }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.draft) throw new Error(data.message || 'Не вдалося сформувати чернетку');
+
+      const d = data.draft;
+      const goalEl = document.getElementById('rep-goal');
+      const contentEl = document.getElementById('rep-content');
+      const conclEl = document.getElementById('rep-conclusion');
+
+      if (goalEl && d.goal) goalEl.value = d.goal;
+      if (contentEl) {
+        const parts = [];
+        if (d.theoreticalSummary) parts.push(`Короткі теоретичні відомості:\n${d.theoreticalSummary}`);
+        if (d.procedure) parts.push(d.procedure);
+        else if (d.reportContent) parts.push(d.reportContent);
+        if (parts.length > 0) contentEl.value = parts.join('\n\n');
+      }
+      if (conclEl && d.conclusion) conclEl.value = d.conclusion;
+
+      syncReportTitlePreview();
+      StudyFlowSound.good();
+      showToast('✨ Чернетку звіту (мета, хід роботи, висновки) успішно сформовано!', 'success', 2800);
+    } catch (err) {
+      showToast(`❌ ${err.message}`, 'error');
+    } finally {
+      aiBtn.disabled = false;
+      aiBtn.textContent = orig;
+    }
+  });
+
+  // Screenshots Dropzone & Ctrl+V Paste
+  const dropzone = document.getElementById('rep-screenshots-dropzone');
+  const fileInput = document.getElementById('rep-screenshots-input');
+  dropzone?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', (e) => {
+    addScreenshotFiles(e.target.files);
+    fileInput.value = '';
+  });
+  dropzone?.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = 'var(--color-primary)';
+  });
+  dropzone?.addEventListener('dragleave', () => {
+    dropzone.style.borderColor = '';
+  });
+  dropzone?.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.style.borderColor = '';
+    if (e.dataTransfer?.files) addScreenshotFiles(e.dataTransfer.files);
+  });
+
+  document.addEventListener('paste', (e) => {
+    const repPage = document.getElementById('page-reports');
+    if (!repPage || repPage.style.display === 'none') return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imgFiles = [];
+    for (const it of items) {
+      if (it.type.startsWith('image/')) {
+        const f = it.getAsFile();
+        if (f) imgFiles.push(f);
+      }
+    }
+    if (imgFiles.length > 0) {
+      addScreenshotFiles(imgFiles);
+    }
+  });
+
+  // Form submit -> DOCX, Secondary button -> PDF, Reset button
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    downloadGeneratedReport('docx');
+  });
+  document.getElementById('btn-download-pdf')?.addEventListener('click', () => {
+    downloadGeneratedReport('pdf');
+  });
+  document.getElementById('btn-reset-report-form')?.addEventListener('click', () => {
+    document.getElementById('rep-theme').value = '';
+    document.getElementById('rep-ai-notes').value = '';
+    document.getElementById('rep-goal').value = '';
+    document.getElementById('rep-content').value = '';
+    document.getElementById('rep-conclusion').value = '';
+    reportAttachments = [];
+    renderReportAttachments();
+    syncReportTitlePreview();
+    showToast('🧹 Поля звіту очищено', 'info', 1500);
   });
 }
 

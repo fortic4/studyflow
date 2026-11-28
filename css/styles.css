@@ -5296,3 +5296,336 @@ body {
   border-color: rgba(59, 130, 246, 0.35);
   color: #e2e8f0;
 }
+
+/* ==========================================================================
+   VNTU Lab Report Studio & Live A4 Title Preview + Results Analytics Chart
+   ========================================================================== */
+.mobile-bottom-nav {
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+}
+
+.lab-report-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.lab-report-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  padding: 1.4rem 1.5rem;
+}
+
+.report-form-section-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+.report-form-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.report-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.report-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.report-divider {
+  border: none;
+  border-top: 1px dashed var(--color-border);
+  margin: 0.25rem 0;
+}
+
+.rep-dropzone {
+  border: 2px dashed var(--color-primary-border);
+  border-radius: var(--radius-md);
+  padding: 1.05rem;
+  text-align: center;
+  background: var(--color-primary-light);
+  color: var(--color-text-main);
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+
+.rep-dropzone:hover,
+.rep-dropzone:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.rep-attachments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+}
+
+.rep-attachment-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.rep-attachment-thumb {
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.rep-attachment-caption {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-export-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  padding-top: 0.4rem;
+}
+
+.preview-sticky-box {
+  position: sticky;
+  top: 5.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.preview-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.86rem;
+  color: var(--color-text-main);
+}
+
+.vntu-a4-sheet {
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  padding: 1.6rem 1.25rem 1.4rem 1.85rem;
+  font-family: "Times New Roman", Georgia, serif;
+  min-height: 470px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  line-height: 1.38;
+  font-size: 0.88rem;
+}
+
+.a4-top-ministry {
+  text-align: center;
+  font-size: 0.84rem;
+}
+
+.a4-center-block {
+  text-align: center;
+  margin: 1.8rem 0;
+}
+
+.a4-lab-num {
+  font-weight: 700;
+  font-size: 1.05rem;
+  margin-bottom: 0.35rem;
+  text-transform: uppercase;
+}
+
+.a4-disc,
+.a4-theme {
+  margin-bottom: 0.25rem;
+}
+
+.a4-variant {
+  margin-top: 0.35rem;
+  font-style: italic;
+}
+
+.a4-signatures-block {
+  margin-left: auto;
+  width: 66%;
+  text-align: left;
+  font-size: 0.84rem;
+}
+
+.a4-bottom-city {
+  text-align: center;
+  margin-top: 1.6rem;
+  font-size: 0.85rem;
+}
+
+/* Results KPI & Mastery Chart */
+.results-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+  margin-bottom: 1.15rem;
+}
+
+.results-kpi-card {
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.results-kpi-val {
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--color-primary);
+}
+
+.results-kpi-lbl {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.results-chart-card {
+  padding: 1.2rem 1.4rem;
+  margin-bottom: 1.15rem;
+}
+
+.results-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.95rem;
+  flex-wrap: wrap;
+}
+
+.results-chart-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-main);
+  margin: 0;
+}
+
+.results-subject-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.mastery-bar-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 260px) 1fr 62px;
+  align-items: center;
+  gap: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.mastery-bar-label {
+  font-weight: 600;
+  color: var(--color-text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mastery-bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.mastery-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gradient-brand);
+  transition: width 0.4s ease;
+}
+
+.mastery-bar-fill.is-high {
+  background: linear-gradient(90deg, #10b981, #059669);
+}
+
+.mastery-bar-fill.is-low {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.mastery-bar-pct {
+  text-align: right;
+  font-weight: 700;
+  color: var(--color-text-main);
+}
+
+.results-filter-bar {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.9rem;
+}
+
+[data-theme="dark"] .rep-dropzone {
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.4);
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .rep-attachment-item,
+[data-theme="dark"] .results-kpi-card,
+[data-theme="dark"] .results-chart-card {
+  background: #111827 !important;
+  border-color: #1e293b !important;
+}
+
+[data-theme="dark"] .mastery-bar-track {
+  background: #1e293b;
+}
+
+[data-theme="dark"] .vntu-a4-sheet {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #475569;
+}
+
+@media (max-width: 960px) {
+  .lab-report-studio-grid {
+    grid-template-columns: 1fr;
+  }
+  .preview-sticky-box {
+    position: static;
+  }
+  .results-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .report-grid-2,
+  .report-grid-3 {
+    grid-template-columns: 1fr;
+  }
+  .mastery-bar-row {
+    grid-template-columns: 1fr 52px;
+  }
+  .mastery-bar-track {
+    grid-column: 1 / -1;
+  }
+}
