@@ -4,6 +4,7 @@ import { UserUsageRepository } from "../repositories/userUsageRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
 import { QuizRepository } from "../repositories/quizRepository";
 import { JetiqRepository } from "../repositories/jetiqRepository";
+import { JetIqMaterialSyncService } from "./jetiqMaterialSyncService";
 import {
   LectureQuizQuestion,
   validateLectureQuizJson,
@@ -816,15 +817,20 @@ export class AiService {
     const validatedCount = Math.max(1, Math.min(50, Math.floor(params.count || 5)));
     const config = this.getAiConfig();
 
-    // 1. Fetch real lecture & presentation context from knowledge base
-    const lectureContext = await KnowledgeBaseRepository.getAiContextForCourse(cleanCourseId);
+    // 1. TASK-Q-04: Fetch unified lecture & presentation context via JetIQ adapter + KnowledgeBase
+    const contextBundle = await JetIqMaterialSyncService.buildAiLectureContext({
+      disciplineId: cleanCourseId,
+      topic: params.topic,
+      maxChars: 12000,
+    });
+    const lectureContext = contextBundle.contextText;
 
-    // 2. Check AI Cache (TASK-S2-06)
+    // 2. Check AI Cache (TASK-S2-06) — keyed by contentVersionHash so new JetIQ materials auto-refresh cache
     const cachePayload = JSON.stringify({
       courseId: cleanCourseId,
       topic: effectiveTopic,
       count: validatedCount,
-      contextSnippet: lectureContext.substring(0, 500),
+      contentVersionHash: contextBundle.contentVersionHash,
       model: config.model,
     });
     const promptHash = AiCacheRepository.generateHash("lecture_quiz", 1, cachePayload);

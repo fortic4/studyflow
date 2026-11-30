@@ -5,7 +5,16 @@ import zlib from "node:zlib";
 import dotenv from "dotenv";
 import { pingDatabase, closeDatabase } from "./db/connection";
 import { JetiqClient } from "./services/jetiqClient";
-import { parseJsonBody, sendJsonResponse, setCorsHeaders } from "./utils/http";
+import {
+  bindRequestToResponse,
+  clearSessionCookie,
+  parseCookies,
+  parseJsonBody,
+  sendJsonResponse,
+  SESSION_COOKIE_NAME,
+  setCorsHeaders,
+  setSessionCookie,
+} from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
 import { buildLabReportDocxBuffer } from "./services/docxService";
 import { buildLabReportPdfBuffer } from "./services/pdfService";
@@ -39,6 +48,7 @@ const FRONTEND_DIR = path.resolve(__dirname, "../../frontend");
 
 export interface StudentResultRecord {
   id: string;
+  studentId?: string;
   date: string;
   subjectTitle: string;
   quizTitle: string;
@@ -49,44 +59,121 @@ export interface StudentResultRecord {
   status: "passed" | "needs_work";
 }
 
-const studentGameState = {
-  totalXp: 180,
-  streakDays: 3,
-  lastActiveDate: "2026-11-16",
-  todayXpEarned: 0,
-  completedQuizzesCount: 2,
-  badges: ["first_step", "streak_3"],
-  level: 2,
-};
+export interface StudentGameState {
+  totalXp: number;
+  streakDays: number;
+  lastActiveDate: string;
+  todayXpEarned: number;
+  completedQuizzesCount: number;
+  badges: string[];
+  level: number;
+}
 
-const studentResultsHistory: StudentResultRecord[] = [
-  {
-    id: "fc_101",
-    date: "2026-11-16 14:32",
-    subjectTitle: "Веб-технології та веб-дизайн",
-    quizTitle: "Флеш-картки SM-2: Основи веб-розробки (12 шт.)",
-    score: 12,
-    total: 12,
-    percentage: 100,
-    xpEarned: 110,
-    status: "passed",
-  },
-  {
-    id: "fc_102",
-    date: "2026-11-17 09:15",
-    subjectTitle: "Комп'ютерні мережі та телекомунікації",
-    quizTitle: "Флеш-картки SM-2: Маршрутизація IPv4 (10 шт.)",
-    score: 8,
-    total: 10,
-    percentage: 80,
-    xpEarned: 95,
-    status: "passed",
-  },
-];
+const DEFAULT_DEMO_STUDENT_ID = "usr_bilan_01";
+
+/**
+ * TASK-Q-02: Isolated per-student game state and quiz results storage.
+ * No student can read or mutate another student's XP, streaks, badges, or history.
+ */
+const userGameStates = new Map<string, StudentGameState>([
+  [
+    DEFAULT_DEMO_STUDENT_ID,
+    {
+      totalXp: 180,
+      streakDays: 3,
+      lastActiveDate: "2026-11-16",
+      todayXpEarned: 0,
+      completedQuizzesCount: 2,
+      badges: ["first_step", "streak_3"],
+      level: 2,
+    },
+  ],
+]);
+
+const userResultsHistory = new Map<string, StudentResultRecord[]>([
+  [
+    DEFAULT_DEMO_STUDENT_ID,
+    [
+      {
+        id: "fc_101",
+        studentId: DEFAULT_DEMO_STUDENT_ID,
+        date: "2026-11-16 14:32",
+        subjectTitle: "Веб-технології та веб-дизайн",
+        quizTitle: "Флеш-картки SM-2: Основи веб-розробки (12 шт.)",
+        score: 12,
+        total: 12,
+        percentage: 100,
+        xpEarned: 110,
+        status: "passed",
+      },
+      {
+        id: "fc_102",
+        studentId: DEFAULT_DEMO_STUDENT_ID,
+        date: "2026-11-17 09:15",
+        subjectTitle: "Комп'ютерні мережі та телекомунікації",
+        quizTitle: "Флеш-картки SM-2: Маршрутизація IPv4 (10 шт.)",
+        score: 8,
+        total: 10,
+        percentage: 80,
+        xpEarned: 95,
+        status: "passed",
+      },
+    ],
+  ],
+]);
+
+function getStudentGameState(studentId: string): StudentGameState {
+  let state = userGameStates.get(studentId);
+  if (!state) {
+    state = {
+      totalXp: 0,
+      streakDays: 0,
+      lastActiveDate: "",
+      todayXpEarned: 0,
+      completedQuizzesCount: 0,
+      badges: [],
+      level: 1,
+    };
+    userGameStates.set(studentId, state);
+  }
+  return state;
+}
+
+function getStudentResults(studentId: string): StudentResultRecord[] {
+  let list = userResultsHistory.get(studentId);
+  if (!list) {
+    list = [];
+    userResultsHistory.set(studentId, list);
+  }
+  return list;
+}
+
+function extractAdminToken(req: IncomingMessage): string | undefined {
+  if (typeof req.headers["x-studyflow-admin-token"] === "string" && req.headers["x-studyflow-admin-token"].trim()) {
+    return req.headers["x-studyflow-admin-token"].trim();
+  }
+  if (typeof req.headers.authorization === "string" && req.headers.authorization.trim()) {
+    return req.headers.authorization.trim();
+  }
+  return undefined;
+}
+
+function extractSessionToken(req: IncomingMessage): { token?: string; source: "cookie" | "header" | "none" } {
+  const cookies = parseCookies(req);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken && cookieToken.trim()) {
+    return { token: cookieToken.trim(), source: "cookie" };
+  }
+  if (typeof req.headers["x-studyflow-session"] === "string" && req.headers["x-studyflow-session"].trim()) {
+    return { token: req.headers["x-studyflow-session"].trim(), source: "header" };
+  }
+  return { token: undefined, source: "none" };
+}
 
 export const createServer = () => {
   return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const reqStartMs = Date.now();
+    bindRequestToResponse(req, res);
     try {
       const { url = "/", method = "GET" } = req;
       const cleanUrl = url.split("?")[0].replace(/\/+$/, "") || "/";
@@ -104,11 +191,16 @@ export const createServer = () => {
 
       // Preflight CORS request
       if (method === "OPTIONS") {
-        setCorsHeaders(res);
+        setCorsHeaders(res, req);
         res.writeHead(204);
         res.end();
         return;
       }
+
+      // TASK-Q-02: Resolve validated session early (httpOnly cookie -> X-StudyFlow-Session header -> fallback)
+      const sessionMeta = extractSessionToken(req);
+      const reqSessionToken = sessionMeta.token;
+      const activeSession = JetiqAuthService.resolveSession(reqSessionToken);
 
       // Health check endpoint (/health and /api/health for Render & GitHub Pages frontend)
       if (method === "GET" && (cleanUrl === "/health" || cleanUrl === "/api/health")) {
@@ -119,7 +211,7 @@ export const createServer = () => {
           service: "studyflow-backend",
           database: isDbConnected ? "connected" : "disconnected",
           timestamp: new Date().toISOString(),
-        });
+        }, req);
         return;
       }
 
@@ -360,10 +452,12 @@ export const createServer = () => {
           });
 
           const filename = `report-lab${labNum}.docx`;
-          studentGameState.totalXp += 45;
-          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
-          studentResultsHistory.unshift({
+          const docxGameState = getStudentGameState(activeSession.profile.id);
+          docxGameState.totalXp += 45;
+          docxGameState.level = GamificationService.getLevelInfo(docxGameState.totalXp).level;
+          getStudentResults(activeSession.profile.id).unshift({
             id: `rep_${Date.now().toString().slice(-4)}`,
+            studentId: activeSession.profile.id,
             date: new Date().toISOString().slice(0, 16).replace("T", " "),
             subjectTitle: (body.discipline as string).trim(),
             quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.DOCX)`,
@@ -373,7 +467,7 @@ export const createServer = () => {
             xpEarned: 45,
             status: "passed",
           });
-          setCorsHeaders(res);
+          setCorsHeaders(res, req);
           res.writeHead(200, {
             "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "Content-Disposition": `attachment; filename="${filename}"`,
@@ -455,10 +549,12 @@ export const createServer = () => {
               : undefined,
           });
 
-          studentGameState.totalXp += 45;
-          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
-          studentResultsHistory.unshift({
+          const pdfGameState = getStudentGameState(activeSession.profile.id);
+          pdfGameState.totalXp += 45;
+          pdfGameState.level = GamificationService.getLevelInfo(pdfGameState.totalXp).level;
+          getStudentResults(activeSession.profile.id).unshift({
             id: `pdf_${Date.now().toString().slice(-4)}`,
+            studentId: activeSession.profile.id,
             date: new Date().toISOString().slice(0, 16).replace("T", " "),
             subjectTitle: (body.discipline as string).trim(),
             quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.PDF)`,
@@ -468,7 +564,7 @@ export const createServer = () => {
             xpEarned: 45,
             status: "passed",
           });
-          setCorsHeaders(res);
+          setCorsHeaders(res, req);
           res.writeHead(200, {
             "Content-Type": "application/pdf",
             "Content-Disposition": 'attachment; filename="report-lab' + labNum + '.pdf"',
@@ -762,11 +858,13 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-S2-08: Check user AI quota endpoint
+      // TASK-S2-08 / TASK-Q-02: Check user AI quota endpoint (uses validated session when present)
       if (method === "GET" && cleanUrl === "/api/prep/quota") {
-        const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
+        const userId = activeSession.isExplicitSession
+          ? activeSession.profile.id
+          : (reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous");
         const quota = await UserUsageRepository.checkQuota(userId);
-        sendJsonResponse(res, 200, quota);
+        sendJsonResponse(res, 200, quota, req);
         return;
       }
 
@@ -826,9 +924,11 @@ export const createServer = () => {
         }
 
         const topic = typeof body.topic === "string" ? body.topic : undefined;
-        const userId = typeof body.userId === "string" && body.userId.trim()
-          ? body.userId.trim()
-          : req.socket.remoteAddress || "anonymous";
+        const userId = activeSession.isExplicitSession
+          ? activeSession.profile.id
+          : (typeof body.userId === "string" && body.userId.trim()
+            ? body.userId.trim()
+            : req.socket.remoteAddress || "anonymous");
 
         try {
           const result = await AiService.generateLectureQuizQuestions({
@@ -870,9 +970,11 @@ export const createServer = () => {
 
       // AI Service status & quota diagnostic endpoint
       if (method === "GET" && cleanUrl === "/api/ai/status") {
-        const userId = reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous";
+        const userId = activeSession.isExplicitSession
+          ? activeSession.profile.id
+          : (reqUrl.searchParams.get("userId") || req.socket.remoteAddress || "anonymous");
         const status = await AiService.getServiceStatus(userId);
-        sendJsonResponse(res, 200, status);
+        sendJsonResponse(res, 200, status, req);
         return;
       }
 
@@ -911,9 +1013,11 @@ export const createServer = () => {
         }
 
         const labNum = Number(body.labNumber) || 1;
-        const userId = typeof body.userId === "string" && body.userId.trim()
-          ? body.userId.trim()
-          : req.socket.remoteAddress || "anonymous";
+        const userId = activeSession.isExplicitSession
+          ? activeSession.profile.id
+          : (typeof body.userId === "string" && body.userId.trim()
+            ? body.userId.trim()
+            : req.socket.remoteAddress || "anonymous");
 
         try {
           const draft = await AiService.generateLabReportDraft({
@@ -961,11 +1065,13 @@ export const createServer = () => {
           sendJsonResponse(res, 400, { error: "Bad Request", message: "rating має бути 'like' або 'dislike'" });
           return;
         }
-        const userId = typeof body.userId === "string" && body.userId.trim()
-          ? body.userId.trim()
-          : (req.socket.remoteAddress || "anonymous");
+        const userId = activeSession.isExplicitSession
+          ? activeSession.profile.id
+          : (typeof body.userId === "string" && body.userId.trim()
+            ? body.userId.trim()
+            : (req.socket.remoteAddress || "anonymous"));
         const result = await QuestionFeedbackRepository.recordFeedback(body.questionId.trim(), userId, body.rating);
-        sendJsonResponse(res, 200, { success: true, ...result });
+        sendJsonResponse(res, 200, { success: true, ...result }, req);
         return;
       }
 
@@ -994,26 +1100,25 @@ export const createServer = () => {
          QUIZ SYSTEM PIVOT (SPRINT 4): Auth, Subjects, Bank, Quiz Runner, Gamification
          ========================================================================== */
 
-      const reqSessionToken =
-        (typeof req.headers["x-studyflow-session"] === "string" && req.headers["x-studyflow-session"].trim()) ||
-        undefined;
-
-      // TASK-Q-01 / Q-02: Authenticated student profile
+      // TASK-Q-01 / Q-02: Authenticated student profile (isolated via httpOnly cookie / session token)
       if (method === "GET" && cleanUrl === "/api/auth/me") {
-        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
-        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        const profile = activeSession.profile;
+        const gameState = getStudentGameState(profile.id);
+        const levelInfo = GamificationService.getLevelInfo(gameState.totalXp);
         sendJsonResponse(res, 200, {
           authenticated: true,
+          role: activeSession.role,
+          sessionSource: activeSession.isExplicitSession ? sessionMeta.source : "default",
           student: profile,
           game: {
-            ...studentGameState,
+            ...gameState,
             levelInfo,
           },
-        });
+        }, req);
         return;
       }
 
-      // TASK-Q-01: JetIQ Login — real API or mock fallback
+      // TASK-Q-01 / Q-02: JetIQ Login — real API or mock fallback + httpOnly session cookie
       if (method === "POST" && cleanUrl === "/api/auth/jetiq") {
         const body = await parseJsonBody<{ login?: string; password?: string; studentId?: string }>(req);
 
@@ -1054,16 +1159,19 @@ export const createServer = () => {
           }
 
           const sessionToken = JetiqAuthService.issueSessionToken(profile);
-          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          setSessionCookie(res, req, sessionToken);
+          const gameState = getStudentGameState(profile.id);
+          const levelInfo = GamificationService.getLevelInfo(gameState.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
+            role: profile.role || "student",
             sessionToken,
             student: profile,
             game: {
-              ...studentGameState,
+              ...gameState,
               levelInfo,
             },
-          });
+          }, req);
         } catch (error: unknown) {
           const rawMsg = error instanceof Error ? error.message : "Невідома помилка автентифікації";
           const loginVal = body.login?.trim() || "";
@@ -1078,20 +1186,23 @@ export const createServer = () => {
             error: "AUTH_FAILED",
             message: userFriendlyMsg,
             suggestGoogle: true,
-          });
+          }, req);
         }
         return;
       }
 
-      // TASK-Q-01: Logout
+      // TASK-Q-01 / Q-02: Logout (revokes session token & clears httpOnly cookie)
       if (method === "POST" && cleanUrl === "/api/auth/logout") {
         JetiqAuthService.revokeToken(reqSessionToken);
-        JetiqAuthService.logout();
-        sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" });
+        if (!activeSession.isExplicitSession) {
+          JetiqAuthService.logout();
+        }
+        clearSessionCookie(res, req);
+        sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" }, req);
         return;
       }
 
-      // TASK-Q-01: Google OAuth Login (@vntu.edu.ua)
+      // TASK-Q-01 / Q-02: Google OAuth Login (@vntu.edu.ua) + httpOnly session cookie
       if (method === "POST" && cleanUrl === "/api/auth/google") {
         const body = await parseJsonBody<{
           email?: string;
@@ -1107,7 +1218,7 @@ export const createServer = () => {
               success: false,
               error: "MISSING_EMAIL",
               message: "Потрібно вказати корпоративну пошту @vntu.edu.ua",
-            });
+            }, req);
             return;
           }
 
@@ -1119,64 +1230,67 @@ export const createServer = () => {
           );
 
           const sessionToken = JetiqAuthService.issueSessionToken(profile);
-          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          setSessionCookie(res, req, sessionToken);
+          const gameState = getStudentGameState(profile.id);
+          const levelInfo = GamificationService.getLevelInfo(gameState.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
             authMethod: "google",
+            role: profile.role || "student",
             sessionToken,
             student: profile,
             game: {
-              ...studentGameState,
+              ...gameState,
               levelInfo,
             },
-          });
+          }, req);
         } catch (error: unknown) {
           const msg = error instanceof Error ? error.message : "Помилка авторизації через Google";
           sendJsonResponse(res, 403, {
             success: false,
             error: "GOOGLE_AUTH_FORBIDDEN",
             message: msg,
-          });
+          }, req);
         }
         return;
       }
 
       // TASK-Q-06: Get subjects sorted from lowest score first (weakest first!)
       if (method === "GET" && cleanUrl === "/api/subjects") {
-        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
+        const profile = activeSession.profile;
         sendJsonResponse(res, 200, {
           semester: profile.semester,
           groupName: profile.groupName,
           totalCount: profile.disciplines.length,
           weakCount: profile.disciplines.filter((d) => d.isWeak).length,
           subjects: profile.disciplines,
-        });
+        }, req);
         return;
       }
 
       // JetIQ API Per-Student Group Schedule & Next-Class Intelligence (api.php?view=g)
       if (method === "GET" && cleanUrl === "/api/schedule") {
-        const profile = JetiqAuthService.getStudentProfile();
-        const activeSession = JetIQApiService.getAnyActiveSession();
+        const profile = activeSession.profile;
+        const activeJetiqSession = JetIQApiService.getAnyActiveSession();
 
         const groupId =
           reqUrl.searchParams.get("groupId") ||
           reqUrl.searchParams.get("group_id") ||
-          activeSession?.groupId ||
+          activeJetiqSession?.groupId ||
           profile.groupId ||
           "11457";
         const facultyId =
           reqUrl.searchParams.get("facultyId") ||
           reqUrl.searchParams.get("f_id") ||
-          activeSession?.facultyId ||
+          activeJetiqSession?.facultyId ||
           profile.facultyId ||
           "206";
         const explicitSpring = reqUrl.searchParams.get("spring");
         const isSpring =
           explicitSpring !== null
             ? explicitSpring === "1"
-            : activeSession
-            ? activeSession.isSpring
+            : activeJetiqSession
+            ? activeJetiqSession.isSpring
             : Boolean(profile.isSpring);
         const days = Number(reqUrl.searchParams.get("days")) || 10;
         const subgroupFilter = reqUrl.searchParams.get("subgroup") || undefined;
@@ -1184,7 +1298,7 @@ export const createServer = () => {
 
         const enriched = await JetIQApiService.getEnrichedStudentSchedule({
           groupId: String(groupId),
-          groupName: activeSession?.groupName || profile.groupName || "1АКІТР-26б",
+          groupName: activeJetiqSession?.groupName || profile.groupName || "1АКІТР-26б",
           facultyId: String(facultyId),
           isSpring,
           days,
@@ -1205,7 +1319,7 @@ export const createServer = () => {
           teacher?: string;
         }>(req);
 
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = activeSession.profile;
         const subjectTitle = typeof body.subjectTitle === "string" && body.subjectTitle.trim()
           ? body.subjectTitle.trim()
           : "Навчальне заняття ВНТУ";
@@ -1213,7 +1327,9 @@ export const createServer = () => {
         const isLabOrPractice = lessonType === "ЛР" || lessonType === "ПЗ" || lessonType.toLowerCase().includes("лаб") || lessonType.toLowerCase().includes("практ");
 
         // Try matching existing student discipline first
-        let disc = body.disciplineId ? JetiqAuthService.getDisciplineById(body.disciplineId) : undefined;
+        let disc = body.disciplineId
+          ? (JetiqAuthService.getDisciplineForProfile(profile, body.disciplineId) || JetiqAuthService.getDisciplineById(body.disciplineId))
+          : undefined;
         if (!disc) {
           const lower = subjectTitle.toLowerCase().replace(/[`'’"]/g, "");
           disc = profile.disciplines.find((d) => {
@@ -1678,16 +1794,42 @@ export const createServer = () => {
         return;
       }
 
+      // TASK-Q-04: Unified JetIQ Lecture Context for AI Generators (GET /api/subjects/:id/ai-context)
+      const subjectAiContextMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/ai-context$/);
+      if (method === "GET" && subjectAiContextMatch) {
+        const disciplineId = decodeURIComponent(subjectAiContextMatch[1]);
+        const topic = reqUrl.searchParams.get("topic") || undefined;
+        const maxChars = Number(reqUrl.searchParams.get("maxChars")) || 12000;
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(activeSession.profile, disciplineId) ||
+          JetiqAuthService.getDisciplineById(disciplineId);
+
+        const contextBundle = await JetIqMaterialSyncService.buildAiLectureContext({
+          disciplineId,
+          disciplineTitle: disc?.title,
+          topic,
+          maxChars,
+        });
+
+        sendJsonResponse(res, 200, {
+          success: true,
+          ...contextBundle,
+        }, req);
+        return;
+      }
+
       // Discipline Full Materials Knowledge Index Analysis
       const subjectAnalysisMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/analysis$/);
       if (method === "GET" && subjectAnalysisMatch) {
         const disciplineId = decodeURIComponent(subjectAnalysisMatch[1]);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(activeSession.profile, disciplineId) ||
+          JetiqAuthService.getDisciplineById(disciplineId);
         if (!disc) {
           sendJsonResponse(res, 404, {
             error: "Not Found",
             message: `Дисципліну '${disciplineId}' не знайдено`,
-          });
+          }, req);
           return;
         }
         const forceRefresh = reqUrl.searchParams.get("refresh") === "true";
@@ -1759,7 +1901,9 @@ export const createServer = () => {
       if (method === "POST" && subjectTopicQuizMatch) {
         const disciplineId = decodeURIComponent(subjectTopicQuizMatch[1]);
         const body = await parseJsonBody<{ topicTitle?: string; count?: number }>(req);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(activeSession.profile, disciplineId) ||
+          JetiqAuthService.getDisciplineById(disciplineId);
 
         if (!disc) {
           sendJsonResponse(res, 404, {
@@ -1820,17 +1964,18 @@ export const createServer = () => {
       if (method === "POST" && prepareMatch) {
         const disciplineId = decodeURIComponent(prepareMatch[1]);
         const body = await parseJsonBody<{ forceNew?: boolean; topicFilter?: string }>(req);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const profile = activeSession.profile;
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(profile, disciplineId) ||
+          JetiqAuthService.getDisciplineById(disciplineId);
 
         if (!disc) {
           sendJsonResponse(res, 404, {
             error: "Not Found",
             message: `Дисципліну '${disciplineId}' не знайдено`,
-          });
+          }, req);
           return;
         }
-
-        const profile = JetiqAuthService.getStudentProfile();
 
         // Run Material-Analyzed Flashcard Generator & Quiz Bank Pack in parallel!
         const [quizPack, flashcardPack] = await Promise.all([
@@ -1907,6 +2052,8 @@ export const createServer = () => {
           intervalDays?: number;
         }>(req);
 
+        const profile = activeSession.profile;
+        const gameState = getStudentGameState(profile.id);
         const quality = Sm2Service.parseQuality(body.quality);
         const calcResult = Sm2Service.calculate({
           quality,
@@ -1921,19 +2068,19 @@ export const createServer = () => {
         else if (quality === 3) xpAward = 20;
         else if (quality >= 4) xpAward = 30;
 
-        studentGameState.totalXp += xpAward;
-        studentGameState.todayXpEarned += xpAward;
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
+        gameState.totalXp += xpAward;
+        gameState.todayXpEarned += xpAward;
+        const newLevelInfo = GamificationService.getLevelInfo(gameState.totalXp);
+        gameState.level = newLevelInfo.level;
 
         sendJsonResponse(res, 200, {
           success: true,
           ...calcResult,
           intervalFormatted: Sm2Service.formatInterval(calcResult.intervalDays),
           xpAwarded: xpAward,
-          totalXp: studentGameState.totalXp,
-          level: studentGameState.level,
-        });
+          totalXp: gameState.totalXp,
+          level: gameState.level,
+        }, req);
         return;
       }
 
@@ -1947,20 +2094,27 @@ export const createServer = () => {
           durationSeconds?: number;
         }>(req);
 
-        const disc = JetiqAuthService.getDisciplineById(body.disciplineId || "disc_networks");
+        const profile = activeSession.profile;
+        const gameState = getStudentGameState(profile.id);
+        const resultsHistory = getStudentResults(profile.id);
+        const targetDiscId = body.disciplineId || "disc_networks";
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(profile, targetDiscId) ||
+          JetiqAuthService.getDisciplineById(targetDiscId);
         const cardsCount = Math.max(1, body.cardsStudied || 1);
         const completionXp = 50 + (body.easyCount || 0) * 5;
 
-        studentGameState.totalXp += completionXp;
-        studentGameState.todayXpEarned += completionXp;
-        studentGameState.completedQuizzesCount += 1;
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
+        gameState.totalXp += completionXp;
+        gameState.todayXpEarned += completionXp;
+        gameState.completedQuizzesCount += 1;
+        const newLevelInfo = GamificationService.getLevelInfo(gameState.totalXp);
+        gameState.level = newLevelInfo.level;
 
         const mastery = Math.round(((body.easyCount || cardsCount) / cardsCount) * 100);
 
         const resultRecord: StudentResultRecord = {
           id: `fc_${Date.now()}`,
+          studentId: profile.id,
           date: new Date().toISOString().replace("T", " ").substring(0, 16),
           subjectTitle: disc ? disc.title : "Навчальна дисципліна",
           quizTitle: `Флеш-картки SM-2 (${cardsCount} шт.)`,
@@ -1970,10 +2124,10 @@ export const createServer = () => {
           xpEarned: completionXp,
           status: mastery >= 60 ? "passed" : "needs_work",
         };
-        studentResultsHistory.unshift(resultRecord);
+        resultsHistory.unshift(resultRecord);
 
         if (disc) {
-          JetiqAuthService.updateDisciplineScore(disc.id, Math.min(100, (disc.score || 60) + 2));
+          JetiqAuthService.updateDisciplineScoreForProfile(profile, disc.id, Math.min(100, (disc.score || 60) + 2));
         }
 
         sendJsonResponse(res, 200, {
@@ -1981,11 +2135,11 @@ export const createServer = () => {
           xpAwarded: completionXp,
           mastery,
           game: {
-            ...studentGameState,
+            ...gameState,
             levelInfo: newLevelInfo,
           },
           resultRecord,
-        });
+        }, req);
         return;
       }
 
@@ -2038,7 +2192,7 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-08 / TASK-Q-09: Quiz Submission, ECTS Scoring & XP Gamification
+      // TASK-Q-08 / TASK-Q-09 / TASK-Q-02: Quiz Submission, ECTS Scoring & Isolated XP Gamification
       if (method === "POST" && cleanUrl === "/api/quiz/submit") {
         const body = await parseJsonBody<{
           disciplineId?: string;
@@ -2049,8 +2203,13 @@ export const createServer = () => {
           durationSeconds?: number;
         }>(req);
 
+        const profile = activeSession.profile;
+        const gameState = getStudentGameState(profile.id);
+        const resultsHistory = getStudentResults(profile.id);
         const disciplineId = body.disciplineId || "disc_networks";
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc =
+          JetiqAuthService.getDisciplineForProfile(profile, disciplineId) ||
+          JetiqAuthService.getDisciplineById(disciplineId);
         const answers = Array.isArray(body.answers) ? body.answers : [];
         const total = Math.max(1, answers.length);
         const score = answers.filter((a) => Boolean(a.isCorrect)).length;
@@ -2069,11 +2228,10 @@ export const createServer = () => {
         const ects = computeEctsGrade(percentage);
 
         // Calculate XP with 20+ question marathon scaling
-        const profile = JetiqAuthService.getStudentProfile();
         const streakResult = GamificationService.computeStreak(
-          studentGameState.lastActiveDate,
+          gameState.lastActiveDate,
           new Date().toISOString().split("T")[0],
-          studentGameState.streakDays
+          gameState.streakDays
         );
 
         const isWeakSubject = disc ? disc.isWeak : false;
@@ -2085,37 +2243,41 @@ export const createServer = () => {
           isWeakSubject,
           isImprovement: percentage >= 75,
           isRepeatAttempt: false,
-          todayXpEarned: studentGameState.todayXpEarned,
+          todayXpEarned: gameState.todayXpEarned,
         });
 
-        // Update student game profile
-        studentGameState.totalXp += xpBreakdown.finalAwardedXp;
-        studentGameState.todayXpEarned += xpBreakdown.finalAwardedXp;
-        studentGameState.streakDays = streakResult.newStreak;
-        studentGameState.lastActiveDate = new Date().toISOString().split("T")[0];
-        studentGameState.completedQuizzesCount += 1;
+        // Update student game profile (isolated per student)
+        gameState.totalXp += xpBreakdown.finalAwardedXp;
+        gameState.todayXpEarned += xpBreakdown.finalAwardedXp;
+        gameState.streakDays = streakResult.newStreak;
+        gameState.lastActiveDate = new Date().toISOString().split("T")[0];
+        gameState.completedQuizzesCount += 1;
 
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
+        const newLevelInfo = GamificationService.getLevelInfo(gameState.totalXp);
+        gameState.level = newLevelInfo.level;
 
         // Check new badges
         const awardedBadges: string[] = [];
-        if (percentage === 100 && !studentGameState.badges.includes("flawless")) {
-          studentGameState.badges.push("flawless");
+        if (gameState.completedQuizzesCount === 1 && !gameState.badges.includes("first_step")) {
+          gameState.badges.push("first_step");
+          awardedBadges.push("first_step");
+        }
+        if (percentage === 100 && !gameState.badges.includes("flawless")) {
+          gameState.badges.push("flawless");
           awardedBadges.push("flawless");
         }
-        if (isWeakSubject && percentage >= 70 && !studentGameState.badges.includes("weak_boost")) {
-          studentGameState.badges.push("weak_boost");
+        if (isWeakSubject && percentage >= 70 && !gameState.badges.includes("weak_boost")) {
+          gameState.badges.push("weak_boost");
           awardedBadges.push("weak_boost");
         }
-        if (total >= 20 && percentage >= 60 && !studentGameState.badges.includes("marathon_20")) {
-          studentGameState.badges.push("marathon_20");
+        if (total >= 20 && percentage >= 60 && !gameState.badges.includes("marathon_20")) {
+          gameState.badges.push("marathon_20");
           awardedBadges.push("marathon_20");
         }
 
-        // Update discipline score dynamically
+        // Update discipline score dynamically inside this student's session
         if (disc) {
-          JetiqAuthService.updateDisciplineScore(disc.id, percentage);
+          JetiqAuthService.updateDisciplineScoreForProfile(profile, disc.id, percentage);
         }
 
         // Record in results table
@@ -2132,6 +2294,7 @@ export const createServer = () => {
 
         const resultRecord: StudentResultRecord = {
           id: `quiz_${Date.now()}`,
+          studentId: profile.id,
           date: new Date().toISOString().replace("T", " ").substring(0, 16),
           subjectTitle: disc ? disc.title : "Навчальна дисципліна",
           quizTitle: `${resolvedQuizTitle} · ECTS ${ects.grade}`,
@@ -2141,7 +2304,7 @@ export const createServer = () => {
           xpEarned: xpBreakdown.finalAwardedXp,
           status: percentage >= 60 ? "passed" : "needs_work",
         };
-        studentResultsHistory.unshift(resultRecord);
+        resultsHistory.unshift(resultRecord);
 
         // Mark completed in QuizBank
         if (body.quizId) {
@@ -2158,7 +2321,7 @@ export const createServer = () => {
           durationSeconds: Number(body.durationSeconds) || 0,
           xpBreakdown,
           game: {
-            ...studentGameState,
+            ...gameState,
             levelInfo: newLevelInfo,
           },
           awardedBadges,
@@ -2167,22 +2330,54 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-10: "Мої результати" table endpoint
+      // TASK-Q-10 / TASK-Q-02: "Мої результати" table endpoint (strict per-student RBAC isolation)
       if (method === "GET" && cleanUrl === "/api/student/results") {
+        const requestedUserId =
+          reqUrl.searchParams.get("userId")?.trim() || reqUrl.searchParams.get("studentId")?.trim() || "";
+        const isAdminRequest =
+          activeSession.role === "admin" || Boolean(AdminService.verifyToken(extractAdminToken(req)));
+
+        if (requestedUserId && requestedUserId !== activeSession.profile.id && !isAdminRequest) {
+          sendJsonResponse(res, 403, {
+            error: "Forbidden",
+            message: "Доступ заборонено: ви можете переглядати лише власні результати тестування",
+          }, req);
+          return;
+        }
+
+        const targetStudentId = requestedUserId && isAdminRequest ? requestedUserId : activeSession.profile.id;
+        const results = getStudentResults(targetStudentId);
         sendJsonResponse(res, 200, {
-          count: studentResultsHistory.length,
-          results: studentResultsHistory,
-        });
+          studentId: targetStudentId,
+          count: results.length,
+          results,
+        }, req);
         return;
       }
 
-      // Student Game Profile
+      // TASK-Q-02: Student Game Profile (strict per-student RBAC isolation)
       if (method === "GET" && cleanUrl === "/api/student/game-profile") {
-        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        const requestedUserId =
+          reqUrl.searchParams.get("userId")?.trim() || reqUrl.searchParams.get("studentId")?.trim() || "";
+        const isAdminRequest =
+          activeSession.role === "admin" || Boolean(AdminService.verifyToken(extractAdminToken(req)));
+
+        if (requestedUserId && requestedUserId !== activeSession.profile.id && !isAdminRequest) {
+          sendJsonResponse(res, 403, {
+            error: "Forbidden",
+            message: "Доступ заборонено: перегляд чужого ігрового профілю заборонено",
+          }, req);
+          return;
+        }
+
+        const targetStudentId = requestedUserId && isAdminRequest ? requestedUserId : activeSession.profile.id;
+        const gameState = getStudentGameState(targetStudentId);
+        const levelInfo = GamificationService.getLevelInfo(gameState.totalXp);
         sendJsonResponse(res, 200, {
-          ...studentGameState,
+          studentId: targetStudentId,
+          ...gameState,
           levelInfo,
-        });
+        }, req);
         return;
       }
 
@@ -2204,7 +2399,7 @@ export const createServer = () => {
             success: false,
             error: "ADMIN_AUTH_FAILED",
             message: authRes.error,
-          });
+          }, req);
           return;
         }
 
@@ -2212,15 +2407,12 @@ export const createServer = () => {
           success: true,
           adminToken: authRes.token,
           expiresAt: authRes.expiresAt,
-        });
+        }, req);
         return;
       }
 
       if (cleanUrl.startsWith("/api/admin/") && cleanUrl !== "/api/admin/login" && cleanUrl !== "/api/admin/cache/clear") {
-        const rawAdminToken =
-          (typeof req.headers["x-studyflow-admin-token"] === "string" && req.headers["x-studyflow-admin-token"]) ||
-          (typeof req.headers.authorization === "string" && req.headers.authorization) ||
-          undefined;
+        const rawAdminToken = extractAdminToken(req);
         const adminSession = AdminService.verifyToken(rawAdminToken);
 
         if (!adminSession) {
@@ -2228,13 +2420,13 @@ export const createServer = () => {
             success: false,
             error: "UNAUTHORIZED_ADMIN",
             message: "Необхідна авторизація адміністратора системи",
-          });
+          }, req);
           return;
         }
 
         if (method === "POST" && cleanUrl === "/api/admin/logout") {
           AdminService.revokeToken(rawAdminToken);
-          sendJsonResponse(res, 200, { success: true });
+          sendJsonResponse(res, 200, { success: true }, req);
           return;
         }
 
@@ -2249,6 +2441,18 @@ export const createServer = () => {
           const activeStudents = JetiqAuthService.listActiveStudentSessions();
           const quizBank = QuizBankService.getAdminBankSummary();
           const feedback = QuestionFeedbackRepository.getAdminFeedbackOverview();
+
+          let aggregatedXp = 0;
+          let maxLevel = 1;
+          for (const st of userGameStates.values()) {
+            aggregatedXp += st.totalXp;
+            if (st.level > maxLevel) maxLevel = st.level;
+          }
+          const allRecentResults: StudentResultRecord[] = [];
+          for (const records of userResultsHistory.values()) {
+            allRecentResults.push(...records);
+          }
+          allRecentResults.sort((a, b) => b.date.localeCompare(a.date));
 
           sendJsonResponse(res, 200, {
             success: true,
@@ -2267,9 +2471,9 @@ export const createServer = () => {
             users: {
               activeSessionsCount: activeStudents.length,
               activeStudents,
-              globalXp: studentGameState.totalXp,
-              globalLevel: studentGameState.level,
-              recentResults: studentResultsHistory.slice(0, 25),
+              globalXp: aggregatedXp,
+              globalLevel: maxLevel,
+              recentResults: allRecentResults.slice(0, 25),
             },
             materials: {
               totalCount: allMaterials.length,

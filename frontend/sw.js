@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyflow-vntu-v2';
+const CACHE_NAME = 'studyflow-vntu-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -28,11 +28,16 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
 
-  // Network-first for API & live HTML/JS so updates appear immediately, fallback to cache when offline
+  // Never cache API or health endpoints (prevents stale/cross-session data on GitHub Pages)
+  if (url.pathname.includes('/api/') || url.pathname.endsWith('/health') || url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Network-first for static app shell so new GitHub Pages deploys appear immediately
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response && response.status === 200 && (url.origin === self.location.origin || url.pathname.startsWith('/api/'))) {
+        if (response && response.status === 200) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
         }

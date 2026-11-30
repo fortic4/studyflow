@@ -3,6 +3,7 @@ name: Deploy StudyFlow Frontend to GitHub Pages
 on:
   push:
     branches:
+      - main
       - dev
       - develop_sprint_two
   workflow_dispatch:
@@ -32,14 +33,26 @@ jobs:
       - name: Inject Cloud Backend API URL into frontend/js/config.js
         env:
           API_URL: ${{ vars.STUDYFLOW_API_URL }}
+          BUILD_SHA: ${{ github.sha }}
         run: |
-          TARGET_URL="${API_URL:-https://studyflow-api.onrender.com}"
+          RAW_URL="${API_URL:-https://studyflow-api.onrender.com}"
+          TARGET_URL="${RAW_URL%/}"
+          DEPLOYED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           cat <<EOF > frontend/js/config.js
           window.STUDYFLOW_CONFIG = {
-            apiBaseUrl: "${TARGET_URL}"
+            apiBaseUrl: "${TARGET_URL}",
+            buildSha: "${BUILD_SHA:0:7}",
+            deployedAt: "${DEPLOYED_AT}"
           };
           EOF
-          echo "Configured StudyFlow API URL: ${TARGET_URL}"
+          echo "Configured StudyFlow API URL: ${TARGET_URL} (build ${BUILD_SHA:0:7})"
+
+      - name: Verify frontend bundle assets
+        run: |
+          for f in index.html 404.html .nojekyll manifest.json sw.js css/styles.css js/config.js js/app.js; do
+            test -f "frontend/${f}" || { echo "Missing required Pages file: frontend/${f}"; exit 1; }
+          done
+          echo "All GitHub Pages frontend assets verified."
 
       - name: Upload frontend artifact
         uses: actions/upload-pages-artifact@v3

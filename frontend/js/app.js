@@ -53,26 +53,30 @@ let API_BASE_URL = (() => {
   return '';
 })();
 
-// Transparent per-student session token header injector for multi-user cloud deployments + PWA Service Worker
+// Transparent per-student httpOnly cookie + session token header injector for multi-user cloud deployments + PWA Service Worker
 (() => {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const token = localStorage.getItem('studyflow_session_token');
     const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
     const isApiCall = urlStr.includes('/api/') || urlStr.endsWith('/health');
-    if (token && isApiCall) {
+    if (isApiCall) {
       const headers = new Headers(init.headers || {});
-      if (!headers.has('X-StudyFlow-Session')) {
+      if (token && !headers.has('X-StudyFlow-Session')) {
         headers.set('X-StudyFlow-Session', token);
       }
-      return nativeFetch(input, { ...init, headers });
+      return nativeFetch(input, {
+        ...init,
+        credentials: init.credentials || 'include',
+        headers,
+      });
     }
     return nativeFetch(input, init);
   };
 
   if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
 })();

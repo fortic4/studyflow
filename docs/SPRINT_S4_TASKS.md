@@ -103,10 +103,10 @@ flowchart TD
 |---|---|---|---|---|---|---|
 | **`TASK-Q-00`** | Рефокус: прибрати генерацію звітів, оновити навігацію на сайт квізів | ⚙️ Фундамент | S (0.5d) | Team | 🟢 **Ready** | `feature/TASK-Q-00-refocus` |
 | **`TASK-Q-01`** | Вхід через JetIQ (OAuth / Token / Реальний API / Mock-провайдер) | 🔐 Auth & JetIQ | L (1.5d) | Backend Lead | 🟢 **Ready** | `feature/TASK-Q-01-jetiq-auth` |
-| **`TASK-Q-02`** | Сесії в `httpOnly` cookie, ролі, доступ виключно до власних результатів | 🔐 Auth & JetIQ | M (1.0d) | Backend | ⚪ To Do | `feature/TASK-Q-02-sessions-rbac` |
+| **`TASK-Q-02`** | Сесії в `httpOnly` cookie, ролі, доступ виключно до власних результатів | 🔐 Auth & JetIQ | M (1.0d) | Backend | 🟢 **Ready** | `feature/TASK-Q-02-sessions-rbac` |
 | **`TASK-Q-03`** | Синхронізація предметів та семестру студента (`disciplines`, `user_disciplines`) | 🔐 Auth & JetIQ | M (1.0d) | Backend / DB | 🟢 **Ready** | `feature/TASK-Q-03-disciplines-sync` |
 | **`TASK-Q-05`** | Облік балу студента: значення JetIQ або фолбек середнього наших квізів (`quiz_avg`) | 🔐 Auth & JetIQ | M (0.5d) | Backend | 🟢 **Ready** | `feature/TASK-Q-05-student-scores` |
-| **`TASK-Q-04`** | Контекст матеріалів лекцій для генератора ШІ через адаптер JetIQ | 🟣 Ядро ШІ | M (1.0d) | AI Backend | ⚪ To Do | `feature/TASK-Q-04-lecture-context` |
+| **`TASK-Q-04`** | Контекст матеріалів лекцій для генератора ШІ через адаптер JetIQ | 🟣 Ядро ШІ | M (1.0d) | AI Backend | 🟢 **Ready** | `feature/TASK-Q-04-lecture-context` |
 | **`TASK-Q-06`** | Головний екран «Мої предмети» (сортування від найнижчого балу, виділення слабкого) | 🎨 Web UI | M (1.0d) | Frontend Lead | 🟢 **Ready** | `feature/TASK-Q-06-subjects-screen` |
 | **`TASK-Q-07`** | Алгоритм «Підготуватися»: банк, захист від дублів, пара «Швидкий» + «Фокус» + «20+ Марафон» | 🟣 Ядро ШІ | L (1.5d) | Backend + AI | 🟢 **Ready** | `feature/TASK-Q-07-prepare-bank` |
 | **`TASK-Q-08`** | Інтерфейс карток SM-2: 3D переворот, наукові інтервали, Web Audio фідбек, Anki експорт | 🎨 Web UI | M (1.0d) | Fullstack | 🟢 **Ready** | `feature/TASK-Q-08-sm2-flashcards` |

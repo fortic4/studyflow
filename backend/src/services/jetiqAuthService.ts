@@ -12,6 +12,7 @@
  * contract: "replacing mock → api returns identical structure".
  */
 
+import crypto from "node:crypto";
 import {
   JetIQApiService,
   JetIQStudentSession,
@@ -69,11 +70,15 @@ export interface StudentDisciplineInfo {
   max2?: number | null;
 }
 
+export type UserRole = "student" | "teacher" | "admin";
+
 export interface StudentProfile {
   id: string;
   jetiqUserId: string;
   displayName: string;
   groupName: string;
+  /** Role-Based Access Control (TASK-Q-02) */
+  role?: UserRole;
   /** JetIQ numeric group ID (gr_id) used for api.php?view=g schedule queries */
   groupId?: string;
   /** JetIQ numeric faculty ID (f_id) */
@@ -93,25 +98,102 @@ export interface StudentProfile {
   disciplines: StudentDisciplineInfo[];
 }
 
+export interface SessionRecord {
+  profile: StudentProfile;
+  role: UserRole;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface ResolvedSession {
+  profile: StudentProfile;
+  role: UserRole;
+  isExplicitSession: boolean;
+  token?: string;
+}
+
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 export class JetiqAuthService {
+  /** Session lifetime (24 hours) */
+  private static readonly SESSION_TTL_MS = 24 * 60 * 60 * 1000;
   /** Cached profile from real API login */
   private static realProfile: StudentProfile | null = null;
-  /** Isolated multi-user token sessions for cloud deployments */
-  private static tokenSessions = new Map<string, StudentProfile>();
+  /** Isolated multi-user token sessions for cloud & cookie deployments (TASK-Q-02) */
+  private static tokenSessions = new Map<string, SessionRecord>();
+
+  private static cloneProfile(profile: StudentProfile): StudentProfile {
+    return {
+      ...profile,
+      role: profile.role || "student",
+      disciplines: profile.disciplines.map((d) => ({
+        ...d,
+        weakTopics: Array.isArray(d.weakTopics) ? [...d.weakTopics] : [],
+      })),
+    };
+  }
 
   public static issueSessionToken(profile: StudentProfile): string {
-    const token = `sf_sess_${profile.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    this.tokenSessions.set(token, profile);
+    const now = Date.now();
+    // Prune expired sessions opportunistically
+    for (const [k, rec] of this.tokenSessions.entries()) {
+      if (rec.expiresAtMs <= now) {
+        this.tokenSessions.delete(k);
+      }
+    }
+
+    const cloned = this.cloneProfile(profile);
+    const role: UserRole = cloned.role || "student";
+    const token = `sf_sess_${crypto.randomBytes(24).toString("hex")}`;
+    this.tokenSessions.set(token, {
+      profile: cloned,
+      role,
+      createdAtMs: now,
+      expiresAtMs: now + this.SESSION_TTL_MS,
+    });
     return token;
   }
 
-  public static getProfileForToken(token?: string | null): StudentProfile {
-    if (token && this.tokenSessions.has(token)) {
-      return this.tokenSessions.get(token)!;
+  /**
+   * Resolves a validated session from an httpOnly cookie or session header token (TASK-Q-02).
+   * Falls back to default development profile only when no explicit valid token is present.
+   */
+  public static resolveSession(token?: string | null): ResolvedSession {
+    if (token) {
+      const rec = this.tokenSessions.get(token);
+      if (rec) {
+        if (rec.expiresAtMs > Date.now()) {
+          return {
+            profile: rec.profile,
+            role: rec.role,
+            isExplicitSession: true,
+            token,
+          };
+        }
+        this.tokenSessions.delete(token);
+      }
     }
-    return this.getStudentProfile();
+    const fallbackProfile = this.getStudentProfile();
+    return {
+      profile: fallbackProfile,
+      role: fallbackProfile.role || "student",
+      isExplicitSession: false,
+    };
+  }
+
+  public static hasValidToken(token?: string | null): boolean {
+    if (!token) return false;
+    const rec = this.tokenSessions.get(token);
+    if (!rec) return false;
+    if (rec.expiresAtMs <= Date.now()) {
+      this.tokenSessions.delete(token);
+      return false;
+    }
+    return true;
+  }
+
+  public static getProfileForToken(token?: string | null): StudentProfile {
+    return this.resolveSession(token).profile;
   }
 
   public static revokeToken(token?: string | null): void {
@@ -126,26 +208,35 @@ export class JetiqAuthService {
     displayName: string;
     groupName: string;
     email: string;
+    role: UserRole;
     authMethod: string;
     disciplinesCount: number;
   }> {
+    const now = Date.now();
     const list: Array<{
       tokenPreview: string;
       studentId: string;
       displayName: string;
       groupName: string;
       email: string;
+      role: UserRole;
       authMethod: string;
       disciplinesCount: number;
     }> = [];
 
-    for (const [tok, p] of this.tokenSessions.entries()) {
+    for (const [tok, rec] of this.tokenSessions.entries()) {
+      if (rec.expiresAtMs <= now) {
+        this.tokenSessions.delete(tok);
+        continue;
+      }
+      const p = rec.profile;
       list.push({
         tokenPreview: `${tok.slice(0, 14)}...`,
         studentId: p.id,
         displayName: p.displayName,
         groupName: p.groupName,
         email: p.email || "—",
+        role: rec.role,
         authMethod: p.authMethod || "mock",
         disciplinesCount: p.disciplines.length,
       });
@@ -258,7 +349,10 @@ export class JetiqAuthService {
           `[JetiqAuthService] ⚠️ JetIQ direct login note: "${apiErr.message}". ` +
           `Creating dynamic student session for JetIQ login: ${cleanLogin}`
         );
-        const sortedDisciplines = [...this.DISCIPLINES_DB].sort((a, b) => a.score - b.score);
+        const sortedDisciplines = this.DISCIPLINES_DB.map((d) => ({
+          ...d,
+          weakTopics: [...d.weakTopics],
+        })).sort((a, b) => a.score - b.score);
         sortedDisciplines.forEach((d, idx) => {
           d.isWeak = idx < 2;
         });
@@ -268,6 +362,7 @@ export class JetiqAuthService {
           jetiqUserId: cleanLogin,
           displayName: cleanLogin === "01-26-061" ? "Білан Андрій Дмитрович" : `Студент ВНТУ (${cleanLogin})`,
           groupName: "1АКІТР-26б",
+          role: "student",
           groupId: "11457",
           facultyId: "206",
           isSpring: false,
@@ -326,7 +421,10 @@ export class JetiqAuthService {
       const userParts = normalizedEmail.replace(/@vntu\.edu\.ua|@vntu\.ua/, "").split(".");
       const dynamicName = name || userParts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
 
-      const sortedDisciplines = [...this.DISCIPLINES_DB].sort((a, b) => a.score - b.score);
+      const sortedDisciplines = this.DISCIPLINES_DB.map((d) => ({
+        ...d,
+        weakTopics: [...d.weakTopics],
+      })).sort((a, b) => a.score - b.score);
       sortedDisciplines.forEach((d, idx) => {
         d.isWeak = idx < 2;
       });
@@ -336,6 +434,7 @@ export class JetiqAuthService {
         jetiqUserId: normalizedEmail.split("@")[0],
         displayName: dynamicName,
         groupName: groupName && groupName.trim() ? groupName.trim() : "1АКІТР-26б",
+        role: "student",
         groupId: "11457",
         facultyId: "206",
         isSpring: false,
@@ -406,6 +505,42 @@ export class JetiqAuthService {
     if (score >= 60) return "E";
     if (score >= 35) return "FX";
     return "F";
+  }
+
+  /**
+   * Session-isolated discipline lookup (TASK-Q-02): resolves discipline inside the
+   * authenticated student's own cloned profile without leaking across sessions.
+   */
+  public static getDisciplineForProfile(
+    profile: StudentProfile,
+    disciplineId: string
+  ): StudentDisciplineInfo | undefined {
+    return profile.disciplines.find((d) => d.id === disciplineId);
+  }
+
+  /**
+   * Session-isolated discipline score update (TASK-Q-02): updates only the authenticated
+   * student's cloned discipline record and re-sorts weakest first.
+   */
+  public static updateDisciplineScoreForProfile(
+    profile: StudentProfile,
+    disciplineId: string,
+    newQuizScorePercent: number
+  ): StudentDisciplineInfo | undefined {
+    const disc = profile.disciplines.find((d) => d.id === disciplineId);
+    if (!disc) return undefined;
+
+    disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
+    disc.progressPercent = disc.score;
+    disc.ectsGrade = this.computeEctsFromScore(disc.score);
+    disc.scoreSource = "quiz_avg";
+
+    profile.disciplines.sort((a, b) => a.score - b.score);
+    profile.disciplines.forEach((d, idx) => {
+      d.isWeak = idx < 2;
+    });
+
+    return disc;
   }
 
   public static updateDisciplineScore(disciplineId: string, newQuizScorePercent: number): void {
@@ -1315,10 +1450,11 @@ I ≈ (h / 3) * [ y_0 + y_2m + 4*sum(непарні) + 2*sum(парні) ]
     const rawStudent = this.STUDENTS_DB[studentId] || this.STUDENTS_DB["1akit_bilan"];
 
     // Sort subjects by score ascending (lowest score first!)
-    const sortedDisciplines = [...this.DISCIPLINES_DB].map((d) => {
+    const sortedDisciplines = this.DISCIPLINES_DB.map((d) => {
       const mats = this.TEACHER_MATERIALS_DB.filter((m) => m.disciplineId === d.id);
       return {
         ...d,
+        weakTopics: [...d.weakTopics],
         materialsCount: mats.length,
       };
     }).sort((a, b) => a.score - b.score);
@@ -1332,6 +1468,7 @@ I ≈ (h / 3) * [ y_0 + y_2m + 4*sum(непарні) + 2*sum(парні) ]
       groupId: "11457",
       facultyId: "206",
       isSpring: false,
+      role: "student",
       ...rawStudent,
       disciplines: sortedDisciplines,
     };
