@@ -1140,10 +1140,10 @@ export const createServer = () => {
 
             // Auto-sync materials for student's real disciplines after successful login
             if (profile.isRealAuth && profile.disciplines.length > 0) {
-              const session = JetIQApiService.getAnyActiveSession();
+              const session = JetIQApiService.getSessionForStudent(profile);
               if (session) {
                 try {
-                  const syncRes = await JetIqMaterialSyncService.syncFromJetIQ(session.sessionToken);
+                  const syncRes = await JetIqMaterialSyncService.syncFromJetIQ(session.sessionToken, profile);
                   console.log(
                     `[Auth] 📚 Auto-sync completed: ${syncRes.totalMaterials} materials available for ${profile.displayName}`
                   );
@@ -1205,8 +1205,11 @@ export const createServer = () => {
         return;
       }
 
-      // Logout (revokes session token & clears httpOnly cookie without affecting other users)
+      // Logout (revokes session token, clears caller JetIQ memory session & clears httpOnly cookie)
       if (method === "POST" && cleanUrl === "/api/auth/logout") {
+        if (activeSession.isExplicitSession) {
+          JetIQApiService.logout(activeSession.profile.id);
+        }
         JetiqAuthService.revokeToken(reqSessionToken);
         clearSessionCookie(res, req);
         sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" }, req);
@@ -1292,7 +1295,9 @@ export const createServer = () => {
       // JetIQ API Per-Student Group Schedule & Next-Class Intelligence (api.php?view=g)
       if (method === "GET" && cleanUrl === "/api/schedule") {
         const profile = activeSession.profile;
-        const activeJetiqSession = JetIQApiService.getAnyActiveSession();
+        const activeJetiqSession = activeSession.isExplicitSession
+          ? JetIQApiService.getSessionForStudent(profile)
+          : null;
 
         const groupId =
           reqUrl.searchParams.get("groupId") ||
@@ -1325,6 +1330,7 @@ export const createServer = () => {
           days,
           subgroupFilter,
           forceRefresh,
+          sessionToken: activeJetiqSession?.sessionToken,
           disciplines: profile.disciplines,
         });
         sendJsonResponse(res, 200, enriched, req);
@@ -1435,11 +1441,17 @@ export const createServer = () => {
         return;
       }
 
-      // Sync materials with JetIQ API
+      // Sync materials with JetIQ API (scoped strictly to the authenticated student's session)
       if (method === "POST" && cleanUrl === "/api/materials/sync-jetiq") {
         const body = await parseJsonBody<{ sessionToken?: string }>(req);
-        const syncResult = await JetIqMaterialSyncService.syncFromJetIQ(body?.sessionToken);
-        sendJsonResponse(res, 200, syncResult);
+        const ownerSession = activeSession.isExplicitSession
+          ? JetIQApiService.getSessionForStudent(activeSession.profile)
+          : null;
+        const syncResult = await JetIqMaterialSyncService.syncFromJetIQ(
+          body?.sessionToken || ownerSession?.sessionToken,
+          activeSession.profile
+        );
+        sendJsonResponse(res, 200, syncResult, req);
         return;
       }
 

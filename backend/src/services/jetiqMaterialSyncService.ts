@@ -433,14 +433,21 @@ ${sourceUrl}
    * If an active student session exists in JetIQApiService, it utilizes the live session;
    * otherwise it synchronizes based on the authenticated student's curriculum profile.
    */
-  public static async syncFromJetIQ(sessionToken?: string): Promise<SyncResult> {
+  public static async syncFromJetIQ(
+    sessionToken?: string,
+    ownerProfile?: {
+      id?: string;
+      jetiqUserId?: string;
+      disciplines?: Array<{ id: string; title: string; teacher: string; cardId?: number }>;
+    }
+  ): Promise<SyncResult> {
     console.log("[JetIqMaterialSync] 🔄 Starting material synchronization via JetIQ API...");
 
     let disciplines: Array<{ id: string; title: string; teacher: string; cardId?: number }> = [];
 
-    // 1. Check if we have a real JetIQ session token
-    const anySession = JetIQApiService.getAnyActiveSession();
-    const token = sessionToken || anySession?.sessionToken;
+    // 1. Use ONLY explicit or caller-owned JetIQ session token (never cross-borrow another student's session!)
+    const ownerSession = ownerProfile ? JetIQApiService.getSessionForStudent(ownerProfile) : null;
+    const token = (sessionToken && sessionToken.trim()) || ownerSession?.sessionToken;
 
     if (token) {
       try {
@@ -457,10 +464,10 @@ ${sourceUrl}
       }
     }
 
-    // 2. If no live disciplines, pull from current student profile (e.g. 1АКІТР-26б)
+    // 2. If no live disciplines, pull from caller profile or default curriculum
     if (disciplines.length === 0) {
-      const profile = JetiqAuthService.getStudentProfile();
-      disciplines = profile.disciplines.map((d) => ({
+      const profile = ownerProfile?.disciplines?.length ? ownerProfile : JetiqAuthService.getStudentProfile();
+      disciplines = (profile.disciplines || []).map((d) => ({
         id: d.id,
         title: d.title,
         teacher: d.teacher,
@@ -483,7 +490,7 @@ ${sourceUrl}
     let newCount = 0;
 
     // 3. Ingest live syllabuses from JetIQ — try student's specialty first, fallback to 174 (АКІТР)
-    const specNum = anySession?.specialtyId || "174";
+    const specNum = ownerSession?.specialtyId || "174";
     let scrapedSyllabuses = await this.fetchJetIqSyllabuses(specNum);
 
     // If the student's specialty has no syllabuses in scraper, also try specialty 174 (АКІТР)

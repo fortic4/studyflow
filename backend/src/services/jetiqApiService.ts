@@ -204,8 +204,10 @@ export class JetIQApiService {
         iqSid: raw.iq_sid,
       };
 
-      // Store session server-side (password is NOT stored — it goes out of scope here)
+      // Store session server-side keyed strictly to this student (password is NOT stored)
       this.activeSessions.set(session.studentId, session);
+      this.activeSessions.set(`usr_jetiq_${session.studentId}`, session);
+      this.activeSessions.set(login.trim().toLowerCase(), session);
 
       console.log(
         `[JetIQ API] ✅ Authenticated: ${session.displayName} (${session.groupName}, ` +
@@ -214,9 +216,11 @@ export class JetIQApiService {
 
       return session;
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "Unknown error";
-      console.error(`[JetIQ API] ❌ Auth failed for ${login.substring(0, 5)}***: ${msg}`);
-      throw new Error(`Не вдалось увійти через JetIQ: ${msg}`);
+      const rawMsg = error instanceof Error ? error.message : "Unknown error";
+      const safeMsg = rawMsg
+        .replace(/([?&])(pwd|password|session)=[^&\s]+/gi, "$1$2=***");
+      console.error(`[JetIQ API] ❌ Auth failed for ${login.substring(0, 5)}***: ${safeMsg}`);
+      throw new Error(`Не вдалось увійти через JetIQ: ${safeMsg}`);
     } finally {
       clearTimeout(timeout);
     }
@@ -385,7 +389,30 @@ export class JetIQApiService {
   }
 
   /**
-   * Returns any active session (for single-user dev mode).
+   * Resolves a live JetIQ session strictly for the requesting student profile.
+   * Never borrows another student's PHPSESSID.
+   */
+  public static getSessionForStudent(profile?: { id?: string; jetiqUserId?: string } | null): JetIQStudentSession | null {
+    if (!profile) return null;
+    const keys: string[] = [];
+    if (profile.id) {
+      keys.push(profile.id);
+      if (profile.id.startsWith("usr_jetiq_")) {
+        keys.push(profile.id.slice("usr_jetiq_".length));
+      }
+    }
+    if (profile.jetiqUserId) {
+      keys.push(profile.jetiqUserId.trim().toLowerCase());
+    }
+    for (const k of keys) {
+      const hit = this.activeSessions.get(k);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /**
+   * Returns any active session (deprecated for multi-user routes; use getSessionForStudent).
    */
   public static getAnyActiveSession(): JetIQStudentSession | null {
     const entries = Array.from(this.activeSessions.values());
@@ -396,7 +423,14 @@ export class JetIQApiService {
    * Logs out a student, clearing their session from server memory.
    */
   public static logout(studentId: string): void {
+    const bareId = studentId.startsWith("usr_jetiq_") ? studentId.slice("usr_jetiq_".length) : studentId;
+    const sess = this.activeSessions.get(studentId) || this.activeSessions.get(bareId);
     this.activeSessions.delete(studentId);
+    this.activeSessions.delete(bareId);
+    this.activeSessions.delete(`usr_jetiq_${bareId}`);
+    if (sess?.login) {
+      this.activeSessions.delete(sess.login.trim().toLowerCase());
+    }
     console.log(`[JetIQ API] 🚪 Session cleared for student ${studentId}`);
   }
 
@@ -425,7 +459,8 @@ export class JetIQApiService {
     facultyId: number | string = 206,
     spring: number | boolean = 0,
     days = 10,
-    forceRefresh = false
+    forceRefresh = false,
+    ownerSessionToken?: string
   ): Promise<Record<string, unknown>> {
     const isSpringVal = typeof spring === "boolean" ? (spring ? 1 : 0) : Number(spring) || 0;
     const cacheKey = `${groupId}:${facultyId}:${isSpringVal}:${days}`;
@@ -438,8 +473,7 @@ export class JetIQApiService {
       }
     }
 
-    const activeSess = this.getAnyActiveSession();
-    const sessParam = activeSess?.sessionToken ? `&session=${encodeURIComponent(activeSess.sessionToken)}` : "";
+    const sessParam = ownerSessionToken ? `&session=${encodeURIComponent(ownerSessionToken)}` : "";
     const url = `${this.BASE_URL}${this.API_PATH}?view=g&group_id=${encodeURIComponent(String(groupId))}&f_id=${encodeURIComponent(String(facultyId))}&spring=${isSpringVal}&days=${days}${sessParam}`;
 
     const controller = new AbortController();
@@ -451,8 +485,8 @@ export class JetIQApiService {
         Accept: "application/json",
         Referer: "https://iq.vntu.edu.ua/",
       };
-      if (activeSess?.sessionToken) {
-        headers.Cookie = `PHPSESSID=${activeSess.sessionToken}`;
+      if (ownerSessionToken) {
+        headers.Cookie = `PHPSESSID=${ownerSessionToken}`;
       }
 
       const response = await fetch(url, {
@@ -488,6 +522,7 @@ export class JetIQApiService {
     days?: number;
     subgroupFilter?: string;
     forceRefresh?: boolean;
+    sessionToken?: string;
     disciplines: Array<{
       id: string;
       title: string;
@@ -504,7 +539,8 @@ export class JetIQApiService {
       params.facultyId,
       params.isSpring ? 1 : 0,
       daysCount,
-      Boolean(params.forceRefresh)
+      Boolean(params.forceRefresh),
+      params.sessionToken
     );
 
     // Auto-detect semester flip if JetIQ returned days with zero lessons for current spring flag
@@ -524,7 +560,8 @@ export class JetIQApiService {
         params.facultyId,
         altSpring,
         daysCount,
-        Boolean(params.forceRefresh)
+        Boolean(params.forceRefresh),
+        params.sessionToken
       );
       if (hasLessonsInRaw(altData)) {
         rawData = altData;
