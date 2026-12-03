@@ -600,9 +600,16 @@ let API_BASE_URL = (() => {
             title: mat.title,
             teacher: mat.teacher,
             executiveSummary: mat.summary,
+            difficultyLevel: 2,
+            difficultyLabel: 'Середній рівень',
+            estimatedMinutes: 12,
+            readinessScore: 95,
+            analysisSource: 'nlp',
+            structureOutline: mat.keyPoints.map((kp, idx) => ({ heading: `Теза ${idx + 1}`, summary: kp })),
+            pitfalls: ['Невідповідність граничних умов та типів даних', 'Забуте звільнення ресурсів або ігнорування винятків'],
             keyTakeaways: mat.keyPoints,
             glossary: mat.keyPoints.map((kp, idx) => ({ term: `Положення ${idx + 1}`, definition: kp })),
-            defenseQuestions: subQuestions.slice(0, 4).map((q) => ({ question: q.question, answer: `${q.options[q.correctOptionIndex]}. ${q.explanation}` })),
+            defenseQuestions: subQuestions.slice(0, 4).map((q) => ({ question: q.question, expectedAnswer: `${q.options[q.correctOptionIndex]}. ${q.explanation}`, difficulty: 'medium' })),
             commonPitfalls: ['Невідповідність граничних умов та типів даних', 'Забуте звільнення ресурсів або ігнорування винятків'],
             studyPlan: ['Прочитати конспект та зафіксувати ключові формули', 'Пройти квіз на 10+ питань', 'Закріпити терміни в режимі SM-2'],
             quizQuestions: subQuestions,
@@ -1576,7 +1583,7 @@ function startQuestionTimer() {
 
   renderTimer();
   quizState.timerInterval = setInterval(() => {
-    if (quizState.answeredCurrent || activePrepMode !== 'quiz') {
+    if (quizState.answeredCurrent || activePrepMode !== 'quiz' || !document.getElementById('page-prep')?.classList.contains('active')) {
       stopQuizTimer();
       return;
     }
@@ -3287,6 +3294,9 @@ async function handleJetIQLogin(login, password, customName, customGroup) {
     resetClientAccountRuntimeState();
     localStorage.setItem('studyflow_logged_in', 'true');
     if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
+    if (String(data.sessionToken || '').startsWith('sf_local_')) {
+      showToast('⚠️ Сервер StudyFlow API недоступний: працює автономний режим, реальні оцінки та розклад з JetIQ не завантажуються.', 'warning', 9000);
+    }
 
     if (data.student) {
       applyAccountSyncSnapshot(data);
@@ -3986,6 +3996,12 @@ function navigateToPage(pageId, updateHash = true) {
 
   // Smooth scroll to top on page change
   window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (pageId !== 'page-prep') {
+    stopQuizTimer();
+  } else if (activePrepMode === 'quiz' && quizState.timerEnabled && quizState.questions.length > 0 && !quizState.answeredCurrent) {
+    startQuestionTimer();
+  }
 
   // Auto-load materials when switching to that page
   if (pageId === 'page-materials' && !materialsLoaded) {

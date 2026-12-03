@@ -5887,10 +5887,19 @@ body:not(.is-authenticated) .nav-primary-links {
   display: none !important;
 }
 
-@media (max-width: 1480px) {
+.header .student-pill .student-name {
+  flex-shrink: 0;
+  min-width: 96px;
+}
+
+.header-container {
+  min-width: 0;
+}
+
+@media (max-width: 1600px) {
   .header .student-pill .streak-badge,
   .header .student-pill .badge-tag,
-  .header #backend-status {
+  .header #backend-status .status-text {
     display: none !important;
   }
   .header .student-pill .student-name {
