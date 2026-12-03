@@ -176,6 +176,69 @@ let API_BASE_URL = (() => {
     });
   }
 
+  const OFFLINE_MATERIALS_CATALOG = [
+    {
+      id: 'mat_prog_1',
+      disciplineId: 'disc_prog',
+      disciplineTitle: 'Програмування та алгоритмічні мови',
+      title: "Лекція 1. Покажчики, адресна арифметика та динамічна пам'ять у C/C++",
+      type: 'lecture',
+      typeLabel: 'Конспект лекції',
+      teacher: 'проф. Довгалець С. М.',
+      semester: 'Осінній 2026/2027',
+      topic: 'Покажчики та динамічна пам\'ять',
+      pagesOrSlides: '18 стор.',
+      summary: 'Пряма та непряма адресація пам\'яті, стек і купа, оператори malloc/free та new/delete.',
+      keyPoints: [
+        'Адресна арифметика масштабується на sizeof(T)',
+        'Оператор & повертає адресу змінної, оператор * розіменовує вказівник',
+        'Звільнення пам\'яті через free()/delete запобігає Memory Leak',
+      ],
+      content: `Вінницький національний технічний університет — Кафедра АІІТ\nВикладач: проф. Довгалець С. М.\n\n1. Покажчики (Pointers): змінна, що зберігає адресу іншого об'єкта в RAM.\n2. Адресна арифметика: ptr + n зміщує адресу на n * sizeof(*ptr) байтів.\n3. Динамічна пам'ять у купі (Heap): malloc(), calloc(), free() у C; new / delete у C++.\n4. Однозв'язний список: push_front за O(1), обов'язкове звільнення вузлів при видаленні.`,
+      hasAnalysis: true,
+    },
+    {
+      id: 'mat_test_2',
+      disciplineId: 'disc_testing',
+      disciplineTitle: "Основи розробки та тестування ПЗ комп'ютеризованих систем",
+      title: 'Лекція 2. Модульне тестування, цикл TDD та критерії покриття коду',
+      type: 'lecture',
+      typeLabel: 'Конспект лекції',
+      teacher: 'проф. Богач І. В.',
+      semester: 'Осінній 2026/2027',
+      topic: 'Модульне тестування та TDD',
+      pagesOrSlides: '20 стор.',
+      summary: 'Класи еквівалентності, аналіз граничних значень, Statement та Branch Coverage.',
+      keyPoints: [
+        'Цикл TDD: Red -> Green -> Refactor',
+        'Boundary Value Analysis перевіряє межі min-1, min, min+1, max-1, max, max+1',
+        'Branch Coverage вимагає проходження True і False кожної умови',
+      ],
+      content: `Вінницький національний технічний університет — Кафедра АІІТ\nВикладач: проф. Богач І. В.\n\n1. Техніки чорної скриньки: класи еквівалентності та аналіз граничних значень (BVA).\n2. Критерії білої скриньки: Statement Coverage, Branch Coverage, Path Coverage.\n3. Test-Driven Development: написання падаючого тесту (Red), мінімальна реалізація (Green), рефакторинг (Refactor).`,
+      hasAnalysis: true,
+    },
+    {
+      id: 'mat_db_1',
+      disciplineId: 'disc_db',
+      disciplineTitle: 'Системи управління базами даних',
+      title: 'Лекція 3. Нормалізація відношень 1NF–BCNF, індекси B+Tree та транзакції ACID',
+      type: 'lecture',
+      typeLabel: 'Конспект лекції',
+      teacher: 'доц. Петренко П. П.',
+      semester: 'Осінній 2026/2027',
+      topic: 'Нормалізація та ACID',
+      pagesOrSlides: '22 стор.',
+      summary: 'Усунення аномалій модифікації даних, властивості транзакцій ACID та рівні ізоляції.',
+      keyPoints: [
+        '3NF усуває транзитивні функціональні залежності',
+        'Індекс B+Tree забезпечує пошук за час O(log N)',
+        'ACID: Atomicity, Consistency, Isolation, Durability',
+      ],
+      content: `Вінницький національний технічний університет — Кафедра КСУ\nВикладач: доц. Петренко П. П.\n\n1. Нормальні форми: 1NF (атомарність), 2NF (повна залежність від ключа), 3NF (без транзитивних залежностей).\n2. Індекси B+Tree: збалансоване дерево пошуку за O(log N).\n3. Транзакції ACID та запобігання Dirty Read / Phantom Read.`,
+      hasAnalysis: true,
+    },
+  ];
+
   async function handleStaticOfflineFallback(urlStr, init = {}) {
     const u = new URL(urlStr, window.location.origin);
     const p = u.pathname.replace(/\/+$/, '');
@@ -208,8 +271,8 @@ let API_BASE_URL = (() => {
           updatedAt: new Date().toISOString(),
         };
       } else {
-        if (profile.displayName) store.accounts[id].profile.displayName = profile.displayName;
-        if (profile.groupName) store.accounts[id].profile.groupName = profile.groupName;
+        if (profile.displayName && !store.accounts[id].profile.displayName) store.accounts[id].profile.displayName = profile.displayName;
+        if (profile.groupName && !store.accounts[id].profile.groupName) store.accounts[id].profile.groupName = profile.groupName;
       }
       saveOfflineStore(store);
       return store.accounts[id];
@@ -235,6 +298,8 @@ let API_BASE_URL = (() => {
         isRealAuth: true,
         authMethod: 'google',
       });
+      if (typeof body.name === 'string' && body.name.trim()) acc.profile.displayName = body.name.trim();
+      if (typeof body.groupName === 'string' && body.groupName.trim()) acc.profile.groupName = body.groupName.trim();
       const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
       store.sessions[newTok] = id;
       saveOfflineStore(store);
@@ -254,6 +319,8 @@ let API_BASE_URL = (() => {
         isRealAuth: true,
         authMethod: 'jetiq_password',
       });
+      if (typeof body.name === 'string' && body.name.trim()) acc.profile.displayName = body.name.trim();
+      if (typeof body.groupName === 'string' && body.groupName.trim()) acc.profile.groupName = body.groupName.trim();
       const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
       store.sessions[newTok] = id;
       saveOfflineStore(store);
@@ -309,7 +376,7 @@ let API_BASE_URL = (() => {
       });
     }
 
-    if (/\/api\/subjects\/[^/]+\/prepare$/.test(p)) {
+    if (/\/api\/subjects\/[^/]+\/(prepare|topic-quiz)$/.test(p)) {
       const discId = decodeURIComponent(p.split('/')[3]);
       const disc = effectiveAcc.profile.disciplines.find((d) => d.id === discId) || effectiveAcc.profile.disciplines[0];
       const flashcards = OFFLINE_QUESTIONS_BANK.map((q, idx) => ({
@@ -324,6 +391,16 @@ let API_BASE_URL = (() => {
         cardTypeLabel: 'Ключове поняття',
         difficulty: 'medium',
       }));
+      if (p.endsWith('/topic-quiz')) {
+        return jsonResp({
+          success: true,
+          disciplineId: disc.id,
+          disciplineTitle: disc.title,
+          topicTitle: body.topicTitle || disc.title,
+          quiz: { id: `off_t_${Date.now()}`, title: `${disc.title} — ${body.topicTitle || 'Тематичний блок'}`, kind: 'focus', questions: OFFLINE_QUESTIONS_BANK.slice(0, 12) },
+          flashcards,
+        });
+      }
       return jsonResp({
         discipline: disc,
         flashcards,
@@ -331,12 +408,77 @@ let API_BASE_URL = (() => {
           { title: 'Блок 1: Покажчики, структури та алгоритми', count: 12 },
           { title: 'Блок 2: Тестування ПЗ та реляційні СУБД', count: 12 },
         ],
-        analysisSummary: { totalMaterials: 8, richTextMaterials: 8, indexedJetIqMaterials: 8, coverageScore: 94, estimatedStudyMinutes: 35, conceptsCount: 24, clusters: [] },
+        analysisSummary: { totalMaterials: 3, richTextMaterials: 3, indexedJetIqMaterials: 3, coverageScore: 94, estimatedStudyMinutes: 35, conceptsCount: 24, clusters: [] },
         quizzes: {
           quick: { id: `off_q_${Date.now()}`, title: `${disc.title} — Швидкий квіз`, kind: 'quick', questions: OFFLINE_QUESTIONS_BANK.slice(0, 10) },
           focus: { id: `off_f_${Date.now()}`, title: `${disc.title} — Фокус-квіз`, kind: 'focus', questions: OFFLINE_QUESTIONS_BANK.slice(0, 12) },
           exam: { id: `off_e_${Date.now()}`, title: `${disc.title} — Модульний контроль`, kind: 'exam', questions: OFFLINE_QUESTIONS_BANK.slice(0, 12) },
         },
+      });
+    }
+
+    if (p.endsWith('/api/prep/sm2/review') && method === 'POST') {
+      const q = Number(body.quality) || 3;
+      const xp = q <= 1 ? 5 : q === 2 ? 10 : q === 3 ? 20 : 30;
+      const intervalDays = q < 3 ? 1 : (Number(body.repetitions || 0) === 0 ? 1 : Number(body.repetitions) === 1 ? 3 : 6);
+      effectiveAcc.game.totalXp += xp;
+      effectiveAcc.game.level = Math.max(1, Math.floor(effectiveAcc.game.totalXp / 150) + 1);
+      if (body.cardId) {
+        effectiveAcc.sm2Cards[body.cardId] = {
+          cardId: body.cardId,
+          repetitions: q < 3 ? 0 : (Number(body.repetitions || 0) + 1),
+          easeFactor: Number(body.easeFactor || 2.5),
+          intervalDays,
+          nextReviewDate: new Date(Date.now() + intervalDays * 86400000).toISOString(),
+          lastQuality: q,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      effectiveAcc.syncRevision += 1;
+      saveOfflineStore(store);
+      return jsonResp({ success: true, repetitions: q < 3 ? 0 : (Number(body.repetitions || 0) + 1), easeFactor: 2.5, intervalDays, xpAwarded: xp, totalXp: effectiveAcc.game.totalXp, level: effectiveAcc.game.level });
+    }
+
+    if (p.endsWith('/api/cards/session-finish') && method === 'POST') {
+      const count = Math.max(1, Number(body.cardsStudied) || 1);
+      const easy = Number(body.easyCount) || count;
+      const xp = 50 + easy * 5;
+      const mastery = Math.round((easy / count) * 100);
+      effectiveAcc.game.totalXp += xp;
+      effectiveAcc.game.level = Math.max(1, Math.floor(effectiveAcc.game.totalXp / 150) + 1);
+      effectiveAcc.game.completedQuizzesCount += 1;
+      const disc = effectiveAcc.profile.disciplines.find((d) => d.id === body.disciplineId);
+      const rec = {
+        id: `fc_${Date.now().toString().slice(-5)}`,
+        date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        subjectTitle: disc ? disc.title : 'Дисципліна ВНТУ',
+        quizTitle: `Флеш-картки SM-2 (${count} шт.)`,
+        score: easy,
+        total: count,
+        percentage: mastery,
+        xpEarned: xp,
+        status: mastery >= 60 ? 'passed' : 'needs_work',
+      };
+      effectiveAcc.results.unshift(rec);
+      effectiveAcc.syncRevision += 1;
+      saveOfflineStore(store);
+      return jsonResp({ success: true, xpAwarded: xp, mastery, game: effectiveAcc.game, resultRecord: rec });
+    }
+
+    if (p.endsWith('/api/cards/export-anki') && method === 'POST') {
+      const cards = Array.isArray(body.cards) ? body.cards : [];
+      const sep = body.format === 'tsv' ? '\t' : ';';
+      const qCsv = (v) => `"${String(v || '').replace(/\r?\n/g, '<br>').replace(/"/g, '""')}"`;
+      const lines = [
+        `#separator:${body.format === 'tsv' ? 'Tab' : 'Semicolon'}`,
+        '#html:true',
+        '#tags column:3',
+        `Лицьова сторона${sep}Зворотна сторона${sep}Теги`,
+        ...cards.map((c) => `${qCsv(c.front)}${sep}${qCsv(c.back)}${sep}StudyFlow_VNTU`),
+      ];
+      return new Response('\uFEFF' + lines.join('\r\n'), {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv; charset=utf-8' },
       });
     }
 
@@ -383,14 +525,91 @@ let API_BASE_URL = (() => {
     }
 
     if (p.endsWith('/api/materials')) {
+      return jsonResp({ count: OFFLINE_MATERIALS_CATALOG.length, materials: OFFLINE_MATERIALS_CATALOG });
+    }
+
+    if (p.endsWith('/api/materials/analytics/overview')) {
       return jsonResp({
-        count: 3,
-        materials: [
-          { id: 'mat_prog_1', disciplineId: 'disc_prog', disciplineTitle: 'Програмування та алгоритмічні мови', title: 'Лекція 1. Покажчики, адресна арифметика та динамічна пам\'ять у C/C++', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'проф. Довгалець С. М.', semester: 'Осінній 2026/2027', topic: 'Покажчики та динамічна пам\'ять', pagesOrSlides: '18 стор.', summary: 'Пряма та непряма адресація пам\'яті, стек і купа, оператори malloc/free та new/delete.', keyPoints: ['Адресна арифметика масштабується на sizeof(T)', 'Звільнення пам\'яті через free() запобігає Memory Leak'], hasAnalysis: true },
-          { id: 'mat_test_2', disciplineId: 'disc_testing', disciplineTitle: "Основи розробки та тестування ПЗ комп'ютеризованих систем", title: 'Лекція 2. Модульне тестування, цикл TDD та критерії покриття коду', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'проф. Богач І. В.', semester: 'Осінній 2026/2027', topic: 'Модульне тестування та TDD', pagesOrSlides: '20 стор.', summary: 'Класи еквівалентності, аналіз граничних значень, Statement та Branch Coverage.', keyPoints: ['Цикл TDD: Red -> Green -> Refactor'], hasAnalysis: true },
-          { id: 'mat_db_1', disciplineId: 'disc_db', disciplineTitle: 'Системи управління базами даних', title: 'Лекція 3. Нормалізація відношень 1NF–BCNF, індекси B+Tree та транзакції ACID', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'доц. Петренко П. П.', semester: 'Осінній 2026/2027', topic: 'Нормалізація та ACID', pagesOrSlides: '22 стор.', summary: 'Усунення аномалій модифікації даних, властивості транзакцій ACID та рівні ізоляції.', keyPoints: ['3NF усуває транзитивні функціональні залежності'], hasAnalysis: true },
-        ],
+        success: true,
+        overview: {
+          disciplineTitle: 'Дисципліни ВНТУ',
+          totalMaterials: OFFLINE_MATERIALS_CATALOG.length,
+          estimatedTotalMinutes: 75,
+          coverageScore: 95,
+          analyzedCount: OFFLINE_MATERIALS_CATALOG.length,
+          teachers: ['проф. Довгалець С. М.', 'проф. Богач І. В.', 'доц. Петренко П. П.'],
+          byType: { lecture: 3, presentation: 0, guideline: 0, syllabus: 0 },
+          topTopics: OFFLINE_MATERIALS_CATALOG.map((m) => m.topic),
+        },
       });
+    }
+
+    if (/\/api\/materials\/[^/]+(\/(analyze|quiz|flashcards|json))?$/.test(p)) {
+      const parts = p.split('/').filter(Boolean);
+      const matId = decodeURIComponent(parts[2] || '');
+      const mat = OFFLINE_MATERIALS_CATALOG.find((m) => m.id === matId) || OFFLINE_MATERIALS_CATALOG[0];
+      const action = parts[3] || '';
+      const subQuestions = OFFLINE_QUESTIONS_BANK.slice(0, 10);
+
+      if (action === 'json') {
+        return jsonResp({
+          success: true,
+          compiledJson: {
+            schemaVersion: '2.0.0',
+            materialId: mat.id,
+            fingerprint: 'offline-static-cache',
+            compiledAt: new Date().toISOString(),
+            metadata: { disciplineId: mat.disciplineId, disciplineTitle: mat.disciplineTitle, title: mat.title, cleanTopic: mat.topic, teacher: mat.teacher },
+            stats: { modulesCount: 1, conceptsCount: mat.keyPoints.length, formulasCount: 2, quizQuestionsCount: subQuestions.length },
+            modules: [{ title: mat.topic, summary: mat.summary }],
+            flashcardSeeds: mat.keyPoints,
+          },
+        });
+      }
+      if (action === 'quiz') {
+        return jsonResp({
+          success: true,
+          materialId: mat.id,
+          disciplineId: mat.disciplineId,
+          disciplineTitle: mat.disciplineTitle,
+          quiz: { id: `off_mq_${mat.id}`, title: `Квіз: ${mat.title}`, kind: 'focus', questions: subQuestions },
+        });
+      }
+      if (action === 'flashcards') {
+        const flashcards = subQuestions.map((q, idx) => ({
+          id: `fc_m_${idx + 1}`,
+          front: q.question,
+          back: q.options[q.correctOptionIndex],
+          explanation: q.explanation,
+          hint: q.topic,
+          sourceQuote: q.sourceQuote,
+          category: mat.topic,
+          cardType: 'concept',
+          cardTypeLabel: 'Ключове поняття',
+          difficulty: 'medium',
+        }));
+        return jsonResp({ success: true, materialId: mat.id, materialTitle: mat.title, disciplineId: mat.disciplineId, disciplineTitle: mat.disciplineTitle, count: flashcards.length, flashcards });
+      }
+      if (action === 'analyze') {
+        return jsonResp({
+          success: true,
+          analysis: {
+            materialId: mat.id,
+            disciplineId: mat.disciplineId,
+            disciplineTitle: mat.disciplineTitle,
+            title: mat.title,
+            teacher: mat.teacher,
+            executiveSummary: mat.summary,
+            keyTakeaways: mat.keyPoints,
+            glossary: mat.keyPoints.map((kp, idx) => ({ term: `Положення ${idx + 1}`, definition: kp })),
+            defenseQuestions: subQuestions.slice(0, 4).map((q) => ({ question: q.question, answer: `${q.options[q.correctOptionIndex]}. ${q.explanation}` })),
+            commonPitfalls: ['Невідповідність граничних умов та типів даних', 'Забуте звільнення ресурсів або ігнорування винятків'],
+            studyPlan: ['Прочитати конспект та зафіксувати ключові формули', 'Пройти квіз на 10+ питань', 'Закріпити терміни в режимі SM-2'],
+            quizQuestions: subQuestions,
+          },
+        });
+      }
+      return jsonResp({ material: mat, cachedAnalysis: null });
     }
 
     if (p.endsWith('/api/schedule')) {
@@ -406,6 +625,34 @@ let API_BASE_URL = (() => {
           procedure: `1. Ознайомлено з індивідуальним завданням варіанта та вимогами методичних вказівок кафедри ВНТУ.\n2. Розроблено структуру програмного рішення та виконано його реалізацію.\n3. Проведено контрольні запуски на тестових наборах даних і зафіксовано результати роботи.`,
           conclusion: `Під час виконання лабораторної роботи №${body.labNumber || 1} досягнуто поставлену мету, реалізовано та протестовано програмний модуль за темою «${theme}», підтверджено коректність отриманих результатів.`,
         },
+      });
+    }
+
+    if (p.endsWith('/api/reports/generate-docx') || p.endsWith('/api/reports/generate-pdf')) {
+      effectiveAcc.game.totalXp += 45;
+      effectiveAcc.game.level = Math.max(1, Math.floor(effectiveAcc.game.totalXp / 150) + 1);
+      effectiveAcc.results.unshift({
+        id: `rep_${Date.now().toString().slice(-4)}`,
+        date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        subjectTitle: body.discipline || 'Дисципліна ВНТУ',
+        quizTitle: `Звіт ЛР №${body.labNumber || 1}: ${(body.theme || '').slice(0, 48)}`,
+        score: 1,
+        total: 1,
+        percentage: 100,
+        xpEarned: 45,
+        status: 'passed',
+      });
+      effectiveAcc.syncRevision += 1;
+      saveOfflineStore(store);
+
+      const roleText = body.studentGender === 'female' ? 'Виконала студентка' : 'Виконав студент';
+      const imgsHtml = Array.isArray(body.attachments)
+        ? body.attachments.map((att, i) => `<p style="text-align:center;"><img src="data:image/png;base64,${att.dataBase64}" style="max-width:95%;"/><br/><em>Рисунок ${i + 1} — ${att.caption || ''}</em></p>`).join('')
+        : '';
+      const wordHtml = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="uk"><head><meta charset="utf-8"><style>@page { size: A4; margin: 20mm 15mm 20mm 30mm; } body { font-family: "Times New Roman", serif; font-size: 14pt; line-height: 1.5; }</style></head><body><div style="text-align:center;page-break-after:always;"><p>Міністерство освіти і науки України<br/>Вінницький національний технічний університет<br/>${body.department || 'Кафедра АІІТ'}</p><br/><br/><br/><h2>ЗВІТ<br/>з лабораторної роботи № ${body.labNumber || 1}</h2><p>з дисципліни «${body.discipline || ''}»</p><p><strong>Тема:</strong> «${body.theme || ''}»</p><p>${body.variant ? 'Варіант № ' + body.variant : ''}</p><br/><br/><div style="text-align:right;"><p>${roleText} групи ${body.groupName || ''}<br/><strong>${body.studentName || ''}</strong></p><p>Перевірив: ${body.teacherTitle || ''} <strong>${body.teacherName || ''}</strong></p></div><br/><br/><p>м. Вінниця — ${new Date().getFullYear()}</p></div><h3>Мета роботи</h3><p>${body.goal || ''}</p><h3>Хід виконання роботи</h3><p>${String(body.reportContent || '').replace(/\n/g, '<br/>')}</p>${imgsHtml}${body.controlQuestions ? '<h3>Відповіді на контрольні запитання</h3><p>' + String(body.controlQuestions).replace(/\n/g, '<br/>') + '</p>' : ''}<h3>Висновок</h3><p>${body.conclusion || ''}</p></body></html>`;
+      return new Response(new Blob(['\uFEFF', wordHtml], { type: 'application/msword; charset=utf-8' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/msword; charset=utf-8' },
       });
     }
 
@@ -429,8 +676,21 @@ let API_BASE_URL = (() => {
       };
     }
 
+    let isExternalApi = false;
     try {
-      return await nativeFetch(input, reqInit);
+      const targetUrl = new URL(urlStr, window.location.origin);
+      isExternalApi = targetUrl.origin !== window.location.origin;
+    } catch {}
+
+    try {
+      const res = await nativeFetch(input, reqInit);
+      if (isApiCall && isExternalApi && !urlStr.endsWith('/health')) {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504 || (res.status >= 400 && !ct.includes('json'))) {
+          return handleStaticOfflineFallback(urlStr, reqInit);
+        }
+      }
+      return res;
     } catch (netErr) {
       if (isApiCall && !urlStr.endsWith('/health')) {
         return handleStaticOfflineFallback(urlStr, reqInit);
@@ -562,15 +822,54 @@ async function checkBackendHealth(retryAttempt = 0) {
       return;
     }
     if (dot) dot.className = 'status-dot status-offline';
-    if (text) text.textContent = 'API офлайн (натисніть)';
+    if (text) {
+      const isStatic = window.location.hostname.endsWith('.github.io') || window.location.hostname.endsWith('.pages.dev') || window.location.hostname.endsWith('.netlify.app');
+      text.textContent = isStatic ? 'Автономний режим (PWA)' : 'API офлайн (натисніть)';
+    }
   }
 }
 
+const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('studyflow_account_sync_v1') : null;
 let activeAccountId = '';
 let activeSyncRevision = 0;
 let activeAccountSm2Cards = {};
 let lastSyncPullMs = 0;
 let cloudPatchDebounce = null;
+
+function broadcastAccountSync(eventType = 'account_updated') {
+  try {
+    syncChannel?.postMessage({
+      type: eventType,
+      accountId: activeAccountId,
+      syncRevision: activeSyncRevision,
+      ts: Date.now(),
+    });
+  } catch {}
+}
+
+syncChannel?.addEventListener('message', (e) => {
+  const msg = e?.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'logout' && localStorage.getItem('studyflow_logged_in') !== 'true') {
+    resetClientAccountRuntimeState();
+    showLoginForm();
+    return;
+  }
+  if (msg.type === 'account_updated' && localStorage.getItem('studyflow_logged_in') === 'true') {
+    if (!msg.accountId || msg.accountId === activeAccountId || msg.syncRevision > activeSyncRevision) {
+      syncAccountFromServer(true);
+    }
+  }
+});
+
+window.addEventListener('storage', (e) => {
+  if (e.key === 'studyflow_session_token' && localStorage.getItem('studyflow_logged_in') === 'true') {
+    syncAccountFromServer(true).then(() => {
+      loadSubjects();
+      loadResultsTable();
+    });
+  }
+});
 
 function getScopedDraftKey() {
   return `studyflow_lab_draft_${activeAccountId || 'guest'}`;
@@ -789,6 +1088,7 @@ function pushAccountSyncPatch(patch, immediate = false) {
       if (!res.ok) return null;
       const data = await res.json();
       applyAccountSyncSnapshot(data);
+      broadcastAccountSync('account_updated');
       return data;
     } catch {
       return null;
@@ -1660,7 +1960,8 @@ async function finishInteractiveQuiz() {
         subtitleEl.textContent = `${quizState.title} · ECTS: ${data.ectsGrade} (${data.ectsLabel || ''})`;
       }
       showToast(`🎉 Квіз завершено: ${pct}% (ECTS ${data.ectsGrade || localEcts}) · +${awardedXp} XP!`, 'success', 3500);
-      initStudentProfile();
+      await initStudentProfile();
+      broadcastAccountSync('account_updated');
       loadResultsTable();
       loadSubjects();
     }
@@ -2989,6 +3290,7 @@ async function handleJetIQLogin(login, password, customName, customGroup) {
 
     if (data.student) {
       applyAccountSyncSnapshot(data);
+      broadcastAccountSync('account_updated');
 
       const pill = document.getElementById('student-pill');
       if (pill) {
@@ -3059,6 +3361,7 @@ async function handleGoogleLogin(email, name, photoUrl, groupName) {
 
     if (data.student) {
       applyAccountSyncSnapshot(data);
+      broadcastAccountSync('account_updated');
 
       const pill = document.getElementById('student-pill');
       if (pill) {
@@ -3141,6 +3444,7 @@ function initLoginForm() {
     activeAccountId = '';
     activeSyncRevision = 0;
     resetClientAccountRuntimeState();
+    broadcastAccountSync('logout');
     showLoginForm();
     StudyFlowSound.again();
     showToast('🚪 Сесію завершено. Ви можете увійти в інший обліковий запис.', 'info');
@@ -3186,7 +3490,7 @@ async function loadStudentScheduleSummary(forceRefresh = false) {
       : `<span class="sched-live-pill is-next">⏳ Наступна пара · ${escapeHtml(focusLesson.startsInLabel || focusLesson.startTime)}</span>`;
 
     const isLab = focusLesson.category === 'lab' || focusLesson.category === 'practice';
-    const ctaText = isLab ? '🎯 Квіз на захист пари' : '🚀 Експрес-розминка (5 питань)';
+    const ctaText = isLab ? '🎯 Квіз на захист пари' : '🚀 Експрес-розминка (10 питань)';
     const discMeta = focusLesson.matchedDiscipline
       ? `<span class="sched-score-pill ${focusLesson.matchedDiscipline.isWeak ? 'is-weak' : ''}">Ваш бал: ${focusLesson.matchedDiscipline.score}/100${focusLesson.matchedDiscipline.ectsGrade ? ' · ' + escapeHtml(focusLesson.matchedDiscipline.ectsGrade) : ''}</span>`
       : '';
@@ -3958,20 +4262,23 @@ async function downloadGeneratedReport(format = 'docx') {
       throw new Error(errJson.message || `HTTP ${res.status}`);
     }
 
+    const resCt = (res.headers.get('content-type') || '').toLowerCase();
+    const effectiveExt = resCt.includes('msword') ? 'doc' : format;
     const blob = await res.blob();
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     const safeGroup = groupName.replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9_-]/g, '');
     a.href = url;
-    a.download = `Zvit_LR${labNumber}_${safeGroup || 'VNTU'}.${format}`;
+    a.download = `Zvit_LR${labNumber}_${safeGroup || 'VNTU'}.${effectiveExt}`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
 
     StudyFlowSound.fanfare();
-    showToast(`🎉 Звіт ЛР №${labNumber} завантажено у форматі .${format.toUpperCase()} (+45 XP)!`, 'success', 3200);
-    initStudentProfile();
+    showToast(`🎉 Звіт ЛР №${labNumber} завантажено у форматі .${effectiveExt.toUpperCase()} (+45 XP)!`, 'success', 3200);
+    await initStudentProfile();
+    broadcastAccountSync('account_updated');
     loadResultsTable();
   } catch (err) {
     showToast(`❌ Помилка генерації звіту: ${err.message}`, 'error');
