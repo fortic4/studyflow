@@ -6,6 +6,7 @@ import { GamificationService } from "./gamificationService";
 
 export interface AccountResultRecord {
   id: string;
+  studentId?: string;
   date: string;
   subjectTitle: string;
   quizTitle: string;
@@ -423,12 +424,18 @@ export class AccountStateService {
     this.scheduleSave();
   }
 
+  public static getAccountById(studentId: string): StudentAccountRecord | undefined {
+    this.ensureLoaded();
+    return this.accounts.get(studentId);
+  }
+
   public static listActiveSessionsSummary(): Array<{
     tokenPreview: string;
     studentId: string;
     displayName: string;
     groupName: string;
     email: string;
+    role: "student" | "teacher" | "admin";
     authMethod: string;
     disciplinesCount: number;
     totalXp: number;
@@ -443,6 +450,7 @@ export class AccountStateService {
       displayName: string;
       groupName: string;
       email: string;
+      role: "student" | "teacher" | "admin";
       authMethod: string;
       disciplinesCount: number;
       totalXp: number;
@@ -464,6 +472,7 @@ export class AccountStateService {
         displayName: acc.profile.displayName,
         groupName: acc.profile.groupName,
         email: acc.profile.email || acc.profile.jetiqUserId || "—",
+        role: acc.profile.role || "student",
         authMethod: methodLabel,
         disciplinesCount: acc.profile.disciplines.length,
         totalXp: acc.game.totalXp,

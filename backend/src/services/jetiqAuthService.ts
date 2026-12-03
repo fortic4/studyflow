@@ -75,11 +75,15 @@ export interface StudentDisciplineInfo {
   max2?: number | null;
 }
 
+export type UserRole = "student" | "teacher" | "admin";
+
 export interface StudentProfile {
   id: string;
   jetiqUserId: string;
   displayName: string;
   groupName: string;
+  /** Role-Based Access Control (TASK-Q-02) */
+  role?: UserRole;
   /** JetIQ numeric group ID (gr_id) used for api.php?view=g schedule queries */
   groupId?: string;
   /** JetIQ numeric faculty ID (f_id) */
@@ -97,6 +101,20 @@ export interface StudentProfile {
   /** Authentication provider used */
   authMethod?: "jetiq_password" | "google" | "mock";
   disciplines: StudentDisciplineInfo[];
+}
+
+export interface SessionRecord {
+  profile: StudentProfile;
+  role: UserRole;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface ResolvedSession {
+  profile: StudentProfile;
+  role: UserRole;
+  isExplicitSession: boolean;
+  token?: string;
 }
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -130,12 +148,27 @@ export class JetiqAuthService {
     return AccountStateService.hasValidSession(token);
   }
 
+  public static hasValidToken(token?: string | null): boolean {
+    return AccountStateService.hasValidSession(token);
+  }
+
   public static resolveAccount(token?: string | null): StudentAccountRecord {
     return AccountStateService.resolveAccountForToken(token, () => this.getMockProfile("1akit_bilan"));
   }
 
+  public static resolveSession(token?: string | null): ResolvedSession {
+    const isExplicit = AccountStateService.hasValidSession(token);
+    const acc = this.resolveAccount(isExplicit ? token : undefined);
+    return {
+      profile: acc.profile,
+      role: acc.profile.role || "student",
+      isExplicitSession: isExplicit,
+      token: isExplicit && token ? token : undefined,
+    };
+  }
+
   public static getProfileForToken(token?: string | null): StudentProfile {
-    return this.resolveAccount(token).profile;
+    return this.resolveSession(token).profile;
   }
 
   public static revokeToken(token?: string | null): void {
@@ -148,6 +181,7 @@ export class JetiqAuthService {
     displayName: string;
     groupName: string;
     email: string;
+    role: UserRole;
     authMethod: string;
     disciplinesCount: number;
     totalXp?: number;
@@ -269,6 +303,7 @@ export class JetiqAuthService {
           jetiqUserId: cleanLogin,
           displayName: cleanLogin === "01-26-061" ? "Білан Андрій Дмитрович" : `Студент ВНТУ (${cleanLogin})`,
           groupName: "1АКІТР-26б",
+          role: "student",
           groupId: "11457",
           facultyId: "206",
           isSpring: false,
@@ -334,6 +369,7 @@ export class JetiqAuthService {
         jetiqUserId: normalizedEmail.split("@")[0],
         displayName: dynamicName,
         groupName: groupName && groupName.trim() ? groupName.trim() : "1АКІТР-26б",
+        role: "student",
         groupId: "11457",
         facultyId: "206",
         isSpring: false,
@@ -394,6 +430,35 @@ export class JetiqAuthService {
   ): void {
     const account = this.resolveAccount(token);
     AccountStateService.updateDisciplineScore(account, disciplineId, newQuizScorePercent);
+  }
+
+  public static getDisciplineForProfile(
+    profile: StudentProfile,
+    disciplineId: string
+  ): StudentDisciplineInfo | undefined {
+    return profile.disciplines.find((d) => d.id === disciplineId);
+  }
+
+  public static updateDisciplineScoreForProfile(
+    profile: StudentProfile,
+    disciplineId: string,
+    newQuizScorePercent: number
+  ): StudentDisciplineInfo | undefined {
+    const acc = AccountStateService.getAccountById(profile.id);
+    if (acc) {
+      AccountStateService.updateDisciplineScore(acc, disciplineId, newQuizScorePercent);
+      return acc.profile.disciplines.find((d) => d.id === disciplineId);
+    }
+    const disc = profile.disciplines.find((d) => d.id === disciplineId);
+    if (!disc) return undefined;
+    disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
+    disc.progressPercent = disc.score;
+    disc.scoreSource = "quiz_avg";
+    profile.disciplines.sort((a, b) => a.score - b.score);
+    profile.disciplines.forEach((d, idx) => {
+      d.isWeak = idx < 2;
+    });
+    return disc;
   }
 
   public static getDisciplineById(disciplineId: string, token?: string | null): StudentDisciplineInfo | undefined {
@@ -1276,6 +1341,7 @@ I ≈ (h / 3) * [ y_0 + y_2m + 4*sum(непарні) + 2*sum(парні) ]
       groupId: "11457",
       facultyId: "206",
       isSpring: false,
+      role: "student",
       ...rawStudent,
       disciplines: sortedDisciplines,
     };

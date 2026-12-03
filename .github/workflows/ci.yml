@@ -20,12 +20,13 @@ jobs:
           node-version: 20
           cache-dependency-path: backend/package-lock.json
 
-      - name: Check Backend Types and Build
+      - name: Check Backend Types, Build and Session Isolation Tests
         run: |
           if [ -f "backend/package.json" ]; then
             cd backend
             npm ci || npm install
             npm run build --if-present
+            DB_DISABLED=true npm run test:session
           else
             echo "backend/package.json not found yet, skipping build."
           fi

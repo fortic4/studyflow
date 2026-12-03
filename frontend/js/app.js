@@ -53,7 +53,7 @@ let API_BASE_URL = (() => {
   return '';
 })();
 
-// Transparent per-student session token header injector + GitHub Pages offline fallback + PWA Service Worker
+// Transparent per-student httpOnly cookie + session token header injector + GitHub Pages offline fallback + PWA Service Worker
 (() => {
   const nativeFetch = window.fetch.bind(window);
 
@@ -417,12 +417,16 @@ let API_BASE_URL = (() => {
     const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
     const isApiCall = urlStr.includes('/api/') || urlStr.endsWith('/health');
     let reqInit = init;
-    if (token && isApiCall) {
+    if (isApiCall) {
       const headers = new Headers(init.headers || {});
-      if (!headers.has('X-StudyFlow-Session')) {
+      if (token && !headers.has('X-StudyFlow-Session')) {
         headers.set('X-StudyFlow-Session', token);
       }
-      reqInit = { ...init, headers };
+      reqInit = {
+        ...init,
+        credentials: init.credentials || 'include',
+        headers,
+      };
     }
 
     try {
@@ -437,7 +441,7 @@ let API_BASE_URL = (() => {
 
   if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
 })();

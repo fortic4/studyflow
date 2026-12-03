@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyFlow ВНТУ — Перенаправлення...</title>
+  <script>
+    (function () {
+      var pathname = window.location.pathname || '/';
+      var search = window.location.search || '';
+      var hash = window.location.hash || '';
+
+      // Detect GitHub Pages project subpath (e.g. /studyflow/...)
+      var segments = pathname.split('/').filter(Boolean);
+      var basePath = '/';
+      var routeSegments = segments;
+
+      if (window.location.hostname.endsWith('.github.io') && segments.length > 0) {
+        basePath = '/' + segments[0] + '/';
+        routeSegments = segments.slice(1);
+      }
+
+      var targetHash = hash;
+      if (!targetHash && routeSegments.length > 0) {
+        targetHash = '#/' + routeSegments.join('/');
+      }
+
+      window.location.replace(basePath + search + (targetHash || '#/subjects'));
+    })();
+  </script>
+</head>
+<body>
+  <p>Перенаправлення на StudyFlow ВНТУ...</p>
+</body>
+</html>

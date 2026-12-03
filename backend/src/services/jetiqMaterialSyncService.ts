@@ -1,6 +1,28 @@
+import crypto from "node:crypto";
 import { TeacherMaterialsRepository } from "../repositories/teacherMaterialsRepository";
+import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
 import { JetIQApiService, JetIQDisciplineWithScore } from "./jetiqApiService";
 import { JetiqAuthService, TeacherMaterial } from "./jetiqAuthService";
+
+export interface AiLectureContextSource {
+  id: string;
+  title: string;
+  type: string;
+  teacher: string;
+  topic: string;
+  importedVia: string;
+}
+
+export interface AiLectureContextBundle {
+  disciplineId: string;
+  disciplineTitle: string;
+  topic?: string;
+  contextText: string;
+  materialsUsed: number;
+  sources: AiLectureContextSource[];
+  contentVersionHash: string;
+  sourceMode: "jetiq_materials" | "knowledge_base" | "hybrid" | "fallback";
+}
 
 export interface SyncResult {
   success: boolean;
@@ -594,5 +616,149 @@ ${s.pdfUrl}`,
     await TeacherMaterialsRepository.saveMaterial(material);
     console.log(`[JetIqMaterialSync] ✅ Saved material "${material.title}" for ${material.disciplineTitle}`);
     return material;
+  }
+
+  /**
+   * TASK-Q-04: Unified Lecture Context Adapter for AI Quiz & Flashcard Generators.
+   * Combines real JetIQ/uploaded teacher materials (TeacherMaterialsRepository) with
+   * MariaDB KnowledgeBaseRepository context, prioritizes topic-relevant lectures,
+   * enforces token-safe budget (maxChars), and computes a deterministic SHA-256 contentVersionHash.
+   */
+  public static async buildAiLectureContext(params: {
+    disciplineId: string;
+    disciplineTitle?: string;
+    topic?: string;
+    maxChars?: number;
+  }): Promise<AiLectureContextBundle> {
+    const cleanDiscId = params.disciplineId.trim();
+    const matchedDisc = JetiqAuthService.getDisciplineById(cleanDiscId);
+    const resolvedTitle = (params.disciplineTitle && params.disciplineTitle.trim()) || matchedDisc?.title || cleanDiscId;
+    const maxChars = Math.max(1500, Math.min(24000, params.maxChars || 12000));
+    const cleanTopic = params.topic?.trim() || undefined;
+
+    // 1. Fetch teacher materials from JetIQ adapter / TeacherMaterialsRepository
+    let materials = await TeacherMaterialsRepository.listMaterials(cleanDiscId);
+    if (materials.length === 0 && resolvedTitle && resolvedTitle !== cleanDiscId) {
+      const allMaterials = await TeacherMaterialsRepository.listMaterials();
+      const lowerTitle = resolvedTitle.toLowerCase();
+      materials = allMaterials.filter(
+        (m) =>
+          m.disciplineTitle.toLowerCase().includes(lowerTitle) ||
+          lowerTitle.includes(m.disciplineTitle.toLowerCase())
+      );
+    }
+
+    // 2. Score & prioritize materials by topic relevance and pedagogical richness
+    const topicTokens = cleanTopic
+      ? cleanTopic
+          .toLowerCase()
+          .split(/[^a-zа-яіїєґ0-9]+/i)
+          .filter((t) => t.length >= 3)
+      : [];
+
+    const typePriority: Record<TeacherMaterial["type"], number> = {
+      lecture: 4,
+      presentation: 3,
+      guideline: 2,
+      syllabus: 1,
+    };
+
+    const rankedMaterials = [...materials].sort((a, b) => {
+      const scoreItem = (m: TeacherMaterial): number => {
+        let score = (typePriority[m.type] || 1) * 10;
+        if (m.content && m.content.length > 300) score += 8;
+        if (topicTokens.length > 0) {
+          const haystack = `${m.title} ${m.topic} ${m.summary} ${(m.keyPoints || []).join(" ")}`.toLowerCase();
+          for (const tok of topicTokens) {
+            if (haystack.includes(tok)) score += 15;
+          }
+        }
+        return score;
+      };
+      return scoreItem(b) - scoreItem(a);
+    });
+
+    // 3. Also pull legacy MariaDB KnowledgeBaseRepository context if available
+    let kbContext = "";
+    try {
+      kbContext = await KnowledgeBaseRepository.getAiContextForCourse(cleanDiscId);
+    } catch {
+      kbContext = "";
+    }
+
+    // 4. Assemble structured context blocks within maxChars budget
+    const blocks: string[] = [];
+    const sources: AiLectureContextSource[] = [];
+    let currentLen = 0;
+
+    for (const mat of rankedMaterials) {
+      const keyPointsBlock =
+        Array.isArray(mat.keyPoints) && mat.keyPoints.length > 0
+          ? `Ключові тези:\n- ${mat.keyPoints.join("\n- ")}`
+          : "";
+      const rawBody = (mat.content || mat.summary || "").trim();
+      const remaining = maxChars - currentLen;
+      if (remaining < 350) break;
+
+      const header = `=== [${mat.typeLabel}] ${mat.title} | Викладач: ${mat.teacher} | Тема: ${mat.topic} ===`;
+      const bodyLimit = Math.max(200, Math.min(3200, remaining - header.length - keyPointsBlock.length - 60));
+      const trimmedBody = rawBody.length > bodyLimit ? `${rawBody.slice(0, bodyLimit)}...` : rawBody;
+
+      const block = [header, keyPointsBlock, trimmedBody].filter(Boolean).join("\n");
+      blocks.push(block);
+      currentLen += block.length + 2;
+
+      sources.push({
+        id: mat.id,
+        title: mat.title,
+        type: mat.type,
+        teacher: mat.teacher,
+        topic: mat.topic,
+        importedVia: mat.importedVia || "seed",
+      });
+    }
+
+    const hasJetiqMaterials = sources.length > 0;
+    const hasKbContext = kbContext.trim().length > 40;
+
+    if (hasKbContext && currentLen < maxChars - 300) {
+      const kbBudget = maxChars - currentLen - 60;
+      const kbSnippet = kbContext.length > kbBudget ? `${kbContext.slice(0, kbBudget)}...` : kbContext;
+      blocks.push(`=== [База знань кафедри ВНТУ] ===\n${kbSnippet}`);
+    }
+
+    const contextText =
+      blocks.length > 0
+        ? blocks.join("\n\n")
+        : `Дисципліна: «${resolvedTitle}» (ВНТУ).${cleanTopic ? ` Тема: ${cleanTopic}.` : ""}`;
+
+    const sourceMode: AiLectureContextBundle["sourceMode"] =
+      hasJetiqMaterials && hasKbContext
+        ? "hybrid"
+        : hasJetiqMaterials
+        ? "jetiq_materials"
+        : hasKbContext
+        ? "knowledge_base"
+        : "fallback";
+
+    const hashSeed = JSON.stringify({
+      disciplineId: cleanDiscId,
+      topic: cleanTopic || "",
+      sourceIds: sources.map((s) => s.id),
+      contextLen: contextText.length,
+      sample: contextText.slice(0, 600),
+    });
+    const contentVersionHash = crypto.createHash("sha256").update(hashSeed).digest("hex");
+
+    return {
+      disciplineId: cleanDiscId,
+      disciplineTitle: resolvedTitle,
+      topic: cleanTopic,
+      contextText,
+      materialsUsed: sources.length,
+      sources,
+      contentVersionHash,
+      sourceMode,
+    };
   }
 }
