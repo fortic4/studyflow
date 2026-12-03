@@ -46,7 +46,7 @@ let API_BASE_URL = (() => {
     const saved = normalizeApiUrl(localStorage.getItem('studyflow_api_url'));
     if (saved) return saved;
     const configured = normalizeApiUrl(window.STUDYFLOW_CONFIG && window.STUDYFLOW_CONFIG.apiBaseUrl);
-    return configured || 'https://studyflow-api.onrender.com';
+    return configured || 'https://studyflow-api-linw.onrender.com';
   }
 
   // 4. Same-origin cloud deployment (e.g. opened directly on Render / Koyeb)
@@ -736,7 +736,7 @@ async function checkBackendHealth(retryAttempt = 0) {
     statusEl.addEventListener('click', () => {
       const current = API_BASE_URL || window.location.origin;
       const next = window.prompt(
-        'Вкажіть адресу вашого хмарного сервера StudyFlow API (наприклад, https://studyflow-api.onrender.com):',
+        'Вкажіть адресу вашого хмарного сервера StudyFlow API (наприклад, https://studyflow-api-linw.onrender.com):',
         current
       );
       if (next === null) return;

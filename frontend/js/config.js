@@ -6,5 +6,5 @@
  *   or by clicking the "API" status indicator in the top navigation bar.
  */
 window.STUDYFLOW_CONFIG = window.STUDYFLOW_CONFIG || {
-  apiBaseUrl: 'https://studyflow-api.onrender.com',
+  apiBaseUrl: 'https://studyflow-api-linw.onrender.com',
 };

@@ -37,7 +37,7 @@ jobs:
           API_URL: ${{ vars.STUDYFLOW_API_URL }}
           BUILD_SHA: ${{ github.sha }}
         run: |
-          RAW_URL="${API_URL:-https://studyflow-api.onrender.com}"
+          RAW_URL="${API_URL:-https://studyflow-api-linw.onrender.com}"
           TARGET_URL="${RAW_URL%/}"
           DEPLOYED_AT="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           cat <<EOF > frontend/js/config.js
