@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studyflow-vntu-v2';
+const CACHE_NAME = 'studyflow-vntu-v7-prod';
 const SHELL_ASSETS = [
   './',
   './index.html',

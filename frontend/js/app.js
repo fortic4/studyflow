@@ -53,21 +53,386 @@ let API_BASE_URL = (() => {
   return '';
 })();
 
-// Transparent per-student session token header injector for multi-user cloud deployments + PWA Service Worker
+// Transparent per-student session token header injector + GitHub Pages offline fallback + PWA Service Worker
 (() => {
   const nativeFetch = window.fetch.bind(window);
-  window.fetch = (input, init = {}) => {
+
+  const OFFLINE_SUBJECTS_SEED = [
+    {
+      id: 'disc_prog',
+      jetiqId: 'vntu_aiit_prog_26',
+      title: 'Програмування та алгоритмічні мови',
+      department: 'Кафедра АІІТ',
+      teacher: 'проф. Довгалець С. М.',
+      score: 58,
+      scoreSource: 'jetiq',
+      isWeak: true,
+      progressPercent: 58,
+      quizzesAvailableCount: 3,
+      weakTopics: ['Покажчики та адресна арифметика в C/C++', 'Динамічні списки', 'Алгоритми сортування'],
+      controlForm: 'Модулі / Колоквіум',
+      ectsGrade: 'E',
+      sum1: 28,
+      max1: 45,
+      sum2: 30,
+      max2: 55,
+      materialsCount: 3,
+    },
+    {
+      id: 'disc_testing',
+      jetiqId: 'vntu_aiit_testing_26',
+      title: "Основи розробки та тестування ПЗ комп'ютеризованих систем",
+      department: 'Кафедра АІІТ',
+      teacher: 'проф. Богач І. В.',
+      score: 64,
+      scoreSource: 'jetiq',
+      isWeak: true,
+      progressPercent: 64,
+      quizzesAvailableCount: 3,
+      weakTopics: ['Модульне тестування та TDD', 'Класи еквівалентності та граничні значення'],
+      controlForm: 'Курсова робота',
+      ectsGrade: 'D',
+      sum1: 30,
+      max1: 45,
+      sum2: 34,
+      max2: 55,
+      materialsCount: 2,
+    },
+    {
+      id: 'disc_db',
+      jetiqId: 'vntu_ksu_db_26',
+      title: 'Системи управління базами даних',
+      department: 'Кафедра КСУ',
+      teacher: 'доц. Петренко П. П.',
+      score: 76,
+      scoreSource: 'jetiq',
+      isWeak: false,
+      progressPercent: 76,
+      quizzesAvailableCount: 3,
+      weakTopics: ['Нормалізація 3NF/BCNF', 'Індексація B-Tree', 'Транзакції ACID'],
+      controlForm: 'Екзамен',
+      ectsGrade: 'C',
+      sum1: 36,
+      max1: 45,
+      sum2: 40,
+      max2: 55,
+      materialsCount: 2,
+    },
+    {
+      id: 'disc_ict',
+      jetiqId: 'vntu_aiit_ict_26',
+      title: 'ІКТ в системах автоматизації та моніторинг даних',
+      department: 'Кафедри АІІТ та САІТ',
+      teacher: 'ст. викл. Дратований М. В.',
+      score: 85,
+      scoreSource: 'jetiq',
+      isWeak: false,
+      progressPercent: 85,
+      quizzesAvailableCount: 3,
+      weakTopics: ['Протоколи MQTT та Modbus TCP'],
+      controlForm: 'Диференційований залік',
+      ectsGrade: 'B',
+      sum1: 40,
+      max1: 45,
+      sum2: 45,
+      max2: 55,
+      materialsCount: 1,
+    },
+  ];
+
+  const OFFLINE_QUESTIONS_BANK = [
+    { id: 101, topic: 'Покажчики та пам\'ять', question: 'Яке значення повертає вираз ptr + 3 для покажчика типу int* на 64-розрядній платформі, де sizeof(int) = 4 байти?', options: ['Адресу, збільшену на 3 байти', 'Адресу, збільшену на 12 байтів (3 * sizeof(int))', 'Значення елемента за індексом 3 помножене на 4', 'Адресу, збільшену на 24 байти'], correctOptionIndex: 1, explanation: 'Адресна арифметика в C/C++ автоматично масштабує зсув на розмір базового типу даних sizeof(*ptr).', sourceQuote: 'При додаванні цілого числа n до покажчика адреса збільшується на n * sizeof(*ptr) байтів.' },
+    { id: 102, topic: 'Динамічна пам\'ять', question: 'До якого наслідку призводить втрата всіх покажчиків на блок пам\'яті в купі (Heap), виділений через malloc(), без виклику free()?', options: ['Автоматичне прибирання сміття під час виходу з функції', 'Витік оперативної пам\'яті (Memory Leak)', 'Помилка компіляції програми', 'Автоматичне переміщення блока у стек (Stack)'], correctOptionIndex: 1, explanation: 'У C/C++ відсутній вбудований збирач сміття, тому незвільнена динамічна пам\'ять залишається зайнятою до завершення процесу.', sourceQuote: 'Незвільнена пам\'ять у купі призводить до витоку пам\'яті (Memory Leak).' },
+    { id: 103, topic: 'Структури та об\'єднання', question: 'Чим принципово відрізняється розміщення полів в об\'єднанні union від структури struct у мові C?', options: ['Поля union зберігаються лише у регістрах процесора', 'Усі поля union розділяють одну спільну початкову адресу пам\'яті, а розмір дорівнює найбільшому полю', 'Об\'єднання union підтримує виключно цілочисельні типи', 'У struct неможливо передавати покажчики'], correctOptionIndex: 1, explanation: 'На відміну від struct, де поля йдуть послідовно, у union усі поля накладаються в одній ділянці пам\'яті.', sourceQuote: 'Усі поля об\'єднання union розміщуються за однією початковою адресою пам\'яті.' },
+    { id: 104, topic: 'Динамічні списки', question: 'Яка асимптотична часова складність операції вставки нового вузла на початок однозв\'язного списку push_front(Node** head, int val)?', options: ['O(N)', 'O(1)', 'O(log N)', 'O(N log N)'], correctOptionIndex: 1, explanation: 'Вставка на початок потребує лише переприсвоєння двох покажчиків (newNode->next = *head; *head = newNode) незалежно від довжини списку.', sourceQuote: 'Додавання елемента на початок однозв\'язного списку має константну часову складність O(1).' },
+    { id: 105, topic: 'Алгоритми сортування', question: 'Яка ключова перевага алгоритму MergeSort порівняно зі стандартним QuickSort у найгіршому випадку вхідних даних?', options: ['MergeSort не потребує додаткової пам\'яті', 'MergeSort гарантує часову складність O(N log N) навіть у найгіршому випадку, тоді як QuickSort може деградувати до O(N²)', 'MergeSort виконується за лінійний час O(N)', 'MergeSort не використовує рекурсію'], correctOptionIndex: 1, explanation: 'Злиття двох впорядкованих половин завжди виконується за O(N) на кожному з log N рівнів рекурсії.', sourceQuote: 'MergeSort гарантує час O(N log N) за будь-яких вхідних даних ціною O(N) додаткової пам\'яті.' },
+    { id: 106, topic: 'Тестування ПЗ', question: 'У чому полягає сутність техніки граничних значень (Boundary Value Analysis) під час проєктування тест-кейсів?', options: ['Перевірка виключно випадкових вхідних чисел', 'Тестування значень безпосередньо на межах класів еквівалентності (min-1, min, min+1, max-1, max, max+1)', 'Перевірка швидкодії бази даних під навантаженням', 'Аналіз синтаксичного дерева вихідного коду'], correctOptionIndex: 1, explanation: 'Більшість дефектів порівняння (< замість <=) проявляються саме на границях допустимих діапазонів.', sourceQuote: 'Граничні значення перевіряють поведінку системи на межах діапазонів класів еквівалентності.' },
+    { id: 107, topic: 'Цикл TDD', question: 'Яка правильна послідовність трьох базових фаз розробки через тестування (Test-Driven Development)?', options: ['Build -> Deploy -> Monitor', 'Red (падаючий тест) -> Green (мінімальний робочий код) -> Refactor (оптимізація коду)', 'Write Code -> Manual Test -> Fix Bugs', 'Plan -> Mock -> Release'], correctOptionIndex: 1, explanation: 'Спочатку пишеться автоматизований тест, що падає (Red), потім мінімальна реалізація (Green), після чого код очищується (Refactor).', sourceQuote: 'Цикл TDD складається з кроків Red -> Green -> Refactor.' },
+    { id: 108, topic: 'Транзакції СУБД', question: 'Яка властивість набору ACID гарантує, що транзакція у реляційній СКБД виконається або повністю, або жодна її дія не набуде чинності?', options: ['Consistency (Узгодженість)', 'Atomicity (Атомарність)', 'Isolation (Ізольованість)', 'Durability (Довговічність)'], correctOptionIndex: 1, explanation: 'Атомарність забезпечує неподільність транзакції за принципом «усе або нічого» через механізм журналу відкату (Undo Log).', sourceQuote: 'Atomicity гарантує неподільне виконання всіх операцій транзакції.' },
+    { id: 109, topic: 'Нормалізація БД', question: 'Яка умова має виконуватися для того, щоб відношення у 2NF відповідало третій нормальній формі (3NF)?', options: ['Відсутність зовнішніх ключів у таблиці', 'Відсутність транзитивних функціональних залежностей неключових атрибутів від первинного ключа', 'Зберігання всіх даних в одній денормалізованій таблиці', 'Наявність лише числового первинного ключа'], correctOptionIndex: 1, explanation: 'У 3NF кожен неключовий атрибут повинен нетранзитивно залежати виключно від первинного ключа.', sourceQuote: 'Третя нормальна форма вимагає усунення транзитивних залежностей між атрибутами.' },
+    { id: 110, topic: 'Індексація B-Tree', question: 'Яку часову складність пошуку запису за ключем забезпечує збалансований індекс B+Tree у реляційних СУБД?', options: ['O(N)', 'O(log N)', 'O(N²)', 'O(2^N)'], correctOptionIndex: 1, explanation: 'Висота збалансованого дерева B+Tree зростає логарифмічно відносно кількості рядків таблиці.', sourceQuote: 'Індекси B+Tree забезпечують логарифмічний час пошуку та ефективне сканування діапазонів.' },
+    { id: 111, topic: 'Мережеві протоколи IoT', question: 'Яку архітектурну модель обміну повідомленнями використовує легковаговий телеметричний протокол MQTT?', options: ['Клієнт-сервер без посередників за UDP', 'Publish / Subscribe (Видавець / Підписник) через центральний брокер повідомлень', 'Токен-кільце (Token Ring)', 'Пряме широкомовне розсилання ARP'], correctOptionIndex: 1, explanation: 'Давачі публікують телеметрію у топіки брокера MQTT, а підписники отримують оновлення асинхронно.', sourceQuote: 'Протокол MQTT побудований за патерном Publish/Subscribe через брокер.' },
+    { id: 112, topic: 'Критерії покриття коду', question: 'Чим покриття гілок (Branch Coverage) суворіше за звичайне покриття операторів (Statement Coverage)?', options: ['Воно вимагає тестування лише коментарів у коді', 'Воно вимагає перевірки істинної (true) та хибної (false) гілок кожної умови if/switch, включно з неявним else', 'Воно вимірює швидкість компіляції проєкту', 'Воно не враховує умовні оператори'], correctOptionIndex: 1, explanation: 'Навіть за 100% покриття рядків (if без else) хибна гілка може залишитися неперевіреною без Branch Coverage.', sourceQuote: 'Branch Coverage вимагає проходження обох результатів (True і False) кожного логічного рішення.' },
+  ];
+
+  function getOfflineStore() {
+    try {
+      return JSON.parse(localStorage.getItem('studyflow_offline_accounts_v1') || '{"accounts":{},"sessions":{}}');
+    } catch {
+      return { accounts: {}, sessions: {} };
+    }
+  }
+
+  function saveOfflineStore(store) {
+    try {
+      localStorage.setItem('studyflow_offline_accounts_v1', JSON.stringify(store));
+    } catch {}
+  }
+
+  function jsonResp(obj, status = 200) {
+    return new Response(JSON.stringify(obj), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  async function handleStaticOfflineFallback(urlStr, init = {}) {
+    const u = new URL(urlStr, window.location.origin);
+    const p = u.pathname.replace(/\/+$/, '');
+    const method = (init.method || 'GET').toUpperCase();
+    if (p.startsWith('/api/admin')) {
+      throw new Error('Адмін-панель потребує активного сервера StudyFlow API');
+    }
+
+    const store = getOfflineStore();
+    const tok = localStorage.getItem('studyflow_session_token') || '';
+    let body = {};
+    if (init.body && typeof init.body === 'string') {
+      try { body = JSON.parse(init.body); } catch {}
+    }
+
+    const ensureOfflineAccount = (id, profile) => {
+      if (!store.accounts[id]) {
+        store.accounts[id] = {
+          accountId: id,
+          profile: {
+            ...profile,
+            disciplines: OFFLINE_SUBJECTS_SEED.map((d) => ({ ...d, weakTopics: [...d.weakTopics] })),
+          },
+          game: { totalXp: 0, streakDays: 1, level: 1, completedQuizzesCount: 0, badges: [] },
+          results: [],
+          sm2Cards: {},
+          labDraft: {},
+          preferences: { subgroup: 'all' },
+          syncRevision: 1,
+          updatedAt: new Date().toISOString(),
+        };
+      } else {
+        if (profile.displayName) store.accounts[id].profile.displayName = profile.displayName;
+        if (profile.groupName) store.accounts[id].profile.groupName = profile.groupName;
+      }
+      saveOfflineStore(store);
+      return store.accounts[id];
+    };
+
+    if (p.endsWith('/api/auth/google') && method === 'POST') {
+      const email = String(body.email || '').trim().toLowerCase();
+      let h1 = 0x811c9dc5, h2 = 0x01000193;
+      for (let i = 0; i < email.length; i++) {
+        const c = email.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+      }
+      const id = 'usr_google_' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+      const fallbackName = body.name || email.split('@')[0];
+      const acc = ensureOfflineAccount(id, {
+        id,
+        jetiqUserId: email.split('@')[0],
+        displayName: fallbackName,
+        groupName: body.groupName || '1АКІТР-26б',
+        semester: 'Осінній 2026/2027',
+        email,
+        isRealAuth: true,
+        authMethod: 'google',
+      });
+      const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
+      store.sessions[newTok] = id;
+      saveOfflineStore(store);
+      return jsonResp({ success: true, sessionToken: newTok, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
+    }
+
+    if (p.endsWith('/api/auth/jetiq') && method === 'POST') {
+      const login = String(body.login || '01-26-061').trim();
+      const id = 'usr_jetiq_' + login.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
+      const acc = ensureOfflineAccount(id, {
+        id,
+        jetiqUserId: login,
+        displayName: body.name || (login === '01-26-061' ? 'Білан Андрій Дмитрович' : `Студент ВНТУ (${login})`),
+        groupName: body.groupName || '1АКІТР-26б',
+        semester: 'Осінній 2026/2027',
+        email: `${login.toLowerCase()}@vntu.edu.ua`,
+        isRealAuth: true,
+        authMethod: 'jetiq_password',
+      });
+      const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
+      store.sessions[newTok] = id;
+      saveOfflineStore(store);
+      return jsonResp({ success: true, sessionToken: newTok, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
+    }
+
+    if (p.endsWith('/api/auth/logout')) {
+      delete store.sessions[tok];
+      saveOfflineStore(store);
+      return jsonResp({ success: true });
+    }
+
+    const activeId = store.sessions[tok];
+    const acc = activeId ? store.accounts[activeId] : null;
+
+    if (p.endsWith('/api/auth/me')) {
+      if (!acc) return jsonResp({ authenticated: false }, 401);
+      return jsonResp({ authenticated: true, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, preferences: acc.preferences });
+    }
+
+    if (p.endsWith('/api/account/sync')) {
+      if (!acc) return jsonResp({ authenticated: false }, 401);
+      if (method === 'PUT' || method === 'POST') {
+        if (body.displayName) acc.profile.displayName = String(body.displayName).trim();
+        if (body.groupName) acc.profile.groupName = String(body.groupName).trim();
+        if (body.labDraft !== undefined) acc.labDraft = body.labDraft || {};
+        if (body.preferences) acc.preferences = { ...acc.preferences, ...body.preferences };
+        acc.syncRevision += 1;
+        acc.updatedAt = new Date().toISOString();
+        saveOfflineStore(store);
+      }
+      return jsonResp({ success: true, authenticated: true, accountId: acc.accountId, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
+    }
+
+    const effectiveAcc = acc || ensureOfflineAccount('usr_guest_local', {
+      id: 'usr_guest_local',
+      jetiqUserId: 'vntu',
+      displayName: 'Студент ВНТУ',
+      groupName: '1АКІТР-26б',
+      semester: 'Осінній 2026/2027',
+      email: 'student@vntu.edu.ua',
+      isRealAuth: true,
+      authMethod: 'jetiq_password',
+    });
+
+    if (p.endsWith('/api/subjects')) {
+      return jsonResp({
+        semester: effectiveAcc.profile.semester,
+        groupName: effectiveAcc.profile.groupName,
+        totalCount: effectiveAcc.profile.disciplines.length,
+        weakCount: effectiveAcc.profile.disciplines.filter((d) => d.isWeak).length,
+        subjects: effectiveAcc.profile.disciplines,
+      });
+    }
+
+    if (/\/api\/subjects\/[^/]+\/prepare$/.test(p)) {
+      const discId = decodeURIComponent(p.split('/')[3]);
+      const disc = effectiveAcc.profile.disciplines.find((d) => d.id === discId) || effectiveAcc.profile.disciplines[0];
+      const flashcards = OFFLINE_QUESTIONS_BANK.map((q, idx) => ({
+        id: `fc_off_${idx + 1}`,
+        front: q.question,
+        back: q.options[q.correctOptionIndex],
+        explanation: q.explanation,
+        hint: q.topic,
+        sourceQuote: q.sourceQuote,
+        category: q.topic,
+        cardType: 'concept',
+        cardTypeLabel: 'Ключове поняття',
+        difficulty: 'medium',
+      }));
+      return jsonResp({
+        discipline: disc,
+        flashcards,
+        availableTopics: [
+          { title: 'Блок 1: Покажчики, структури та алгоритми', count: 12 },
+          { title: 'Блок 2: Тестування ПЗ та реляційні СУБД', count: 12 },
+        ],
+        analysisSummary: { totalMaterials: 8, richTextMaterials: 8, indexedJetIqMaterials: 8, coverageScore: 94, estimatedStudyMinutes: 35, conceptsCount: 24, clusters: [] },
+        quizzes: {
+          quick: { id: `off_q_${Date.now()}`, title: `${disc.title} — Швидкий квіз`, kind: 'quick', questions: OFFLINE_QUESTIONS_BANK.slice(0, 10) },
+          focus: { id: `off_f_${Date.now()}`, title: `${disc.title} — Фокус-квіз`, kind: 'focus', questions: OFFLINE_QUESTIONS_BANK.slice(0, 12) },
+          exam: { id: `off_e_${Date.now()}`, title: `${disc.title} — Модульний контроль`, kind: 'exam', questions: OFFLINE_QUESTIONS_BANK.slice(0, 12) },
+        },
+      });
+    }
+
+    if (p.endsWith('/api/quiz/submit') && method === 'POST') {
+      const answers = Array.isArray(body.answers) ? body.answers : [];
+      const total = Math.max(1, answers.length);
+      const score = answers.filter((a) => a.isCorrect).length;
+      const pct = Math.round((score / total) * 100);
+      const ects = pct >= 90 ? 'A' : pct >= 82 ? 'B' : pct >= 74 ? 'C' : pct >= 64 ? 'D' : pct >= 60 ? 'E' : 'FX';
+      const xp = 35 + score * 6;
+      effectiveAcc.game.totalXp += xp;
+      effectiveAcc.game.level = Math.max(1, Math.floor(effectiveAcc.game.totalXp / 150) + 1);
+      effectiveAcc.game.completedQuizzesCount += 1;
+      const disc = effectiveAcc.profile.disciplines.find((d) => d.id === body.disciplineId);
+      if (disc) {
+        disc.score = Math.min(100, Math.round((disc.score + pct) / 2));
+        disc.progressPercent = disc.score;
+        effectiveAcc.profile.disciplines.sort((a, b) => a.score - b.score);
+        effectiveAcc.profile.disciplines.forEach((d, i) => { d.isWeak = i < 2; });
+      }
+      const rec = {
+        id: `quiz_${Date.now().toString().slice(-5)}`,
+        date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        subjectTitle: disc ? disc.title : 'Дисципліна ВНТУ',
+        quizTitle: `${body.quizTitle || 'Квіз'} · ECTS ${ects}`,
+        score,
+        total,
+        percentage: pct,
+        xpEarned: xp,
+        status: pct >= 60 ? 'passed' : 'needs_work',
+      };
+      effectiveAcc.results.unshift(rec);
+      effectiveAcc.syncRevision += 1;
+      saveOfflineStore(store);
+      return jsonResp({ success: true, score, total, percentage: pct, ectsGrade: ects, ectsLabel: ects, xpBreakdown: { finalAwardedXp: xp }, game: effectiveAcc.game, resultRecord: rec });
+    }
+
+    if (p.endsWith('/api/student/results')) {
+      return jsonResp({ count: effectiveAcc.results.length, results: effectiveAcc.results });
+    }
+
+    if (p.endsWith('/api/student/game-profile')) {
+      return jsonResp({ ...effectiveAcc.game, levelInfo: { level: effectiveAcc.game.level, title: 'Студент ВНТУ' } });
+    }
+
+    if (p.endsWith('/api/materials')) {
+      return jsonResp({
+        count: 3,
+        materials: [
+          { id: 'mat_prog_1', disciplineId: 'disc_prog', disciplineTitle: 'Програмування та алгоритмічні мови', title: 'Лекція 1. Покажчики, адресна арифметика та динамічна пам\'ять у C/C++', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'проф. Довгалець С. М.', semester: 'Осінній 2026/2027', topic: 'Покажчики та динамічна пам\'ять', pagesOrSlides: '18 стор.', summary: 'Пряма та непряма адресація пам\'яті, стек і купа, оператори malloc/free та new/delete.', keyPoints: ['Адресна арифметика масштабується на sizeof(T)', 'Звільнення пам\'яті через free() запобігає Memory Leak'], hasAnalysis: true },
+          { id: 'mat_test_2', disciplineId: 'disc_testing', disciplineTitle: "Основи розробки та тестування ПЗ комп'ютеризованих систем", title: 'Лекція 2. Модульне тестування, цикл TDD та критерії покриття коду', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'проф. Богач І. В.', semester: 'Осінній 2026/2027', topic: 'Модульне тестування та TDD', pagesOrSlides: '20 стор.', summary: 'Класи еквівалентності, аналіз граничних значень, Statement та Branch Coverage.', keyPoints: ['Цикл TDD: Red -> Green -> Refactor'], hasAnalysis: true },
+          { id: 'mat_db_1', disciplineId: 'disc_db', disciplineTitle: 'Системи управління базами даних', title: 'Лекція 3. Нормалізація відношень 1NF–BCNF, індекси B+Tree та транзакції ACID', type: 'lecture', typeLabel: 'Конспект лекції', teacher: 'доц. Петренко П. П.', semester: 'Осінній 2026/2027', topic: 'Нормалізація та ACID', pagesOrSlides: '22 стор.', summary: 'Усунення аномалій модифікації даних, властивості транзакцій ACID та рівні ізоляції.', keyPoints: ['3NF усуває транзитивні функціональні залежності'], hasAnalysis: true },
+        ],
+      });
+    }
+
+    if (p.endsWith('/api/schedule')) {
+      return jsonResp({ groupName: effectiveAcc.profile.groupName, days: [], currentLesson: null, nextLesson: null });
+    }
+
+    if (p.endsWith('/api/reports/ai-draft')) {
+      const theme = body.theme || `Лабораторна робота №${body.labNumber || 1}`;
+      return jsonResp({
+        draft: {
+          goal: `Дослідити теоретичні засади та набути практичних навичок із теми «${theme}» у межах курсу «${body.discipline || 'Дисципліна ВНТУ'}».`,
+          theoreticalSummary: `У ході підготовки опрацьовано базові структури, алгоритмічні підходи та стандарти проєктування програмних модулів за темою «${theme}».`,
+          procedure: `1. Ознайомлено з індивідуальним завданням варіанта та вимогами методичних вказівок кафедри ВНТУ.\n2. Розроблено структуру програмного рішення та виконано його реалізацію.\n3. Проведено контрольні запуски на тестових наборах даних і зафіксовано результати роботи.`,
+          conclusion: `Під час виконання лабораторної роботи №${body.labNumber || 1} досягнуто поставлену мету, реалізовано та протестовано програмний модуль за темою «${theme}», підтверджено коректність отриманих результатів.`,
+        },
+      });
+    }
+
+    return jsonResp({ success: true });
+  }
+
+  window.fetch = async (input, init = {}) => {
     const token = localStorage.getItem('studyflow_session_token');
     const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
     const isApiCall = urlStr.includes('/api/') || urlStr.endsWith('/health');
+    let reqInit = init;
     if (token && isApiCall) {
       const headers = new Headers(init.headers || {});
       if (!headers.has('X-StudyFlow-Session')) {
         headers.set('X-StudyFlow-Session', token);
       }
-      return nativeFetch(input, { ...init, headers });
+      reqInit = { ...init, headers };
     }
-    return nativeFetch(input, init);
+
+    try {
+      return await nativeFetch(input, reqInit);
+    } catch (netErr) {
+      if (isApiCall && !urlStr.endsWith('/health')) {
+        return handleStaticOfflineFallback(urlStr, reqInit);
+      }
+      throw netErr;
+    }
   };
 
   if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
@@ -197,17 +562,246 @@ async function checkBackendHealth(retryAttempt = 0) {
   }
 }
 
-async function initStudentProfile() {
+let activeAccountId = '';
+let activeSyncRevision = 0;
+let activeAccountSm2Cards = {};
+let lastSyncPullMs = 0;
+let cloudPatchDebounce = null;
+
+function getScopedDraftKey() {
+  return `studyflow_lab_draft_${activeAccountId || 'guest'}`;
+}
+
+function getSavedAccountsList() {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/auth/me`);
-    if (!res.ok) throw new Error('Auth fetch error');
-    const data = await res.json();
-    if (data && data.student) {
-      updateStudentUI(data.student, data.game);
-    }
-  } catch (err) {
-    console.warn('[StudyFlow] Local profile fallback', err);
+    const raw = JSON.parse(localStorage.getItem('studyflow_saved_accounts_v1') || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
   }
+}
+
+function saveAccountToDeviceSwitcher(student) {
+  if (!student || !student.id) return;
+  const list = getSavedAccountsList().filter((a) => a.id !== student.id);
+  list.unshift({
+    id: student.id,
+    displayName: student.displayName || 'Студент ВНТУ',
+    groupName: student.groupName || 'ВНТУ',
+    email: student.email || '',
+    jetiqUserId: student.jetiqUserId || '',
+    authMethod: student.authMethod || 'jetiq_password',
+    lastUsedAt: new Date().toISOString(),
+  });
+  try {
+    localStorage.setItem('studyflow_saved_accounts_v1', JSON.stringify(list.slice(0, 6)));
+  } catch {}
+  renderSavedAccountsSwitcher();
+}
+
+function removeSavedAccountFromSwitcher(accountId) {
+  const list = getSavedAccountsList().filter((a) => a.id !== accountId);
+  try {
+    localStorage.setItem('studyflow_saved_accounts_v1', JSON.stringify(list));
+  } catch {}
+  renderSavedAccountsSwitcher();
+}
+
+function renderSavedAccountsSwitcher() {
+  const box = document.getElementById('saved-accounts-section');
+  const listEl = document.getElementById('saved-accounts-list');
+  if (!box || !listEl) return;
+
+  const list = getSavedAccountsList();
+  if (list.length === 0) {
+    box.style.display = 'none';
+    listEl.innerHTML = '';
+    return;
+  }
+
+  box.style.display = 'flex';
+  listEl.innerHTML = list
+    .map((a) => {
+      const providerBadge = a.authMethod === 'google' ? 'Google ВНТУ' : 'JetIQ ВНТУ';
+      const sub = `${a.groupName} · ${a.email || a.jetiqUserId || providerBadge}`;
+      return (
+        `<div class="saved-account-chip" data-saved-id="${escapeHtml(a.id)}">` +
+          `<div class="saved-account-meta">` +
+            `<span class="saved-account-name">🎓 ${escapeHtml(a.displayName)}</span>` +
+            `<span class="saved-account-sub">${escapeHtml(sub)}</span>` +
+          `</div>` +
+          `<div style="display:flex;align-items:center;gap:0.35rem;">` +
+            `<span class="card-badge-mini">${escapeHtml(providerBadge)}</span>` +
+            `<button type="button" class="btn-remove-saved-acct" data-remove-id="${escapeHtml(a.id)}" title="Прибрати акаунт зі списку">✕</button>` +
+          `</div>` +
+        `</div>`
+      );
+    })
+    .join('');
+
+  listEl.querySelectorAll('.btn-remove-saved-acct').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeSavedAccountFromSwitcher(btn.getAttribute('data-remove-id'));
+    });
+  });
+
+  listEl.querySelectorAll('.saved-account-chip').forEach((chip) => {
+    chip.addEventListener('click', async () => {
+      const id = chip.getAttribute('data-saved-id');
+      const acct = getSavedAccountsList().find((x) => x.id === id);
+      if (!acct) return;
+      if (acct.authMethod === 'google' && acct.email) {
+        await handleGoogleLogin(acct.email, acct.displayName, undefined, acct.groupName);
+      } else {
+        await handleJetIQLogin(acct.jetiqUserId || '01-26-061', 'sso', acct.displayName, acct.groupName);
+      }
+    });
+  });
+}
+
+function resetClientAccountRuntimeState() {
+  cachedSubjectsList = [];
+  cachedPreparedQuizzes = null;
+  cachedResultsHistory = [];
+  cachedScheduleData = null;
+  activeAccountSm2Cards = {};
+  masteredCards.clear();
+  hardCards.clear();
+  reportAttachments = [];
+  if (typeof renderReportAttachments === 'function') renderReportAttachments();
+
+  ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+}
+
+function hydrateReportDraftForActiveAccount(cloudDraft) {
+  let draft = cloudDraft && Object.keys(cloudDraft).length > 0 ? cloudDraft : null;
+  if (!draft) {
+    try {
+      draft = JSON.parse(localStorage.getItem(getScopedDraftKey()) || 'null');
+    } catch {
+      draft = null;
+    }
+  }
+  ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.value = (draft && typeof draft[id] === 'string') ? draft[id] : '';
+    }
+  });
+  if (typeof syncReportTitlePreview === 'function') {
+    syncReportTitlePreview();
+  }
+}
+
+function applyAccountSyncSnapshot(data) {
+  if (!data || !data.student) return;
+  const incomingId = data.student.id || '';
+  if (incomingId && activeAccountId && incomingId !== activeAccountId) {
+    resetClientAccountRuntimeState();
+  }
+  activeAccountId = incomingId;
+  if (typeof data.syncRevision === 'number') {
+    activeSyncRevision = data.syncRevision;
+  }
+
+  localStorage.setItem('studyflow_user', JSON.stringify(data.student));
+  saveAccountToDeviceSwitcher(data.student);
+  updateStudentUI(data.student, data.game);
+
+  if (data.sm2Cards && typeof data.sm2Cards === 'object') {
+    activeAccountSm2Cards = data.sm2Cards;
+  }
+
+  if (data.preferences && typeof data.preferences === 'object') {
+    if (data.preferences.subgroup) {
+      selectedScheduleSubgroup = data.preferences.subgroup;
+    }
+    if (typeof data.preferences.cramMode === 'boolean') {
+      window.__isCramMode = data.preferences.cramMode;
+      document.getElementById('fc-cram-mode-btn')?.classList.toggle('btn-primary', Boolean(window.__isCramMode));
+    }
+  }
+
+  if (data.labDraft !== undefined) {
+    hydrateReportDraftForActiveAccount(data.labDraft);
+  }
+
+  if (Array.isArray(data.results)) {
+    cachedResultsHistory = data.results;
+    if (typeof renderFilteredResultsTable === 'function') renderFilteredResultsTable();
+    if (typeof renderResultsAnalyticsChart === 'function') renderResultsAnalyticsChart(cachedResultsHistory);
+  }
+
+  const syncDot = document.getElementById('student-sync-dot');
+  const syncTxt = document.getElementById('account-sync-status-text');
+  const syncRev = document.getElementById('account-sync-rev-badge');
+  const timeStr = new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (syncDot) syncDot.title = `Синхронізовано о ${timeStr} (rev ${activeSyncRevision || 1})`;
+  if (syncTxt) syncTxt.textContent = `☁️ Синхронізовано о ${timeStr}`;
+  if (syncRev) syncRev.textContent = `rev ${activeSyncRevision || 1}`;
+}
+
+async function syncAccountFromServer(silent = true) {
+  if (localStorage.getItem('studyflow_logged_in') !== 'true') return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/account/sync`);
+    if (res.status === 401) {
+      localStorage.removeItem('studyflow_logged_in');
+      localStorage.removeItem('studyflow_session_token');
+      localStorage.removeItem('studyflow_user');
+      resetClientAccountRuntimeState();
+      showLoginForm();
+      return null;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    lastSyncPullMs = Date.now();
+    applyAccountSyncSnapshot(data);
+    if (!silent) {
+      showToast('☁️ Дані облікового запису синхронізовано з хмарою', 'success', 2000);
+    }
+    return data;
+  } catch (err) {
+    if (!silent) {
+      showToast(`⚠️ Помилка синхронізації: ${err.message}`, 'warning');
+    }
+    return null;
+  }
+}
+
+function pushAccountSyncPatch(patch, immediate = false) {
+  if (localStorage.getItem('studyflow_logged_in') !== 'true') return Promise.resolve(null);
+  const sendNow = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/account/sync`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      applyAccountSyncSnapshot(data);
+      return data;
+    } catch {
+      return null;
+    }
+  };
+
+  if (immediate) {
+    if (cloudPatchDebounce) clearTimeout(cloudPatchDebounce);
+    return sendNow();
+  }
+  if (cloudPatchDebounce) clearTimeout(cloudPatchDebounce);
+  cloudPatchDebounce = setTimeout(sendNow, 650);
+  return Promise.resolve(null);
+}
+
+async function initStudentProfile() {
+  return syncAccountFromServer(true);
 }
 
 function updateStudentUI(student, game) {
@@ -215,18 +809,115 @@ function updateStudentUI(student, game) {
   const groupEl = document.getElementById('student-group');
   const xpBadge = document.getElementById('student-xp-badge');
   const streakBadge = document.getElementById('student-streak-badge');
+  const semBadge = document.getElementById('subjects-semester-badge');
 
   if (nameEl && student.displayName) nameEl.textContent = student.displayName;
   if (groupEl && student.groupName) groupEl.textContent = student.groupName;
+  if (semBadge) {
+    semBadge.textContent = `Група ${student.groupName || 'ВНТУ'} • ${student.semester || 'Поточний семестр'}`;
+  }
+
+  // Always synchronize Lab Report Studio student name & group to active account!
+  const repStudentEl = document.getElementById('rep-student-name');
+  const repGroupEl = document.getElementById('rep-group-name');
+  if (repStudentEl && student.displayName) repStudentEl.value = student.displayName;
+  if (repGroupEl && student.groupName) repGroupEl.value = student.groupName;
+  if (typeof syncReportTitlePreview === 'function') {
+    syncReportTitlePreview();
+  }
+
+  // Update Account Modal summary fields if present
+  const modalEmail = document.getElementById('acct-modal-email');
+  const modalXp = document.getElementById('acct-modal-xp');
+  if (modalEmail) modalEmail.textContent = student.email || student.jetiqUserId || student.id || '—';
 
   if (game) {
     if (xpBadge) {
-      xpBadge.textContent = `⭐ ${game.totalXp} XP · L${game.level || 1}`;
+      xpBadge.textContent = `⭐ ${game.totalXp || 0} XP · L${game.level || 1}`;
     }
     if (streakBadge) {
       streakBadge.textContent = `🔥 ${game.streakDays || 1} дн.`;
     }
+    if (modalXp) {
+      modalXp.textContent = `⭐ ${game.totalXp || 0} XP · Рівень ${game.level || 1} · 🔥 ${game.streakDays || 1} дн.`;
+    }
   }
+}
+
+function initAccountProfileModal() {
+  const pill = document.getElementById('student-pill');
+  const modal = document.getElementById('account-profile-modal');
+  const closeBtn = document.getElementById('btn-close-account-modal');
+  if (!pill || !modal) return;
+
+  const openModal = () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('studyflow_user') || 'null');
+      if (saved) {
+        const n = document.getElementById('acct-edit-name');
+        const g = document.getElementById('acct-edit-group');
+        const s = document.getElementById('acct-edit-subgroup');
+        if (n) n.value = saved.displayName || '';
+        if (g) g.value = saved.groupName || '';
+        if (s) s.value = selectedScheduleSubgroup || 'all';
+      }
+    } catch {}
+    modal.style.display = 'flex';
+  };
+
+  const closeModal = () => {
+    modal.style.display = 'none';
+  };
+
+  pill.addEventListener('click', openModal);
+  pill.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openModal();
+    }
+  });
+  closeBtn?.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  document.getElementById('btn-acct-save-sync')?.addEventListener('click', async () => {
+    const displayName = document.getElementById('acct-edit-name')?.value?.trim() || '';
+    const groupName = document.getElementById('acct-edit-group')?.value?.trim() || '';
+    const subgroup = document.getElementById('acct-edit-subgroup')?.value || 'all';
+    if (!displayName || !groupName) {
+      showToast('Заповніть ПІБ та академічну групу', 'warning');
+      return;
+    }
+    selectedScheduleSubgroup = subgroup;
+    await pushAccountSyncPatch(
+      { displayName, groupName, preferences: { subgroup } },
+      true
+    );
+    await loadSubjects();
+    loadStudentScheduleSummary(true);
+    closeModal();
+    StudyFlowSound.good();
+    showToast('✅ Профіль та параметри синхронізовано на всіх ваших сесіях!', 'success', 2600);
+  });
+
+  document.getElementById('btn-acct-pull-sync')?.addEventListener('click', async () => {
+    await syncAccountFromServer(false);
+    await loadSubjects();
+    await loadResultsTable();
+  });
+
+  document.getElementById('btn-acct-switch-logout')?.addEventListener('click', () => {
+    closeModal();
+    document.getElementById('btn-logout')?.click();
+  });
+
+  // Auto-sync when tab regains focus or another tab updates session
+  window.addEventListener('focus', () => {
+    if (Date.now() - lastSyncPullMs > 5000 && localStorage.getItem('studyflow_logged_in') === 'true') {
+      syncAccountFromServer(true);
+    }
+  });
 }
 
 /* ==========================================================================
@@ -240,7 +931,9 @@ let currentQuizKind = 'quick';
 let cachedSubjectsList = [];
 
 async function initSubjectsModule() {
-  await loadSubjects();
+  if (localStorage.getItem('studyflow_logged_in') === 'true') {
+    await loadSubjects();
+  }
 
   // Delegate click for "Підготуватися" / "Згенерувати квіз"
   document.addEventListener('click', (e) => {
@@ -1187,12 +1880,28 @@ function renderPrepAnalysisStrip(summary, subjectId, subjectTitle) {
 }
 
 function loadFlashcardDeck(cards, subjectTitle) {
-  originalDeck = [...cards];
-  cardDeck = [...cards];
+  const hydrated = (cards || []).map((c) => {
+    const saved = c && c.id ? activeAccountSm2Cards[c.id] : null;
+    if (!saved) return c;
+    return {
+      ...c,
+      repetitions: saved.repetitions ?? c.repetitions ?? 0,
+      easeFactor: saved.easeFactor ?? c.easeFactor ?? 2.5,
+      intervalDays: saved.intervalDays ?? c.intervalDays ?? 0,
+    };
+  });
+  originalDeck = [...hydrated];
+  cardDeck = [...hydrated];
   currentCardIndex = 0;
   sessionXp = 0;
   masteredCards.clear();
   hardCards.clear();
+  hydrated.forEach((c) => {
+    const saved = c && c.id ? activeAccountSm2Cards[c.id] : null;
+    if (!saved) return;
+    if (saved.lastQuality >= 3) masteredCards.add(c.id);
+    else if (saved.lastQuality <= 2) hardCards.add(c.id);
+  });
   isFilterHardOnly = false;
   isHintShown = false;
 
@@ -1366,11 +2075,22 @@ async function handleSm2Review(quality) {
     })
       .then((r) => r.json())
       .then((data) => {
-        if (data && data.totalXp) {
+        if (data && card.id) {
+          activeAccountSm2Cards[card.id] = {
+            cardId: card.id,
+            repetitions: data.repetitions ?? card.repetitions ?? 0,
+            easeFactor: data.easeFactor ?? card.easeFactor ?? 2.5,
+            intervalDays: data.intervalDays ?? card.intervalDays ?? 0,
+            nextReviewDate: data.nextReviewDate || new Date().toISOString(),
+            lastQuality: quality,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        if (data && data.totalXp !== undefined) {
           // Live profile sync
           const xpBadgeTop = document.getElementById('student-xp-badge');
           if (xpBadgeTop) {
-            xpBadgeTop.textContent = `⭐ ${data.totalXp} XP · Рівень ${data.level || 1}`;
+            xpBadgeTop.textContent = `⭐ ${data.totalXp} XP · L${data.level || 1}`;
           }
         }
       })
@@ -1944,6 +2664,10 @@ function initPrepModule() {
         ankiModal.style.display = 'none';
         document.body.style.overflow = '';
       }
+      const acctModal = document.getElementById('account-profile-modal');
+      if (acctModal && acctModal.style.display !== 'none') {
+        acctModal.style.display = 'none';
+      }
       return;
     }
 
@@ -1954,7 +2678,8 @@ function initPrepModule() {
     const addOpen = document.getElementById('add-material-modal')?.style.display === 'flex';
     const schedOpen = document.getElementById('schedule-modal')?.style.display === 'flex';
     const ankiOpen = document.getElementById('anki-export-modal')?.style.display === 'flex';
-    if (readerOpen || addOpen || schedOpen || ankiOpen) return;
+    const acctOpen = document.getElementById('account-profile-modal')?.style.display === 'flex';
+    if (readerOpen || addOpen || schedOpen || ankiOpen || acctOpen) return;
 
     const prepPage = document.getElementById('page-prep');
     if (!prepPage || prepPage.style.display === 'none' || !prepPage.classList.contains('active')) return;
@@ -2221,12 +2946,17 @@ function showLoginForm() {
   // Hide all app-page containers while unauthenticated
   const pages = document.querySelectorAll('.app-page');
   pages.forEach((p) => { p.style.display = 'none'; });
+
+  const googleBox = document.getElementById('google-vntu-form-box');
+  if (googleBox) googleBox.style.display = 'none';
+
+  renderSavedAccountsSwitcher();
 }
 
 /**
  * Handles real JetIQ API login
  */
-async function handleJetIQLogin(login, password) {
+async function handleJetIQLogin(login, password, customName, customGroup) {
   const errorMsg = document.getElementById('login-error-msg');
   const btn = document.getElementById('btn-jetiq-login');
 
@@ -2240,7 +2970,7 @@ async function handleJetIQLogin(login, password) {
     const res = await fetch(`${API_BASE_URL}/api/auth/jetiq`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ login, password }),
+      body: JSON.stringify({ login, password, name: customName, groupName: customGroup }),
     });
 
     const data = await res.json();
@@ -2249,13 +2979,12 @@ async function handleJetIQLogin(login, password) {
       throw new Error(data.message || 'Невірний логін або пароль');
     }
 
-    // Persist login state & isolated session token
+    resetClientAccountRuntimeState();
     localStorage.setItem('studyflow_logged_in', 'true');
     if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
 
     if (data.student) {
-      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
-      updateStudentUI(data.student, data.game);
+      applyAccountSyncSnapshot(data);
 
       const pill = document.getElementById('student-pill');
       if (pill) {
@@ -2270,7 +2999,7 @@ async function handleJetIQLogin(login, password) {
 
     showMainApp();
     StudyFlowSound.good();
-    showToast(`✅ Вітаємо, ${data.student?.displayName || 'студенте'}! Вхід через JetIQ успішний.`, 'success');
+    showToast(`✅ Вітаємо, ${data.student?.displayName || 'студенте'}! Дані акаунта синхронізовано.`, 'success');
 
     await loadSubjects();
     await loadMaterials();
@@ -2285,7 +3014,7 @@ async function handleJetIQLogin(login, password) {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '🔑 Увійти в систему JetIQ';
+      btn.textContent = '🔑 Увійти через JetIQ';
     }
   }
 }
@@ -2320,13 +3049,12 @@ async function handleGoogleLogin(email, name, photoUrl, groupName) {
       throw new Error(data.message || 'Помилка авторизації Google');
     }
 
-    // Persist login state & isolated session token
+    resetClientAccountRuntimeState();
     localStorage.setItem('studyflow_logged_in', 'true');
     if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
 
     if (data.student) {
-      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
-      updateStudentUI(data.student, data.game);
+      applyAccountSyncSnapshot(data);
 
       const pill = document.getElementById('student-pill');
       if (pill) {
@@ -2334,14 +3062,14 @@ async function handleGoogleLogin(email, name, photoUrl, groupName) {
         if (existing) existing.remove();
         const badge = document.createElement('span');
         badge.className = 'auth-mode-badge real-auth';
-        badge.textContent = 'Google VNTU';
+        badge.textContent = 'Google ВНТУ';
         pill.appendChild(badge);
       }
     }
 
     showMainApp();
     StudyFlowSound.good();
-    showToast(`🌐 Успішний вхід через Google: ${data.student?.displayName || email}`, 'success', 3000);
+    showToast(`🌐 Вхід виконано: ${data.student?.displayName || email} (${data.student?.groupName || 'ВНТУ'})`, 'success', 3000);
 
     await loadSubjects();
     await loadMaterials();
@@ -2361,53 +3089,12 @@ async function handleGoogleLogin(email, name, photoUrl, groupName) {
   }
 }
 
-/**
- * Handles mock/demo login (no password required)
- */
-async function handleMockLogin() {
-  try {
-    const res = await fetch(`${API_BASE_URL}/api/auth/jetiq`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ login: '01-26-061', password: 'sso' }),
-    });
-
-    const data = await res.json();
-
-    localStorage.setItem('studyflow_logged_in', 'true');
-    if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
-    if (data.student) {
-      localStorage.setItem('studyflow_user', JSON.stringify(data.student));
-      updateStudentUI(data.student, data.game);
-
-      const pill = document.getElementById('student-pill');
-      if (pill) {
-        const existing = pill.querySelector('.auth-mode-badge');
-        if (existing) existing.remove();
-        const badge = document.createElement('span');
-        badge.className = 'auth-mode-badge mock-auth';
-        badge.textContent = '1АКІТР-26б';
-        pill.appendChild(badge);
-      }
-    }
-
-    showMainApp();
-    StudyFlowSound.good();
-    showToast('⚡ Вхід виконано: Білан Андрій Дмитрович (1АКІТР-26б)', 'success');
-
-    await loadSubjects();
-    await loadMaterials();
-    await loadResultsTable();
-  } catch (err) {
-    showToast('Помилка швидкого входу: ' + err.message, 'error');
-  }
-}
-
 function initLoginForm() {
   const form = document.getElementById('jetiq-login-form');
-  const mockBtn = document.getElementById('btn-mock-login');
   const googleBtn = document.getElementById('btn-google-login');
   const logoutBtn = document.getElementById('btn-logout');
+
+  renderSavedAccountsSwitcher();
 
   googleBtn?.addEventListener('click', () => {
     const box = document.getElementById('google-vntu-form-box');
@@ -2440,20 +3127,19 @@ function initLoginForm() {
     handleJetIQLogin(login, password);
   });
 
-  mockBtn?.addEventListener('click', () => {
-    handleMockLogin();
-  });
-
   logoutBtn?.addEventListener('click', async () => {
-    localStorage.removeItem('studyflow_logged_in');
-    localStorage.removeItem('studyflow_user');
-    localStorage.removeItem('studyflow_session_token');
     try {
       await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
     } catch {}
+    localStorage.removeItem('studyflow_logged_in');
+    localStorage.removeItem('studyflow_user');
+    localStorage.removeItem('studyflow_session_token');
+    activeAccountId = '';
+    activeSyncRevision = 0;
+    resetClientAccountRuntimeState();
     showLoginForm();
     StudyFlowSound.again();
-    showToast('🚪 Ви вийшли з облікового запису JetIQ', 'info');
+    showToast('🚪 Сесію завершено. Ви можете увійти в інший обліковий запис.', 'info');
   });
 }
 
@@ -2809,6 +3495,7 @@ function initScheduleModule() {
       if (!pill) return;
       selectedScheduleSubgroup = pill.getAttribute('data-subgroup') || 'all';
       localStorage.setItem('studyflow_subgroup', selectedScheduleSubgroup);
+      pushAccountSyncPatch({ preferences: { subgroup: selectedScheduleSubgroup } }, false);
       subgroupGroup.querySelectorAll('.sched-pill').forEach((p) => p.classList.remove('active'));
       pill.classList.add('active');
       await loadScheduleInModal(false);
@@ -2914,6 +3601,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Pre-initialize interactive modules
   initPageRouter();
   initLoginForm();
+  initAccountProfileModal();
   initScheduleModule();
   initSubjectsModule();
   initReportsModule();
@@ -2933,13 +3621,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (savedUser) {
     try {
       const parsedUser = JSON.parse(savedUser);
+      activeAccountId = parsedUser.id || '';
       updateStudentUI(parsedUser);
     } catch {}
   }
 
   if (isLoggedIn) {
+    const syncRes = await initStudentProfile();
+    if (!syncRes && localStorage.getItem('studyflow_logged_in') !== 'true') {
+      return;
+    }
     showMainApp();
-    await initStudentProfile();
     await loadSubjects();
     await loadMaterials();
     await loadResultsTable();
@@ -3308,17 +4000,8 @@ function initReportsModule() {
     if (found) applyReportDisciplineSelection(found);
   });
 
-  // Restore auto-saved draft from localStorage
-  const DRAFT_KEY = 'studyflow_lab_draft_v1';
-  try {
-    const savedDraft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
-    if (savedDraft) {
-      ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el && savedDraft[id] && !el.value) el.value = savedDraft[id];
-      });
-    }
-  } catch {}
+  // Restore auto-saved draft scoped to the active student account
+  hydrateReportDraftForActiveAccount(null);
 
   const persistReportDraft = () => {
     syncReportTitlePreview();
@@ -3327,7 +4010,8 @@ function initReportsModule() {
       ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
         snap[id] = document.getElementById(id)?.value || '';
       });
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(snap));
+      localStorage.setItem(getScopedDraftKey(), JSON.stringify(snap));
+      pushAccountSyncPatch({ labDraft: snap }, false);
     } catch {}
   };
 
@@ -3498,7 +4182,8 @@ function initReportsModule() {
     const cqEl = document.getElementById('rep-control-questions');
     if (cqEl) cqEl.value = '';
     document.getElementById('rep-conclusion').value = '';
-    localStorage.removeItem('studyflow_lab_draft_v1');
+    localStorage.removeItem(getScopedDraftKey());
+    pushAccountSyncPatch({ labDraft: null }, true);
     reportAttachments = [];
     renderReportAttachments();
     syncReportTitlePreview();
@@ -3887,7 +4572,6 @@ function renderMaterialsGrid(materials) {
       '<div class="material-actions" style="display:flex;gap:0.45rem;flex-wrap:wrap;">' +
         '<button type="button" class="btn btn-primary btn-sm btn-read-material" data-material-id="' + escapeHtml(m.id) + '">📖 Читати</button>' +
         '<button type="button" class="btn btn-outline btn-sm btn-analyze-material" data-material-id="' + escapeHtml(m.id) + '">🧠 Аналіз</button>' +
-        '<button type="button" class="btn btn-outline btn-sm btn-json-material" data-material-id="' + escapeHtml(m.id) + '" title="Перевести матеріал у структурований JSON">📦 JSON</button>' +
         '<button type="button" class="btn btn-outline btn-sm btn-quiz-material" data-material-id="' + escapeHtml(m.id) + '">🎯 Квіз</button>' +
       '</div>';
 
@@ -4836,23 +5520,23 @@ function renderAdminDashboard(d) {
   setTxt('adm-sessions-count-pill', `${d.users.activeSessionsCount} сесій`);
   const sessEl = document.getElementById('adm-sessions-body');
   if (sessEl) {
-    const sessRows = d.users.activeStudents
-      .map(
-        (s) =>
-          `<div class="adm-row-item"><div><strong>${escapeHtml(s.displayName)}</strong><div class="admin-kpi-sub">${escapeHtml(s.email)} · ${escapeHtml(s.groupName)} · ${escapeHtml(s.authMethod)} · ${s.disciplinesCount} дисц.</div></div><code>${escapeHtml(s.tokenPreview)}</code></div>`
-      )
-      .join('');
-    const resRows = d.users.recentResults
-      .slice(0, 12)
-      .map(
-        (r) =>
-          `<div class="adm-row-item"><div><strong>${escapeHtml(r.subjectTitle)}</strong><div class="admin-kpi-sub">${escapeHtml(r.quizTitle)}</div></div><span class="xp-gain">${escapeHtml(r.date.slice(5))} · +${r.xpEarned} XP</span></div>`
-      )
-      .join('');
-    sessEl.innerHTML =
-      (sessRows || '<div class="admin-kpi-sub">Активних студентських сесій поки немає.</div>') +
-      `<div class="admin-kpi-sub" style="margin-top:0.4rem;"><strong>Останні активності (XP: ${d.users.globalXp}, рівень ${d.users.globalLevel}):</strong></div>` +
-      resRows;
+      const sessRows = d.users.activeStudents
+        .map(
+          (s) =>
+            `<div class="adm-row-item"><div><strong>${escapeHtml(s.displayName)}</strong><div class="admin-kpi-sub">${escapeHtml(s.email)} · ${escapeHtml(s.groupName)} · ${escapeHtml(s.authMethod)} · ⭐ ${s.totalXp ?? 0} XP (L${s.level ?? 1}) · ${s.resultsCount ?? 0} рез.</div></div><code>${escapeHtml(s.tokenPreview)}</code></div>`
+        )
+        .join('');
+      const resRows = d.users.recentResults
+        .slice(0, 12)
+        .map(
+          (r) =>
+            `<div class="adm-row-item"><div><strong>${escapeHtml(r.subjectTitle)}</strong><div class="admin-kpi-sub">${escapeHtml(r.studentName ? r.studentName + ' (' + (r.groupName || '') + ') · ' : '')}${escapeHtml(r.quizTitle)}</div></div><span class="xp-gain">${escapeHtml(r.date.slice(5))} · +${r.xpEarned} XP</span></div>`
+        )
+        .join('');
+      sessEl.innerHTML =
+        (sessRows || '<div class="admin-kpi-sub">Активних студентських сесій поки немає.</div>') +
+        `<div class="admin-kpi-sub" style="margin-top:0.4rem;"><strong>Акаунтів у системі: ${d.users.registeredAccountsCount ?? d.users.activeSessionsCount} · Сумарний XP: ${d.users.globalXp} · Макс. рівень: ${d.users.globalLevel}</strong></div>` +
+        resRows;
   }
 
   // Materials

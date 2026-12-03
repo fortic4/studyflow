@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
-  <title>StudyFlow — Система інтелектуального тестування студентів ВНТУ</title>
-  <meta name="description" content="Система підготовки та тестування студентів ВНТУ: спільний банк квізів, аналіз матеріалів викладачів, інтервальне повторення SM-2 та ігрова мотивація XP.">
+  <title>StudyFlow ВНТУ — Звіти до лабораторних робіт та підготовка до іспитів</title>
+  <meta name="description" content="Офіційна освітня платформа для студентів ВНТУ: генератор звітів у DOCX та PDF, аналіз матеріалів викладачів, інтерактивні квізи, флеш-картки SM-2 та хмарна синхронізація акаунта.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -37,13 +37,14 @@
           📅 <span class="hide-sm">Розклад</span>
         </button>
 
-        <!-- Student Gamification Pill Widget -->
-        <div class="student-pill" id="student-pill" title="Ваш профіль студента ВНТУ та ігровий рівень">
+        <!-- Student Gamification & Sync Pill Widget -->
+        <div class="student-pill" id="student-pill" role="button" tabindex="0" title="Налаштування акаунта, хмарна синхронізація та перемикання профілю">
           <span class="student-avatar" aria-hidden="true">🎓</span>
           <span class="student-name" id="student-name">Студент ВНТУ</span>
           <span class="badge-tag hide-md" id="student-group">ВНТУ</span>
-          <span class="xp-badge" id="student-xp-badge">⭐ 180 XP</span>
-          <span class="streak-badge hide-sm" id="student-streak-badge">🔥 3</span>
+          <span class="xp-badge" id="student-xp-badge">⭐ 0 XP</span>
+          <span class="streak-badge hide-sm" id="student-streak-badge">🔥 1</span>
+          <span class="sync-pill-dot" id="student-sync-dot" title="Хмарна синхронізація активна">☁️</span>
         </div>
 
         <button type="button" class="btn-icon-ghost" id="btn-theme-toggle" title="Перемкнути світлу/темну тему" aria-label="Перемкнути тему">
@@ -64,15 +65,21 @@
 
   <!-- Main Content -->
   <main class="container main-content">
-    <!-- JETIQ & GOOGLE LOGIN SECTION (TASK-Q-01) -->
+    <!-- STUDENT AUTHENTICATION SECTION -->
     <section id="jetiq-login-section" class="jetiq-login-section">
       <div class="login-card">
         <div class="login-header">
           <span class="login-icon" aria-hidden="true">🎓</span>
-          <h2 class="section-title">Вхід у StudyFlow</h2>
+          <h2 class="section-title">Вхід у StudyFlow ВНТУ</h2>
           <p class="section-desc">
-            Авторизуйтесь через обліковий запис студента ВНТУ для завантаження актуальних балів та матеріалів викладачів.
+            Увійдіть у свій персональний кабінет студента ВНТУ для синхронізації предметів, звітів, прогресу квізів та карток SM-2.
           </p>
+        </div>
+
+        <!-- Saved Accounts Quick Switcher on this device -->
+        <div id="saved-accounts-section" class="saved-accounts-section" style="display: none;">
+          <div class="saved-accounts-title">Швидкий вхід у збережений акаунт</div>
+          <div id="saved-accounts-list" class="saved-accounts-list"></div>
         </div>
 
         <!-- Google Workspace Sign-In Button & Expandable VNTU Student Form -->
@@ -93,12 +100,12 @@
             </div>
             <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.6rem;">
               <div class="form-group">
-                <label for="google-vntu-name" class="form-label">Ваше ПІБ</label>
-                <input type="text" id="google-vntu-name" class="form-input" placeholder="Коваленко О. І." />
+                <label for="google-vntu-name" class="form-label">ПІБ студента</label>
+                <input type="text" id="google-vntu-name" class="form-input" placeholder="Прізвище Ім'я По батькові" />
               </div>
               <div class="form-group">
                 <label for="google-vntu-group" class="form-label">Академічна група</label>
-                <input type="text" id="google-vntu-group" class="form-input" placeholder="1АКІТР-26б" />
+                <input type="text" id="google-vntu-group" class="form-input" placeholder="Напр. 1АКІТР-26б" />
               </div>
             </div>
             <button type="button" class="btn btn-primary btn-block btn-sm" id="btn-google-vntu-confirm">
@@ -106,7 +113,7 @@
             </button>
           </div>
           <div class="google-badge-hint">
-            Для студентів усіх факультетів ВНТУ (@vntu.edu.ua)
+            Персональна хмарна синхронізація даних для студентів усіх факультетів ВНТУ
           </div>
         </div>
 
@@ -129,12 +136,12 @@
           </div>
 
           <div class="form-group">
-            <label for="jetiq-password-input" class="form-label">Пароль JetIQ</label>
+            <label for="jetiq-password-input" class="form-label">Пароль кабінету JetIQ</label>
             <input
               type="password"
               id="jetiq-password-input"
               class="form-input"
-              placeholder="Введіть пароль від кабінету JetIQ"
+              placeholder="Пароль від персонального кабінету JetIQ"
               autocomplete="current-password"
             />
           </div>
@@ -145,14 +152,11 @@
             <button type="submit" class="btn btn-primary btn-block" id="btn-jetiq-login">
               🔑 Увійти через JetIQ
             </button>
-            <button type="button" class="btn btn-outline btn-block" id="btn-mock-login">
-              🚀 Ознайомчий демо-режим студента ВНТУ
-            </button>
           </div>
         </form>
 
         <div class="login-footer">
-          <p>Дані синхронізуються з сервером JetIQ ВНТУ (<code>https://iq.vntu.edu.ua</code>). Ваші облікові дані передаються захищеним з'єднанням.</p>
+          <p>Інтеграція з системою JetIQ ВНТУ (<code>https://iq.vntu.edu.ua</code>). Прогрес навчання, звіти та оцінки прив'язуються виключно до вашого акаунта.</p>
         </div>
       </div>
     </section>
@@ -175,7 +179,7 @@
       <!-- SECTION 1: «Мої предмети» -->
       <section id="subjects" class="feature-section" aria-labelledby="subjects-heading">
         <div class="section-badge-wrapper">
-          <span class="card-badge">Дані JetIQ • Осінній семестр 2026/2027</span>
+          <span class="card-badge" id="subjects-semester-badge">Дані JetIQ • Поточний семестр</span>
         </div>
         <div class="section-header-row">
           <div>
@@ -1339,6 +1343,62 @@
         </div>
       </div>
     </section>
+
+    <!-- STUDENT ACCOUNT & CLOUD SYNC MODAL -->
+    <div id="account-profile-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+      <div class="material-reader-content" style="max-width: 540px;">
+        <div class="reader-header">
+          <div>
+            <span class="card-badge-mini">Персональний обліковий запис ВНТУ</span>
+            <h3 id="account-modal-title" style="margin: 0.25rem 0 0;">Мій акаунт та синхронізація</h3>
+          </div>
+          <button type="button" class="reader-close-btn" id="btn-close-account-modal" aria-label="Закрити">&times;</button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 0.9rem; padding: 1.25rem;">
+          <div id="account-sync-banner" style="display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.65rem 0.85rem; border-radius: 10px; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); font-size: 0.85rem;">
+            <span id="account-sync-status-text">☁️ Хмарна синхронізація активна</span>
+            <code id="account-sync-rev-badge" style="font-size: 0.78rem;">rev 1</code>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; font-size: 0.84rem;">
+            <div class="admin-kpi-box">
+              <span class="results-kpi-lbl">Ідентифікатор / Пошта</span>
+              <strong id="acct-modal-email" style="word-break: break-all;">—</strong>
+            </div>
+            <div class="admin-kpi-box">
+              <span class="results-kpi-lbl">Досвід та серія</span>
+              <strong id="acct-modal-xp">0 XP · Рівень 1</strong>
+            </div>
+          </div>
+
+          <div class="form-group" style="margin: 0;">
+            <label for="acct-edit-name" class="form-label">ПІБ студента (для титульних аркушів ЛР та журналу)</label>
+            <input type="text" id="acct-edit-name" class="form-input" placeholder="Прізвище Ім'я По батькові" />
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem;">
+            <div class="form-group" style="margin: 0;">
+              <label for="acct-edit-group" class="form-label">Академічна група</label>
+              <input type="text" id="acct-edit-group" class="form-input" placeholder="1АКІТР-26б" />
+            </div>
+            <div class="form-group" style="margin: 0;">
+              <label for="acct-edit-subgroup" class="form-label">Підгрупа розкладу</label>
+              <select id="acct-edit-subgroup" class="form-input">
+                <option value="all">Уся група</option>
+                <option value="1">1 підгрупа</option>
+                <option value="2">2 підгрупа</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 0.25rem;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-acct-save-sync">💾 Зберегти у хмару</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-acct-pull-sync">🔄 Синхронізувати зараз</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-acct-switch-logout" style="margin-left: auto; color: #dc2626; border-color: rgba(220,38,38,0.35);">🚪 Змінити акаунт</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- Mobile Sticky Bottom Tab Navigation (visible <= 860px) -->
@@ -1372,11 +1432,11 @@
   <footer class="footer">
     <div class="container footer-container">
       <div class="footer-info">
-        <p><strong>StudyFlow</strong> — Система інтелектуального тестування студентів Вінницького національного технічного університету.</p>
-        <p class="footer-meta">Автоматизація контролю знань, адаптивне повторення SM-2 та спільний банк тестових питань за матеріалами кафедр ВНТУ.</p>
+        <p><strong>StudyFlow ВНТУ</strong> <span class="release-version-pill">v1.0 Release</span> — Освітня платформа автоматизації звітів та підготовки до іспитів.</p>
+        <p class="footer-meta">Генерація лабораторних звітів за стандартом ВНТУ (.DOCX / .PDF), аналіз матеріалів кафедр, адаптивні флеш-картки SM-2 та індивідуальна синхронізація облікових записів.</p>
       </div>
       <div class="footer-copy" style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;">
-        <span>&copy; 2026 StudyFlow ВНТУ.</span>
+        <span>&copy; 2026 StudyFlow ВНТУ · Production v1.0</span>
         <a href="#/admin" id="btn-open-admin-panel" class="admin-footer-link" title="Вхід у панель адміністратора системи">🛡️ Адмін-панель</a>
       </div>
     </div>

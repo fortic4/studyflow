@@ -29,6 +29,7 @@ import { MaterialAnalysisService } from "./services/materialAnalysisService";
 import { DisciplineKnowledgeAnalyzer } from "./services/disciplineKnowledgeAnalyzer";
 import { MaterialJsonCompilerService } from "./services/materialJsonCompilerService";
 import { AdminService } from "./services/adminService";
+import { AccountStateService } from "./services/accountStateService";
 import { startTelegramBot, stopTelegramBot } from "./bot/telegramBot";
 
 dotenv.config();
@@ -49,41 +50,6 @@ export interface StudentResultRecord {
   status: "passed" | "needs_work";
 }
 
-const studentGameState = {
-  totalXp: 180,
-  streakDays: 3,
-  lastActiveDate: "2026-11-16",
-  todayXpEarned: 0,
-  completedQuizzesCount: 2,
-  badges: ["first_step", "streak_3"],
-  level: 2,
-};
-
-const studentResultsHistory: StudentResultRecord[] = [
-  {
-    id: "fc_101",
-    date: "2026-11-16 14:32",
-    subjectTitle: "Веб-технології та веб-дизайн",
-    quizTitle: "Флеш-картки SM-2: Основи веб-розробки (12 шт.)",
-    score: 12,
-    total: 12,
-    percentage: 100,
-    xpEarned: 110,
-    status: "passed",
-  },
-  {
-    id: "fc_102",
-    date: "2026-11-17 09:15",
-    subjectTitle: "Комп'ютерні мережі та телекомунікації",
-    quizTitle: "Флеш-картки SM-2: Маршрутизація IPv4 (10 шт.)",
-    score: 8,
-    total: 10,
-    percentage: 80,
-    xpEarned: 95,
-    status: "passed",
-  },
-];
-
 export const createServer = () => {
   return http.createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const reqStartMs = Date.now();
@@ -91,6 +57,9 @@ export const createServer = () => {
       const { url = "/", method = "GET" } = req;
       const cleanUrl = url.split("?")[0].replace(/\/+$/, "") || "/";
       const reqUrl = new URL(url || "/", `http://localhost:${PORT}`);
+      const reqSessionToken =
+        (typeof req.headers["x-studyflow-session"] === "string" && req.headers["x-studyflow-session"].trim()) ||
+        undefined;
 
       res.once("finish", () => {
         AdminService.recordApiHit({
@@ -115,6 +84,8 @@ export const createServer = () => {
         const isDbConnected = await pingDatabase();
         sendJsonResponse(res, 200, {
           status: "ok",
+          version: "1.0.0",
+          release: "production",
           mode: isDbConnected ? "mariadb" : "in-memory",
           service: "studyflow-backend",
           database: isDbConnected ? "connected" : "disconnected",
@@ -182,7 +153,8 @@ export const createServer = () => {
       if (method === "GET" && cleanUrl === "/") {
         sendJsonResponse(res, 200, {
           message: "StudyFlow API Gateway is operational",
-          version: "0.1.0",
+          version: "1.0.0",
+          release: "production",
           endpoints: [
             "GET  /health",
             "GET  /api/courses",
@@ -360,18 +332,20 @@ export const createServer = () => {
           });
 
           const filename = `report-lab${labNum}.docx`;
-          studentGameState.totalXp += 45;
-          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
-          studentResultsHistory.unshift({
-            id: `rep_${Date.now().toString().slice(-4)}`,
-            date: new Date().toISOString().slice(0, 16).replace("T", " "),
-            subjectTitle: (body.discipline as string).trim(),
-            quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.DOCX)`,
-            score: 1,
-            total: 1,
-            percentage: 100,
-            xpEarned: 45,
-            status: "passed",
+          const docAccount = JetiqAuthService.resolveAccount(reqSessionToken);
+          AccountStateService.recordResultAndXp(docAccount, {
+            xpDelta: 45,
+            resultRecord: {
+              id: `rep_${Date.now().toString().slice(-4)}`,
+              date: new Date().toISOString().slice(0, 16).replace("T", " "),
+              subjectTitle: (body.discipline as string).trim(),
+              quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.DOCX)`,
+              score: 1,
+              total: 1,
+              percentage: 100,
+              xpEarned: 45,
+              status: "passed",
+            },
           });
           setCorsHeaders(res);
           res.writeHead(200, {
@@ -455,18 +429,20 @@ export const createServer = () => {
               : undefined,
           });
 
-          studentGameState.totalXp += 45;
-          studentGameState.level = GamificationService.getLevelInfo(studentGameState.totalXp).level;
-          studentResultsHistory.unshift({
-            id: `pdf_${Date.now().toString().slice(-4)}`,
-            date: new Date().toISOString().slice(0, 16).replace("T", " "),
-            subjectTitle: (body.discipline as string).trim(),
-            quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.PDF)`,
-            score: 1,
-            total: 1,
-            percentage: 100,
-            xpEarned: 45,
-            status: "passed",
+          const pdfAccount = JetiqAuthService.resolveAccount(reqSessionToken);
+          AccountStateService.recordResultAndXp(pdfAccount, {
+            xpDelta: 45,
+            resultRecord: {
+              id: `pdf_${Date.now().toString().slice(-4)}`,
+              date: new Date().toISOString().slice(0, 16).replace("T", " "),
+              subjectTitle: (body.discipline as string).trim(),
+              quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.PDF)`,
+              score: 1,
+              total: 1,
+              percentage: 100,
+              xpEarned: 45,
+              status: "passed",
+            },
           });
           setCorsHeaders(res);
           res.writeHead(200, {
@@ -994,39 +970,113 @@ export const createServer = () => {
          QUIZ SYSTEM PIVOT (SPRINT 4): Auth, Subjects, Bank, Quiz Runner, Gamification
          ========================================================================== */
 
-      const reqSessionToken =
-        (typeof req.headers["x-studyflow-session"] === "string" && req.headers["x-studyflow-session"].trim()) ||
-        undefined;
-
-      // TASK-Q-01 / Q-02: Authenticated student profile
+      // Authenticated student profile & session check
       if (method === "GET" && cleanUrl === "/api/auth/me") {
-        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
-        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        if (reqSessionToken && !JetiqAuthService.hasValidSession(reqSessionToken)) {
+          sendJsonResponse(res, 401, {
+            authenticated: false,
+            error: "SESSION_EXPIRED",
+            message: "Сесія завершена або недійсна. Будь ласка, увійдіть в акаунт.",
+          });
+          return;
+        }
+        const account = JetiqAuthService.resolveAccount(reqSessionToken);
+        const levelInfo = GamificationService.getLevelInfo(account.game.totalXp);
         sendJsonResponse(res, 200, {
           authenticated: true,
-          student: profile,
+          syncRevision: account.syncRevision,
+          updatedAt: account.updatedAt,
+          student: account.profile,
           game: {
-            ...studentGameState,
+            ...account.game,
             levelInfo,
           },
+          preferences: account.preferences,
         });
         return;
       }
 
-      // TASK-Q-01: JetIQ Login — real API or mock fallback
+      // Full Per-Account Cloud Synchronization Endpoints (GET & PUT /api/account/sync)
+      if (cleanUrl === "/api/account/sync") {
+        if (reqSessionToken && !JetiqAuthService.hasValidSession(reqSessionToken)) {
+          sendJsonResponse(res, 401, {
+            authenticated: false,
+            error: "SESSION_EXPIRED",
+            message: "Сесія завершена",
+          });
+          return;
+        }
+
+        const account = JetiqAuthService.resolveAccount(reqSessionToken);
+
+        if (method === "PUT" || method === "POST") {
+          const body = await parseJsonBody<{
+            displayName?: string;
+            groupName?: string;
+            labDraft?: Record<string, string> | null;
+            preferences?: { subgroup?: string; theme?: "light" | "dark"; cramMode?: boolean };
+            sm2Cards?: Record<string, any>;
+          }>(req);
+
+          AccountStateService.applyClientSyncPatch(account, {
+            displayName: body.displayName,
+            groupName: body.groupName,
+            labDraft: body.labDraft,
+            preferences: body.preferences,
+            sm2Cards: body.sm2Cards,
+          });
+        }
+
+        const levelInfo = GamificationService.getLevelInfo(account.game.totalXp);
+        sendJsonResponse(
+          res,
+          200,
+          {
+            success: true,
+            authenticated: true,
+            accountId: account.accountId,
+            syncRevision: account.syncRevision,
+            updatedAt: account.updatedAt,
+            student: account.profile,
+            game: {
+              ...account.game,
+              levelInfo,
+            },
+            results: account.resultsHistory,
+            sm2Cards: account.sm2Cards,
+            labDraft: account.labDraft,
+            preferences: account.preferences,
+          },
+          req
+        );
+        return;
+      }
+
+      // JetIQ Login — real API or SSO account resolution
       if (method === "POST" && cleanUrl === "/api/auth/jetiq") {
-        const body = await parseJsonBody<{ login?: string; password?: string; studentId?: string }>(req);
+        const body = await parseJsonBody<{
+          login?: string;
+          password?: string;
+          studentId?: string;
+          name?: string;
+          groupName?: string;
+        }>(req);
 
         try {
           let profile: import("./services/jetiqAuthService").StudentProfile;
 
-          // If login provided, attempt JetIQ API auth with fallback
           const loginVal = typeof body.login === "string" ? body.login.trim() : "";
           const passwordVal = typeof body.password === "string" && body.password.trim() ? body.password.trim() : "sso_pass";
 
           if (loginVal) {
             console.log(`[Auth] JetIQ API login for student: ${loginVal}`);
             profile = await JetiqAuthService.loginWithJetIQ(loginVal, passwordVal);
+            if (typeof body.name === "string" && body.name.trim()) {
+              profile.displayName = body.name.trim();
+            }
+            if (typeof body.groupName === "string" && body.groupName.trim()) {
+              profile.groupName = body.groupName.trim();
+            }
 
             // Auto-sync materials for student's real disciplines after successful login
             if (profile.isRealAuth && profile.disciplines.length > 0) {
@@ -1048,21 +1098,31 @@ export const createServer = () => {
               }
             }
           } else {
-            // Mock fallback for development
             const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
             profile = JetiqAuthService.getStudentProfile(studentId);
           }
 
-          const sessionToken = JetiqAuthService.issueSessionToken(profile);
-          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          const explicitName = Boolean(typeof body.name === "string" && body.name.trim());
+          const explicitGroup = Boolean(typeof body.groupName === "string" && body.groupName.trim());
+          const { token: sessionToken, account } = AccountStateService.issueSessionToken(profile, {
+            explicitName,
+            explicitGroup,
+          });
+          const levelInfo = GamificationService.getLevelInfo(account.game.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
             sessionToken,
-            student: profile,
+            syncRevision: account.syncRevision,
+            updatedAt: account.updatedAt,
+            student: account.profile,
             game: {
-              ...studentGameState,
+              ...account.game,
               levelInfo,
             },
+            results: account.resultsHistory,
+            sm2Cards: account.sm2Cards,
+            labDraft: account.labDraft,
+            preferences: account.preferences,
           });
         } catch (error: unknown) {
           const rawMsg = error instanceof Error ? error.message : "Невідома помилка автентифікації";
@@ -1083,15 +1143,14 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-01: Logout
+      // Logout (isolated to current session token only)
       if (method === "POST" && cleanUrl === "/api/auth/logout") {
         JetiqAuthService.revokeToken(reqSessionToken);
-        JetiqAuthService.logout();
         sendJsonResponse(res, 200, { success: true, message: "Сесію завершено" });
         return;
       }
 
-      // TASK-Q-01: Google OAuth Login (@vntu.edu.ua)
+      // Google OAuth Login (@vntu.edu.ua)
       if (method === "POST" && cleanUrl === "/api/auth/google") {
         const body = await parseJsonBody<{
           email?: string;
@@ -1118,17 +1177,28 @@ export const createServer = () => {
             body.groupName
           );
 
-          const sessionToken = JetiqAuthService.issueSessionToken(profile);
-          const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+          const explicitName = Boolean(typeof body.name === "string" && body.name.trim());
+          const explicitGroup = Boolean(typeof body.groupName === "string" && body.groupName.trim());
+          const { token: sessionToken, account } = AccountStateService.issueSessionToken(profile, {
+            explicitName,
+            explicitGroup,
+          });
+          const levelInfo = GamificationService.getLevelInfo(account.game.totalXp);
           sendJsonResponse(res, 200, {
             success: true,
             authMethod: "google",
             sessionToken,
-            student: profile,
+            syncRevision: account.syncRevision,
+            updatedAt: account.updatedAt,
+            student: account.profile,
             game: {
-              ...studentGameState,
+              ...account.game,
               levelInfo,
             },
+            results: account.resultsHistory,
+            sm2Cards: account.sm2Cards,
+            labDraft: account.labDraft,
+            preferences: account.preferences,
           });
         } catch (error: unknown) {
           const msg = error instanceof Error ? error.message : "Помилка авторизації через Google";
@@ -1141,7 +1211,7 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-06: Get subjects sorted from lowest score first (weakest first!)
+      // Get subjects sorted from lowest score first (per-account!)
       if (method === "GET" && cleanUrl === "/api/subjects") {
         const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
         sendJsonResponse(res, 200, {
@@ -1156,7 +1226,7 @@ export const createServer = () => {
 
       // JetIQ API Per-Student Group Schedule & Next-Class Intelligence (api.php?view=g)
       if (method === "GET" && cleanUrl === "/api/schedule") {
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
         const activeSession = JetIQApiService.getAnyActiveSession();
 
         const groupId =
@@ -1205,7 +1275,7 @@ export const createServer = () => {
           teacher?: string;
         }>(req);
 
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
         const subjectTitle = typeof body.subjectTitle === "string" && body.subjectTitle.trim()
           ? body.subjectTitle.trim()
           : "Навчальне заняття ВНТУ";
@@ -1213,7 +1283,7 @@ export const createServer = () => {
         const isLabOrPractice = lessonType === "ЛР" || lessonType === "ПЗ" || lessonType.toLowerCase().includes("лаб") || lessonType.toLowerCase().includes("практ");
 
         // Try matching existing student discipline first
-        let disc = body.disciplineId ? JetiqAuthService.getDisciplineById(body.disciplineId) : undefined;
+        let disc = body.disciplineId ? JetiqAuthService.getDisciplineById(body.disciplineId, reqSessionToken) : undefined;
         if (!disc) {
           const lower = subjectTitle.toLowerCase().replace(/[`'’"]/g, "");
           disc = profile.disciplines.find((d) => {
@@ -1682,7 +1752,7 @@ export const createServer = () => {
       const subjectAnalysisMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/analysis$/);
       if (method === "GET" && subjectAnalysisMatch) {
         const disciplineId = decodeURIComponent(subjectAnalysisMatch[1]);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId, reqSessionToken);
         if (!disc) {
           sendJsonResponse(res, 404, {
             error: "Not Found",
@@ -1759,7 +1829,7 @@ export const createServer = () => {
       if (method === "POST" && subjectTopicQuizMatch) {
         const disciplineId = decodeURIComponent(subjectTopicQuizMatch[1]);
         const body = await parseJsonBody<{ topicTitle?: string; count?: number }>(req);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId, reqSessionToken);
 
         if (!disc) {
           sendJsonResponse(res, 404, {
@@ -1815,12 +1885,12 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-07: Parallel Material-Analyzed Preparation of Quizzes (5/10/20) + Dedicated Active-Recall Flashcards
+      // Parallel Material-Analyzed Preparation of Quizzes (10/15/25) + Dedicated Active-Recall Flashcards
       const prepareMatch = cleanUrl.match(/^\/api\/subjects\/([^/]+)\/prepare$/);
       if (method === "POST" && prepareMatch) {
         const disciplineId = decodeURIComponent(prepareMatch[1]);
         const body = await parseJsonBody<{ forceNew?: boolean; topicFilter?: string }>(req);
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const disc = JetiqAuthService.getDisciplineById(disciplineId, reqSessionToken);
 
         if (!disc) {
           sendJsonResponse(res, 404, {
@@ -1830,7 +1900,7 @@ export const createServer = () => {
           return;
         }
 
-        const profile = JetiqAuthService.getStudentProfile();
+        const profile = JetiqAuthService.getProfileForToken(reqSessionToken);
 
         // Run Material-Analyzed Flashcard Generator & Quiz Bank Pack in parallel!
         const [quizPack, flashcardPack] = await Promise.all([
@@ -1921,18 +1991,33 @@ export const createServer = () => {
         else if (quality === 3) xpAward = 20;
         else if (quality >= 4) xpAward = 30;
 
-        studentGameState.totalXp += xpAward;
-        studentGameState.todayXpEarned += xpAward;
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
+        const sm2Account = JetiqAuthService.resolveAccount(reqSessionToken);
+        AccountStateService.recordResultAndXp(sm2Account, {
+          xpDelta: xpAward,
+        });
+        if (body.cardId) {
+          AccountStateService.recordSm2CardProgress(sm2Account, {
+            cardId: String(body.cardId),
+            repetitions: calcResult.repetitions,
+            easeFactor: calcResult.easeFactor,
+            intervalDays: calcResult.intervalDays,
+            nextReviewDate:
+              calcResult.nextReviewDate instanceof Date
+                ? calcResult.nextReviewDate.toISOString()
+                : String(calcResult.nextReviewDate),
+            lastQuality: quality,
+            updatedAt: new Date().toISOString(),
+          });
+        }
 
         sendJsonResponse(res, 200, {
           success: true,
           ...calcResult,
           intervalFormatted: Sm2Service.formatInterval(calcResult.intervalDays),
           xpAwarded: xpAward,
-          totalXp: studentGameState.totalXp,
-          level: studentGameState.level,
+          totalXp: sm2Account.game.totalXp,
+          level: sm2Account.game.level,
+          syncRevision: sm2Account.syncRevision,
         });
         return;
       }
@@ -1947,16 +2032,10 @@ export const createServer = () => {
           durationSeconds?: number;
         }>(req);
 
-        const disc = JetiqAuthService.getDisciplineById(body.disciplineId || "disc_networks");
+        const fcAccount = JetiqAuthService.resolveAccount(reqSessionToken);
+        const disc = JetiqAuthService.getDisciplineById(body.disciplineId || "disc_prog", reqSessionToken);
         const cardsCount = Math.max(1, body.cardsStudied || 1);
         const completionXp = 50 + (body.easyCount || 0) * 5;
-
-        studentGameState.totalXp += completionXp;
-        studentGameState.todayXpEarned += completionXp;
-        studentGameState.completedQuizzesCount += 1;
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
-
         const mastery = Math.round(((body.easyCount || cardsCount) / cardsCount) * 100);
 
         const resultRecord: StudentResultRecord = {
@@ -1970,18 +2049,26 @@ export const createServer = () => {
           xpEarned: completionXp,
           status: mastery >= 60 ? "passed" : "needs_work",
         };
-        studentResultsHistory.unshift(resultRecord);
+
+        AccountStateService.recordResultAndXp(fcAccount, {
+          xpDelta: completionXp,
+          incrementQuizzes: true,
+          resultRecord,
+        });
 
         if (disc) {
-          JetiqAuthService.updateDisciplineScore(disc.id, Math.min(100, (disc.score || 60) + 2));
+          AccountStateService.updateDisciplineScore(fcAccount, disc.id, Math.min(100, (disc.score || 60) + 2));
         }
+
+        const newLevelInfo = GamificationService.getLevelInfo(fcAccount.game.totalXp);
 
         sendJsonResponse(res, 200, {
           success: true,
           xpAwarded: completionXp,
           mastery,
+          syncRevision: fcAccount.syncRevision,
           game: {
-            ...studentGameState,
+            ...fcAccount.game,
             levelInfo: newLevelInfo,
           },
           resultRecord,
@@ -2049,8 +2136,10 @@ export const createServer = () => {
           durationSeconds?: number;
         }>(req);
 
-        const disciplineId = body.disciplineId || "disc_networks";
-        const disc = JetiqAuthService.getDisciplineById(disciplineId);
+        const quizAccount = JetiqAuthService.resolveAccount(reqSessionToken);
+        const profile = quizAccount.profile;
+        const disciplineId = body.disciplineId || "disc_prog";
+        const disc = JetiqAuthService.getDisciplineById(disciplineId, reqSessionToken);
         const answers = Array.isArray(body.answers) ? body.answers : [];
         const total = Math.max(1, answers.length);
         const score = answers.filter((a) => Boolean(a.isCorrect)).length;
@@ -2068,12 +2157,10 @@ export const createServer = () => {
         };
         const ects = computeEctsGrade(percentage);
 
-        // Calculate XP with 20+ question marathon scaling
-        const profile = JetiqAuthService.getStudentProfile();
         const streakResult = GamificationService.computeStreak(
-          studentGameState.lastActiveDate,
+          quizAccount.game.lastActiveDate,
           new Date().toISOString().split("T")[0],
-          studentGameState.streakDays
+          quizAccount.game.streakDays
         );
 
         const isWeakSubject = disc ? disc.isWeak : false;
@@ -2085,50 +2172,30 @@ export const createServer = () => {
           isWeakSubject,
           isImprovement: percentage >= 75,
           isRepeatAttempt: false,
-          todayXpEarned: studentGameState.todayXpEarned,
+          todayXpEarned: quizAccount.game.todayXpEarned,
         });
 
-        // Update student game profile
-        studentGameState.totalXp += xpBreakdown.finalAwardedXp;
-        studentGameState.todayXpEarned += xpBreakdown.finalAwardedXp;
-        studentGameState.streakDays = streakResult.newStreak;
-        studentGameState.lastActiveDate = new Date().toISOString().split("T")[0];
-        studentGameState.completedQuizzesCount += 1;
-
-        const newLevelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
-        studentGameState.level = newLevelInfo.level;
-
-        // Check new badges
         const awardedBadges: string[] = [];
-        if (percentage === 100 && !studentGameState.badges.includes("flawless")) {
-          studentGameState.badges.push("flawless");
+        if (percentage === 100 && !quizAccount.game.badges.includes("flawless")) {
           awardedBadges.push("flawless");
         }
-        if (isWeakSubject && percentage >= 70 && !studentGameState.badges.includes("weak_boost")) {
-          studentGameState.badges.push("weak_boost");
+        if (isWeakSubject && percentage >= 70 && !quizAccount.game.badges.includes("weak_boost")) {
           awardedBadges.push("weak_boost");
         }
-        if (total >= 20 && percentage >= 60 && !studentGameState.badges.includes("marathon_20")) {
-          studentGameState.badges.push("marathon_20");
+        if (total >= 20 && percentage >= 60 && !quizAccount.game.badges.includes("marathon_20")) {
           awardedBadges.push("marathon_20");
         }
 
-        // Update discipline score dynamically
-        if (disc) {
-          JetiqAuthService.updateDisciplineScore(disc.id, percentage);
-        }
-
-        // Record in results table
         const quizTitleMap: Record<string, string> = {
-          quick: "Швидкий квіз (5)",
-          focus: "Фокус-квіз (10)",
-          exam: "Модульний екзамен (20)",
+          quick: `Швидкий квіз (${total})`,
+          focus: `Фокус-квіз (${total})`,
+          exam: `Модульний екзамен (${total})`,
           material: "Квіз за матеріалом",
         };
         const resolvedQuizTitle =
           (typeof body.quizTitle === "string" && body.quizTitle.trim()) ||
           quizTitleMap[body.quizKind || "quick"] ||
-          (total >= 20 ? "Модульний екзамен (20)" : "Інтерактивний квіз");
+          (total >= 20 ? `Модульний екзамен (${total})` : "Інтерактивний квіз");
 
         const resultRecord: StudentResultRecord = {
           id: `quiz_${Date.now()}`,
@@ -2141,12 +2208,24 @@ export const createServer = () => {
           xpEarned: xpBreakdown.finalAwardedXp,
           status: percentage >= 60 ? "passed" : "needs_work",
         };
-        studentResultsHistory.unshift(resultRecord);
 
-        // Mark completed in QuizBank
+        AccountStateService.recordResultAndXp(quizAccount, {
+          xpDelta: xpBreakdown.finalAwardedXp,
+          incrementQuizzes: true,
+          newStreak: streakResult.newStreak,
+          newBadges: awardedBadges,
+          resultRecord,
+        });
+
+        if (disc) {
+          AccountStateService.updateDisciplineScore(quizAccount, disc.id, percentage);
+        }
+
         if (body.quizId) {
           QuizBankService.recordCompletion(profile.id, body.quizId);
         }
+
+        const newLevelInfo = GamificationService.getLevelInfo(quizAccount.game.totalXp);
 
         sendJsonResponse(res, 200, {
           success: true,
@@ -2157,8 +2236,9 @@ export const createServer = () => {
           ectsLabel: ects.label,
           durationSeconds: Number(body.durationSeconds) || 0,
           xpBreakdown,
+          syncRevision: quizAccount.syncRevision,
           game: {
-            ...studentGameState,
+            ...quizAccount.game,
             levelInfo: newLevelInfo,
           },
           awardedBadges,
@@ -2167,20 +2247,26 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-Q-10: "Мої результати" table endpoint
+      // Per-student results journal
       if (method === "GET" && cleanUrl === "/api/student/results") {
+        const account = JetiqAuthService.resolveAccount(reqSessionToken);
         sendJsonResponse(res, 200, {
-          count: studentResultsHistory.length,
-          results: studentResultsHistory,
+          accountId: account.accountId,
+          syncRevision: account.syncRevision,
+          count: account.resultsHistory.length,
+          results: account.resultsHistory,
         });
         return;
       }
 
-      // Student Game Profile
+      // Per-student Game Profile
       if (method === "GET" && cleanUrl === "/api/student/game-profile") {
-        const levelInfo = GamificationService.getLevelInfo(studentGameState.totalXp);
+        const account = JetiqAuthService.resolveAccount(reqSessionToken);
+        const levelInfo = GamificationService.getLevelInfo(account.game.totalXp);
         sendJsonResponse(res, 200, {
-          ...studentGameState,
+          accountId: account.accountId,
+          syncRevision: account.syncRevision,
+          ...account.game,
           levelInfo,
         });
         return;
@@ -2247,6 +2333,7 @@ export const createServer = () => {
 
           const runtime = AdminService.getRuntimeDiagnostics();
           const activeStudents = JetiqAuthService.listActiveStudentSessions();
+          const aggUsers = AccountStateService.getAggregatedAdminStats();
           const quizBank = QuizBankService.getAdminBankSummary();
           const feedback = QuestionFeedbackRepository.getAdminFeedbackOverview();
 
@@ -2266,10 +2353,11 @@ export const createServer = () => {
             },
             users: {
               activeSessionsCount: activeStudents.length,
+              registeredAccountsCount: aggUsers.registeredAccountsCount,
               activeStudents,
-              globalXp: studentGameState.totalXp,
-              globalLevel: studentGameState.level,
-              recentResults: studentResultsHistory.slice(0, 25),
+              globalXp: aggUsers.totalXpAcrossAccounts,
+              globalLevel: aggUsers.highestLevel,
+              recentResults: aggUsers.recentResults,
             },
             materials: {
               totalCount: allMaterials.length,
@@ -2373,6 +2461,7 @@ if (require.main === module) {
 
   const handleShutdown = async (signal: string) => {
     console.log(`\n[StudyFlow Backend] Received ${signal}. Gracefully shutting down...`);
+    AccountStateService.flushNow();
     await stopTelegramBot(); // TASK-S1-09: Stop Telegram Bot gracefully
     server.close(async () => {
       await closeDatabase();

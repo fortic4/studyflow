@@ -12,11 +12,17 @@
  * contract: "replacing mock → api returns identical structure".
  */
 
+import crypto from "node:crypto";
 import {
   JetIQApiService,
   JetIQStudentSession,
   JetIQDisciplineWithScore,
 } from "./jetiqApiService";
+import {
+  AccountStateService,
+  StudentAccountRecord,
+  cloneStudentProfile,
+} from "./accountStateService";
 
 // ─── Shared interfaces (unchanged contract for the rest of the codebase) ──────
 
@@ -96,28 +102,44 @@ export interface StudentProfile {
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 export class JetiqAuthService {
-  /** Cached profile from real API login */
+  /** Cached profile reference for legacy single-user fallback only */
   private static realProfile: StudentProfile | null = null;
-  /** Isolated multi-user token sessions for cloud deployments */
-  private static tokenSessions = new Map<string, StudentProfile>();
+
+  private static cloneBaseDisciplines(): StudentDisciplineInfo[] {
+    const cloned = this.DISCIPLINES_DB.map((d) => {
+      const mats = this.TEACHER_MATERIALS_DB.filter((m) => m.disciplineId === d.id);
+      return {
+        ...d,
+        weakTopics: [...d.weakTopics],
+        materialsCount: mats.length,
+      };
+    }).sort((a, b) => a.score - b.score);
+
+    cloned.forEach((d, idx) => {
+      d.isWeak = idx < 2;
+    });
+    return cloned;
+  }
 
   public static issueSessionToken(profile: StudentProfile): string {
-    const token = `sf_sess_${profile.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    this.tokenSessions.set(token, profile);
+    const { token } = AccountStateService.issueSessionToken(profile);
     return token;
   }
 
+  public static hasValidSession(token?: string | null): boolean {
+    return AccountStateService.hasValidSession(token);
+  }
+
+  public static resolveAccount(token?: string | null): StudentAccountRecord {
+    return AccountStateService.resolveAccountForToken(token, () => this.getMockProfile("1akit_bilan"));
+  }
+
   public static getProfileForToken(token?: string | null): StudentProfile {
-    if (token && this.tokenSessions.has(token)) {
-      return this.tokenSessions.get(token)!;
-    }
-    return this.getStudentProfile();
+    return this.resolveAccount(token).profile;
   }
 
   public static revokeToken(token?: string | null): void {
-    if (token) {
-      this.tokenSessions.delete(token);
-    }
+    AccountStateService.revokeToken(token);
   }
 
   public static listActiveStudentSessions(): Array<{
@@ -128,29 +150,11 @@ export class JetiqAuthService {
     email: string;
     authMethod: string;
     disciplinesCount: number;
+    totalXp?: number;
+    level?: number;
+    resultsCount?: number;
   }> {
-    const list: Array<{
-      tokenPreview: string;
-      studentId: string;
-      displayName: string;
-      groupName: string;
-      email: string;
-      authMethod: string;
-      disciplinesCount: number;
-    }> = [];
-
-    for (const [tok, p] of this.tokenSessions.entries()) {
-      list.push({
-        tokenPreview: `${tok.slice(0, 14)}...`,
-        studentId: p.id,
-        displayName: p.displayName,
-        groupName: p.groupName,
-        email: p.email || "—",
-        authMethod: p.authMethod || "mock",
-        disciplinesCount: p.disciplines.length,
-      });
-    }
-    return list;
+    return AccountStateService.listActiveSessionsSummary();
   }
 
   /** Source mode */
@@ -258,13 +262,10 @@ export class JetiqAuthService {
           `[JetiqAuthService] ⚠️ JetIQ direct login note: "${apiErr.message}". ` +
           `Creating dynamic student session for JetIQ login: ${cleanLogin}`
         );
-        const sortedDisciplines = [...this.DISCIPLINES_DB].sort((a, b) => a.score - b.score);
-        sortedDisciplines.forEach((d, idx) => {
-          d.isWeak = idx < 2;
-        });
+        const sortedDisciplines = this.cloneBaseDisciplines();
 
         profile = {
-          id: `usr_jetiq_${cleanLogin.replace(/[^a-zA-Z0-9]/g, "_")}`,
+          id: `usr_jetiq_${cleanLogin.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase()}`,
           jetiqUserId: cleanLogin,
           displayName: cleanLogin === "01-26-061" ? "Білан Андрій Дмитрович" : `Студент ВНТУ (${cleanLogin})`,
           groupName: "1АКІТР-26б",
@@ -281,8 +282,7 @@ export class JetiqAuthService {
         };
       }
 
-      this.realProfile = profile;
-      return profile;
+      return cloneStudentProfile(profile);
     }
   }
 
@@ -326,13 +326,11 @@ export class JetiqAuthService {
       const userParts = normalizedEmail.replace(/@vntu\.edu\.ua|@vntu\.ua/, "").split(".");
       const dynamicName = name || userParts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
 
-      const sortedDisciplines = [...this.DISCIPLINES_DB].sort((a, b) => a.score - b.score);
-      sortedDisciplines.forEach((d, idx) => {
-        d.isWeak = idx < 2;
-      });
+      const sortedDisciplines = this.cloneBaseDisciplines();
 
+      const emailHash = crypto.createHash("sha256").update(normalizedEmail).digest("hex").slice(0, 20);
       profile = {
-        id: `usr_google_${Buffer.from(normalizedEmail).toString("hex").substring(0, 12)}`,
+        id: `usr_google_${emailHash}`,
         jetiqUserId: normalizedEmail.split("@")[0],
         displayName: dynamicName,
         groupName: groupName && groupName.trim() ? groupName.trim() : "1АКІТР-26б",
@@ -349,24 +347,25 @@ export class JetiqAuthService {
       };
     }
 
-    this.realProfile = profile;
-
     console.log(
       `[JetiqAuthService] 🌐 Google Sign-In success: ${profile.displayName} (${profile.email}, ${profile.groupName})`
     );
 
-    return profile;
+    return cloneStudentProfile(profile);
   }
 
   /**
-   * Logout — clear cached real profile
+   * Logout — revokes token if provided without wiping other active student accounts
    */
-  public static logout(): void {
+  public static logout(token?: string | null): void {
+    if (token) {
+      this.revokeToken(token);
+      return;
+    }
     if (this.realProfile) {
       const sid = this.realProfile.id;
       this.realProfile = null;
       JetIQApiService.logout(sid);
-      console.log("[JetiqAuthService] 🚪 Logged out");
     }
   }
 
@@ -377,74 +376,32 @@ export class JetiqAuthService {
     return this.realProfile !== null || JetIQApiService.hasActiveSession();
   }
 
-  // ── Unified getters (work in both mock and api mode) ────────────────────────
+  // ── Unified getters (per-account isolated via session token) ───────────────
 
-  /**
-   * Returns the student profile.
-   * - If a real JetIQ session is active, returns the cached real profile.
-   * - Otherwise falls back to mock data for development.
-   */
-  public static getStudentProfile(studentId = "1akit_bilan"): StudentProfile {
-    // If we have a real API profile, return it
-    if (this.realProfile) {
-      return this.realProfile;
+  public static getStudentProfile(studentId = "1akit_bilan", token?: string | null): StudentProfile {
+    if (token) {
+      return this.getProfileForToken(token);
     }
-
-    // Otherwise return mock data
-    return this.getMockProfile(studentId);
+    return this.resolveAccount(undefined).profile.id === "usr_bilan_01" && studentId === "1akit_bilan"
+      ? this.resolveAccount(undefined).profile
+      : this.getMockProfile(studentId);
   }
 
-  /**
-   * Updates student score for a discipline after a quiz attempt.
-   * Works for both real and mock profiles.
-   */
-  private static computeEctsFromScore(score: number): string {
-    if (score >= 90) return "A";
-    if (score >= 82) return "B";
-    if (score >= 74) return "C";
-    if (score >= 64) return "D";
-    if (score >= 60) return "E";
-    if (score >= 35) return "FX";
-    return "F";
+  public static updateDisciplineScore(
+    disciplineId: string,
+    newQuizScorePercent: number,
+    token?: string | null
+  ): void {
+    const account = this.resolveAccount(token);
+    AccountStateService.updateDisciplineScore(account, disciplineId, newQuizScorePercent);
   }
 
-  public static updateDisciplineScore(disciplineId: string, newQuizScorePercent: number): void {
-    // Update in cached real profile if present
-    if (this.realProfile) {
-      const disc = this.realProfile.disciplines.find((d) => d.id === disciplineId);
-      if (disc) {
-        disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
-        disc.progressPercent = disc.score;
-        disc.ectsGrade = this.computeEctsFromScore(disc.score);
-        disc.scoreSource = "quiz_avg";
-        // Re-sort and re-mark weak
-        this.realProfile.disciplines.sort((a, b) => a.score - b.score);
-        this.realProfile.disciplines.forEach((d, idx) => {
-          d.isWeak = idx < 2;
-        });
-      }
-      return;
-    }
-
-    // Fallback: update mock data
-    const disc = this.DISCIPLINES_DB.find((d) => d.id === disciplineId);
-    if (disc) {
-      disc.score = Math.round((disc.score + newQuizScorePercent) / 2);
-      disc.progressPercent = disc.score;
-      disc.ectsGrade = this.computeEctsFromScore(disc.score);
-      disc.scoreSource = "quiz_avg";
-    }
-  }
-
-  /**
-   * Returns a single discipline by ID.
-   * Works for both real and mock profiles.
-   */
-  public static getDisciplineById(disciplineId: string): StudentDisciplineInfo | undefined {
-    if (this.realProfile) {
-      return this.realProfile.disciplines.find((d) => d.id === disciplineId);
-    }
-    return this.DISCIPLINES_DB.find((d) => d.id === disciplineId);
+  public static getDisciplineById(disciplineId: string, token?: string | null): StudentDisciplineInfo | undefined {
+    const account = this.resolveAccount(token);
+    return (
+      account.profile.disciplines.find((d) => d.id === disciplineId) ||
+      this.DISCIPLINES_DB.find((d) => d.id === disciplineId)
+    );
   }
 
   // ── Mock Data (unchanged for development) ───────────────────────────────────
@@ -1313,20 +1270,7 @@ I ≈ (h / 3) * [ y_0 + y_2m + 4*sum(непарні) + 2*sum(парні) ]
    */
   private static getMockProfile(studentId: string): StudentProfile {
     const rawStudent = this.STUDENTS_DB[studentId] || this.STUDENTS_DB["1akit_bilan"];
-
-    // Sort subjects by score ascending (lowest score first!)
-    const sortedDisciplines = [...this.DISCIPLINES_DB].map((d) => {
-      const mats = this.TEACHER_MATERIALS_DB.filter((m) => m.disciplineId === d.id);
-      return {
-        ...d,
-        materialsCount: mats.length,
-      };
-    }).sort((a, b) => a.score - b.score);
-
-    // Ensure the lowest 2 subjects are flagged as weak
-    sortedDisciplines.forEach((d, idx) => {
-      d.isWeak = idx < 2;
-    });
+    const sortedDisciplines = this.cloneBaseDisciplines();
 
     return {
       groupId: "11457",

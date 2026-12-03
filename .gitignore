@@ -143,6 +143,8 @@ test-output/
 # Allow coursework DOCX artifact
 !docs/course/*.docx
 
-# Runtime compiled JSON material cache
+# Runtime compiled JSON material cache & local account store
 backend/data/materials_json/
+backend/data/accounts_state.json
+
 

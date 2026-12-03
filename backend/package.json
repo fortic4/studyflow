@@ -1,7 +1,7 @@
 {
   "name": "studyflow-backend",
-  "version": "0.1.0",
-  "description": "Backend API service for StudyFlow",
+  "version": "1.0.0",
+  "description": "Production Backend API service for StudyFlow VNTU",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
