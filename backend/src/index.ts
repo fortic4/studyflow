@@ -1126,7 +1126,16 @@ export const createServer = () => {
           let profile: import("./services/jetiqAuthService").StudentProfile;
 
           const loginVal = typeof body.login === "string" ? body.login.trim() : "";
-          const passwordVal = typeof body.password === "string" && body.password.trim() ? body.password.trim() : "sso_pass";
+          const passwordVal = typeof body.password === "string" ? body.password.trim() : "";
+
+          if (!loginVal || !passwordVal) {
+            sendJsonResponse(res, 400, {
+              success: false,
+              error: "MISSING_CREDENTIALS",
+              message: "Вкажіть номер заліковки та пароль JetIQ",
+            }, req);
+            return;
+          }
 
           if (loginVal) {
             console.log(`[Auth] JetIQ API login for student: ${loginVal}`);
@@ -1158,8 +1167,7 @@ export const createServer = () => {
               }
             }
           } else {
-            const studentId = typeof body.studentId === "string" ? body.studentId.trim() : "1akit_bilan";
-            profile = JetiqAuthService.getStudentProfile(studentId);
+            throw new Error("Вкажіть номер заліковки та пароль JetIQ");
           }
 
           const explicitName = Boolean(typeof body.name === "string" && body.name.trim());
@@ -1192,14 +1200,14 @@ export const createServer = () => {
           let userFriendlyMsg = rawMsg;
 
           if (rawMsg.includes("Невірний логін або пароль") || rawMsg.includes("wrong")) {
-            userFriendlyMsg = `Вхід у JetIQ для заліковки "${loginVal}" прив'язаний до Google-акаунта ВНТУ. Будь ласка, скористайтеся кнопкою «Увійти через Google (@vntu.edu.ua)» вище!`;
+            userFriendlyMsg = "Невірний номер заліковки або пароль JetIQ. Перевірте дані та спробуйте ще раз.";
           }
 
-          sendJsonResponse(res, 401, {
+          const isBadCredentials = rawMsg.includes("Невірний логін або пароль") || rawMsg.includes("wrong");
+          sendJsonResponse(res, isBadCredentials ? 401 : 502, {
             success: false,
-            error: "AUTH_FAILED",
+            error: isBadCredentials ? "AUTH_FAILED" : "JETIQ_UNAVAILABLE",
             message: userFriendlyMsg,
-            suggestGoogle: true,
           }, req);
         }
         return;
@@ -1218,6 +1226,15 @@ export const createServer = () => {
 
       // Google OAuth Login (@vntu.edu.ua) + httpOnly session cookie
       if (method === "POST" && cleanUrl === "/api/auth/google") {
+        // Login is JetIQ-only (student number + password). Google sign-in stays disabled unless explicitly enabled.
+        if (process.env.ALLOW_GOOGLE_LOGIN !== "true") {
+          sendJsonResponse(res, 410, {
+            success: false,
+            error: "GOOGLE_LOGIN_DISABLED",
+            message: "Вхід через пошту вимкнено. Використовуйте номер заліковки та пароль JetIQ.",
+          }, req);
+          return;
+        }
         const body = await parseJsonBody<{
           email?: string;
           name?: string;

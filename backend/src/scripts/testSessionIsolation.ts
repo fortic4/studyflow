@@ -8,6 +8,7 @@ interface HttpTestResponse {
 }
 
 const runSessionIsolationTests = async () => {
+  process.env.ALLOW_GOOGLE_LOGIN = "true"; // isolation suite uses the e-mail test accounts
   console.log("==========================================================");
   console.log("🔐 TASK-Q-02 SECURITY SUITE: httpOnly COOKIES & RBAC ISOLATION");
   console.log("==========================================================\n");

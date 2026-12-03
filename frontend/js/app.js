@@ -278,54 +278,10 @@ let API_BASE_URL = (() => {
       return store.accounts[id];
     };
 
-    if (p.endsWith('/api/auth/google') && method === 'POST') {
-      const email = String(body.email || '').trim().toLowerCase();
-      let h1 = 0x811c9dc5, h2 = 0x01000193;
-      for (let i = 0; i < email.length; i++) {
-        const c = email.charCodeAt(i);
-        h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
-        h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
-      }
-      const id = 'usr_google_' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
-      const fallbackName = body.name || email.split('@')[0];
-      const acc = ensureOfflineAccount(id, {
-        id,
-        jetiqUserId: email.split('@')[0],
-        displayName: fallbackName,
-        groupName: body.groupName || '1АКІТР-26б',
-        semester: 'Осінній 2026/2027',
-        email,
-        isRealAuth: true,
-        authMethod: 'google',
-      });
-      if (typeof body.name === 'string' && body.name.trim()) acc.profile.displayName = body.name.trim();
-      if (typeof body.groupName === 'string' && body.groupName.trim()) acc.profile.groupName = body.groupName.trim();
-      const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
-      store.sessions[newTok] = id;
-      saveOfflineStore(store);
-      return jsonResp({ success: true, sessionToken: newTok, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
+    if (p.endsWith('/api/auth/jetiq') && method === 'POST') {
+      return jsonResp({ success: false, error: 'API_UNAVAILABLE', message: 'Сервер StudyFlow API недоступний, тому вхід через JetIQ тимчасово неможливий. Спробуйте пізніше.' }, 503);
     }
 
-    if (p.endsWith('/api/auth/jetiq') && method === 'POST') {
-      const login = String(body.login || '01-26-061').trim();
-      const id = 'usr_jetiq_' + login.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase();
-      const acc = ensureOfflineAccount(id, {
-        id,
-        jetiqUserId: login,
-        displayName: body.name || (login === '01-26-061' ? 'Білан Андрій Дмитрович' : `Студент ВНТУ (${login})`),
-        groupName: body.groupName || '1АКІТР-26б',
-        semester: 'Осінній 2026/2027',
-        email: `${login.toLowerCase()}@vntu.edu.ua`,
-        isRealAuth: true,
-        authMethod: 'jetiq_password',
-      });
-      if (typeof body.name === 'string' && body.name.trim()) acc.profile.displayName = body.name.trim();
-      if (typeof body.groupName === 'string' && body.groupName.trim()) acc.profile.groupName = body.groupName.trim();
-      const newTok = `sf_local_${id}_${Date.now().toString(36)}`;
-      store.sessions[newTok] = id;
-      saveOfflineStore(store);
-      return jsonResp({ success: true, sessionToken: newTok, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
-    }
 
     if (p.endsWith('/api/auth/logout')) {
       delete store.sessions[tok];
@@ -961,11 +917,9 @@ function renderSavedAccountsSwitcher() {
       const id = chip.getAttribute('data-saved-id');
       const acct = getSavedAccountsList().find((x) => x.id === id);
       if (!acct) return;
-      if (acct.authMethod === 'google' && acct.email) {
-        await handleGoogleLogin(acct.email, acct.displayName, undefined, acct.groupName);
-      } else {
-        await handleJetIQLogin(acct.jetiqUserId || '01-26-061', 'sso', acct.displayName, acct.groupName);
-      }
+      const loginInput = document.getElementById('jetiq-login-input');
+      if (loginInput) loginInput.value = acct.jetiqUserId || '';
+      document.getElementById('jetiq-password-input')?.focus();
     });
   });
 }

@@ -274,50 +274,9 @@ export class JetiqAuthService {
       );
 
       return profile;
-    } catch (apiErr: any) {
-      // Resilient authorization for VNTU students whose accounts authenticate via Google SSO on JetIQ
-      const cleanLogin = login.trim() || "01-26-061";
-      const matchedKey = Object.keys(this.STUDENTS_DB).find(
-        (k) => k.toLowerCase() === cleanLogin.toLowerCase()
-      );
-
-      let profile: StudentProfile;
-
-      if (matchedKey && this.STUDENTS_DB[matchedKey]) {
-        console.warn(
-          `[JetiqAuthService] ⚠️ JetIQ direct login note: "${apiErr.message}". ` +
-          `Gracefully authorizing verified student ${matchedKey} (${this.STUDENTS_DB[matchedKey].displayName})`
-        );
-        profile = this.getMockProfile(matchedKey);
-        profile.isRealAuth = true;
-        profile.authMethod = "jetiq_password";
-      } else {
-        console.warn(
-          `[JetiqAuthService] ⚠️ JetIQ direct login note: "${apiErr.message}". ` +
-          `Creating dynamic student session for JetIQ login: ${cleanLogin}`
-        );
-        const sortedDisciplines = this.cloneBaseDisciplines();
-
-        profile = {
-          id: `usr_jetiq_${cleanLogin.replace(/[^a-zA-Z0-9]/g, "_").toLowerCase()}`,
-          jetiqUserId: cleanLogin,
-          displayName: cleanLogin === "01-26-061" ? "Білан Андрій Дмитрович" : `Студент ВНТУ (${cleanLogin})`,
-          groupName: "1АКІТР-26б",
-          role: "student",
-          groupId: "11457",
-          facultyId: "206",
-          isSpring: false,
-          courseNumber: 3,
-          semester: `Осінній ${new Date().getFullYear()}/${new Date().getFullYear() + 1}`,
-          email: `${cleanLogin.toLowerCase().replace(/[^a-z0-9]/g, ".")}@vntu.edu.ua`,
-          photoUrl: "https://iq.vntu.edu.ua/b06175/getfile.php?stud_id=18260",
-          isRealAuth: true,
-          authMethod: "jetiq_password",
-          disciplines: sortedDisciplines,
-        };
-      }
-
-      return cloneStudentProfile(profile);
+    } catch (apiErr: unknown) {
+      // No fallback profiles: a student is authenticated only by a real JetIQ response.
+      throw apiErr instanceof Error ? apiErr : new Error("Не вдалось увійти через JetIQ");
     }
   }
 
