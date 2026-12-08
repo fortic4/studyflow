@@ -1,243 +1,61 @@
-# РОЗДІЛ 4. РОЗГОРТАННЯ ТА ІНФРАСТРУКТУРА СИСТЕМИ
+# РОЗДІЛ 4. ХМАРНЕ РОЗГОРТАННЯ, БЕЗПЕКА ТА ВЕРИФІКАЦІЯ СИСТЕМИ
 
-## 4.1. Вимоги до серверного апаратного та системного програмного забезпечення
+## 4.1. Розділена хмарна архітектура (GitHub Pages + Render Web Service) та автоматизація CI/CD
 
-Для забезпечення безперервної та високонадійної експлуатації веб-сервісу **StudyFlow** у корпоративній мережі Вінницького національного технічного університету (ВНТУ) визначено нормативні вимоги до серверної інфраструктури (таблиця 4.1).
+Для забезпечення цілодобової роботи системи в мережі Інтернет без прив'язки до локального комп'ютера розробника обрано **розділену безсерверну й контейнерну хмарну архітектуру (Cloud Split Deployment)**, схему якої наведено на рисунку 4.1.
 
-*Таблиця 4.1 – Вимоги до серверної інфраструктури для промислової експлуатації*
-
-| Параметр конфігурації | Мінімально допустимі вимоги (Staging / Dev) | Рекомендовані вимоги (Production ВНТУ) |
-|---|---|---|
-| **Архітектура процесора (CPU)** | 2 ядра x86_64 або ARM64 (2.0+ GHz) | 4 ядра x86_64 Intel Xeon / AMD EPYC (2.5+ GHz) |
-| **Оперативна пам'ять (RAM)** | 2 ГБ DDR4 | 4–8 ГБ DDR4/DDR5 з підтримкою ECC |
-| **Дисковий накопичувач** | 20 ГБ вільного місця на SATA SSD | 50 ГБ NVMe SSD у конфігурації RAID-1 |
-| **Пропускна здатність мережі**| 100 Мбіт/с | 1 Гбіт/с із захистом від DDoS на рівні провайдера |
-| **Операційна система хоста** | Ubuntu Server 22.04 LTS / Debian 12 | Ubuntu Server 24.04 LTS (Noble Numbat) |
-| **Платформа контейнеризації** | Docker Engine версії 24.0+, Docker Compose v2 | Docker Engine 26.0+ із драйвером containerd |
-| **Мережеві порти** | 80 (HTTP), 443 (HTTPS), 22 (SSH) | 80 (HTTP), 443 (HTTPS), нестандартний SSH-порт |
-
----
-
-## 4.2. Контейнеризація за допомогою Docker та зв'язування сервісів у Docker Compose
-
-Для повної ізоляції середовищ виконання, гарантування стабільності версій інтерпретатора Node.js та СУБД MariaDB, а також для швидкого масштабування розгорнуто мультиконтейнерний стек на основі **Docker Compose** (рисунок 4.1).
+![Хмарне розгортання та конвеєр CI/CD системи StudyFlow](diagrams/fig_4_1_cloud_cicd.png)
 
 ```mermaid
-flowchart TD
-    subgraph HostServer["🖥️ Фізичний або віртуальний сервер хоста (Ubuntu 24.04 LTS)"]
-        subgraph IsolatedNetwork["Ізольована Docker-мережа (bridge: studyflow-network)"]
-            
-            subgraph FrontC["Контейнер: studyflow-frontend"]
-                NginxSvc["🟢 Web Server (Nginx Alpine)<br/>• Порти на хості: 80 / 443<br/>• Термінація TLS/SSL<br/>• Gzip стиснення (level 6)<br/>• Кешування статики (Cache-Control)"]
-            end
+flowchart LR
+    Dev(["Гілка dev<br/>GitHub Repository"]) -->|"push / PR"| CI["GitHub Actions<br/>CI Pipeline (tsc + test:session)"]
+    Dev -->|"push"| PagesAction["GitHub Actions<br/>Deploy Pages (inject config.js)"]
+    PagesAction --> Pages["GitHub Pages CDN<br/>https://fortic4.github.io/studyflow/"]
 
-            subgraph BackC["Контейнер: studyflow-backend"]
-                NodeSvc["🔵 Application Server (Node.js 20 LTS)<br/>• Внутрішній порт: 3000<br/>• Монолітне ядро TypeScript<br/>• Генератор DOCX / PDF<br/>• ШІ-клієнт Qwen / Gemma<br/>• grammY Telegram Bot"]
-            end
+    Dev -->|"Render Blueprint Sync"| Render["Render Web Service (Node.js)<br/>https://studyflow-api-linw.onrender.com"]
+    KeepAlive["GitHub Actions Cron<br/>Keep-Alive (14 хв)"] -.->|"GET /api/health"| Render
 
-            subgraph DbC["Контейнер: studyflow-mariadb"]
-                DbSvc[("🟣 СУБД (MariaDB 11.4 LTS)<br/>• Внутрішній порт: 3306<br/>• Пул транзакційних з'єднань<br/>• Таблиці ai_cache, users<br/>• Healthcheck скрипт")]
-            end
-
-        end
-
-        subgraph Storage["Фізичні дискові томи (Persistent Storage)"]
-            VolDb[("💾 Volume: mariadb_data<br/>(/var/lib/mysql)")]
-            VolCert[("🔒 Volume: certbot_certs<br/>(/etc/letsencrypt)")]
-        end
-
-    end
-
-    UserWeb["🌐 Студент (Браузер)"] -->|HTTPS :443| NginxSvc
-    UserBot["📱 Студент (Telegram)"] -->|Telegram Bot API (Long-polling)| NodeSvc
-    NginxSvc -->|Проксування запитів /api/* на backend:3000| NodeSvc
-    NodeSvc -->|SQL TCP пул (порт 3306)| DbSvc
-
-    DbSvc --- VolDb
-    NginxSvc --- VolCert
+    Browser(["Браузер студента PWA"]) --> Pages
+    Browser <-->|"HTTPS REST + HttpOnly Cookie"| Render
+    Render <-->|"HTTPS API (без CORS)"| JetIQ[("JetIQ ВНТУ<br/>iq.vntu.edu.ua")]
 ```
-*Рисунок 4.1 – Топологія мережевої взаємодії та томів контейнерного стеку StudyFlow*
+*Рисунок 4.1 – Схема хмарного розгортання та автоматизації CI/CD веб-системи StudyFlow*
 
-### 1. Багатоетапний Dockerfile для бекенду (Multi-Stage Build)
-Для мінімізації розміру фінального образу та вилучення вихідного коду TypeScript і компіляторів із production-образу реалізовано двохетапне збирання (`Dockerfile`):
-```dockerfile
-# ------------------ Етап 1: Компіляція TypeScript ------------------
-FROM node:20-alpine AS builder
-WORKDIR /app
-
-COPY package*.json ./
-RUN npm ci
-
-COPY tsconfig.json ./
-COPY src/ ./src/
-RUN npm run build
-
-# ------------------ Етап 2: Легковажний Production Runner ----------
-FROM node:20-alpine AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-
-COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
-COPY --from=builder /app/dist ./dist
-COPY migrations/ ./migrations/
-
-USER node
-EXPOSE 3000
-
-CMD ["node", "dist/index.js"]
-```
-
-### 2. Специфікація оркестрації `docker-compose.yml`
-У файлі описано взаємодію контейнерів із налаштуванням залежностей (*Healthchecks*) та автоматичного перезапуску при збоях:
-```yaml
-version: '3.8'
-
-services:
-  mariadb:
-    image: mariadb:11.4
-    container_name: studyflow-mariadb
-    restart: unless-stopped
-    environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${DB_NAME}
-      MYSQL_USER: ${DB_USER}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - mariadb_data:/var/lib/mysql
-      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
-    networks:
-      - studyflow-network
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: studyflow-backend
-    restart: unless-stopped
-    depends_on:
-      mariadb:
-        condition: service_healthy
-    env_file:
-      - .env
-    networks:
-      - studyflow-network
-
-  frontend:
-    image: nginx:alpine
-    container_name: studyflow-frontend
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - certbot_certs:/etc/letsencrypt:ro
-    depends_on:
-      - backend
-    networks:
-      - studyflow-network
-
-networks:
-  studyflow-network:
-    driver: bridge
-
-volumes:
-  mariadb_data:
-    driver: local
-  certbot_certs:
-    driver: local
-```
+Особливості взаємодії хмарних вузлів:
+1. **Фронтенд (GitHub Pages):** статичний веб-додаток і ресурси PWA розміщені на `https://fortic4.github.io/studyflow/`. Під час деплою workflow `.github/workflows/deploy-pages.yml` динамічно формує `frontend/js/config.js`, записуючи туди цільову адресу API (`apiBaseUrl: "https://studyflow-api-linw.onrender.com"`), короткий SHA-хеш коміту та мітку часу.
+2. **Бекенд (Render Web Service):** сервіс `studyflow-api` розгортається з файлу декларативної інфраструктури `render.yaml` (`plan: free`, автоматичний білд TypeScript `npm run build` і старт `npm start`, перевірка стану `healthCheckPath: /api/health`).
+3. **Усунення «холодного старту» та автономність:** оскільки безкоштовні інстанси Render переходять у режим сну після 15 хвилин простою, у репозиторії налаштовано додатковий регулярний workflow `.github/workflows/keep-alive.yml`, який виконує легкий запит `/api/health`, а клієнтський скрипт `checkBackendHealth()` автоматично повторює перевірку під час пробудження сервера. Водночас при тривалому зберіганні даних у `in-memory` режимі Render допускається підключення зовнішньої керованої СУБД MariaDB/MySQL через змінні середовища `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`.
 
 ---
 
-## 4.3. Налаштування зворотного проксі-сервера Nginx та захисту HTTPS
+## 4.2. Контейнеризація Docker Compose та налаштування Nginx для автономного серверного запуску
 
-Веб-сервер **Nginx** налаштовано у конфігурації зворотного проксі (*Reverse Proxy*).
+Окрім хмарної зв'язки GitHub Pages + Render, проєкт повністю підготовлений до розгортання на виділеному університетському сервері або VPS через **Docker Compose** (`docker-compose.yml` та `backend/Dockerfile`). Конфігурація описує три взаємопов'язані контейнери:
+- **`mariadb` (MariaDB 11.4 LTS):** ізольована реляційна база даних із персистентним томом `mariadb_data` та регулярною перевіркою `healthcheck`.
+- **`backend` (Node.js 20 Alpine):** збирається методом *Multi-Stage Docker Build* (окремий етап компіляції TypeScript у JavaScript та мінімальний runtime-образ без dev-залежностей).
+- **`nginx` (Nginx Alpine):** зворотний проксі-сервер, що приймає зовнішній трафік на портах 80/443, віддає статичні файли фронтенду з кешуванням, активує Gzip-стиснення і маршрутизує `/api/*` на Node.js-бекенд.
 
-### 1. Конфігураційний файл `nginx.conf`:
-```nginx
-server {
-    listen 80;
-    server_name studyflow.vntu.edu.ua;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl http2;
-    server_name studyflow.vntu.edu.ua;
-
-    # SSL сертифікати Let's Encrypt
-    ssl_certificate /etc/letsencrypt/live/studyflow.vntu.edu.ua/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/studyflow.vntu.edu.ua/privkey.pem;
-
-    # Сучасні протоколи та шифри TLS
-    ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384;
-    ssl_prefer_server_ciphers off;
-
-    # Gzip стиснення текстових файлів
-    gzip on;
-    gzip_vary on;
-    gzip_proxied any;
-    gzip_comp_level 6;
-    gzip_types text/plain text/css text/xml application/json application/javascript image/svg+xml;
-
-    # Статичні файли клієнтського веб-інтерфейсу
-    location / {
-        root /usr/share/nginx/html;
-        index index.html;
-        try_files $uri $uri/ /index.html;
-        expires 1d;
-        add_header Cache-Control "public, no-transform";
-    }
-
-    # Проксування запитів до REST API бекенду
-    location /api/ {
-        proxy_pass http://backend:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_connect_timeout 60s;
-        proxy_read_timeout 120s;
-    }
-
-    # Діагностичний ендпоінт перевірки здоров'я
-    location /health {
-        proxy_pass http://backend:3000/health;
-        proxy_set_header Host $host;
-    }
-}
-```
+Мінімальні апаратні вимоги для розгортання на сервері: 1 vCPU (x86_64/ARM64), 512 МБ – 1 ГБ оперативної пам'яті RAM, 2 ГБ дискового простору.
 
 ---
 
-## 4.4. Забезпечення мережевої безпеки та захист від типових веб-атак
+## 4.3. Забезпечення інформаційної безпеки, захист сесій JetIQ та аудит уразливостей
 
-У системі StudyFlow впроваджено комплексний захист від вразливостей згідно з класифікацією OWASP Top 10:
+Питання безпеки в академічній системі є критичним, оскільки студенти вводять облікові дані для інтеграції з університетським порталом JetIQ. У StudyFlow реалізовано комплексний захист відповідно до рекомендацій OWASP Top 10:
+1. **Повна відсутність збереження паролів JetIQ та секретів у коді:** пароль використовується одноразово в пам'яті під час виклику офіційного `iq.vntu.edu.ua` і негайно знищується; секретні змінні передаються виключно через `.env` або змінні середовища хостингу (`process.env`).
+2. **Ізоляція багатокористувацьких сесій та RBAC:** сесійний токен передається у захищеному `HttpOnly` cookie (`SameSite=None; Secure` для HTTPS-хмари), що унеможливлює його крадіжку через XSS (`document.cookie`). Будь-які спроби звернутися до даних іншого студента через підміну `userId` чи сесійного заголовка жорстко відхиляються сервером зі статусом `403 Forbidden`.
+3. **Захист від SQL-ін'єкцій та переповнення запитів:** усі звернення до MariaDB виконуються виключно через параметризовані підготовлені запити `pool.query(sql, [params])`; обсяг тіла HTTP-запитів обмежений лімітом, а адміністративні маршрути `#/admin` захищені порівнянням SHA-256 через `timingSafeEqual` та механізмом тимчасового блокування.
 
-1. **Захист від SQL Injection (A03:2021-Injection):**
-   - Усі звернення до MariaDB реалізовано виключно через параметризовані SQL-запити (`pool.query(sql, [params])`). Будь-яке пряме склеювання рядків у коді суворо заборонено та контролюється лінтером.
-2. **Захист від Cross-Site Scripting (XSS, A03:2021-Injection):**
-   - Клієнтський JavaScript використовує безпечний метод `textContent` для рендерингу динамічних текстових рядків замість небезпечного `innerHTML`.
-   - Заголовки HTTP містять політику захисту джерел: `Content-Security-Policy: default-src 'self'`.
-3. **Захист від вичерпання ресурсів (Denial of Service, DoS):**
-   - Впроваджено модуль добових лімітів (20 запитів на добу на користувача), який запобігає атакам на виснаження токенів API штучного інтелекту.
-   - Nginx обмежує розмір тіла запиту клієнта: `client_max_body_size 15M` (достатньо для завантаження скріншотів, але запобігає переповненню буферів).
-4. **Управління секретами (Secrets Management, A07:2021-Identification and Authentication Failures):**
-   - Жоден пароль, сертифікат, токен Telegram чи API-ключ не зберігається в репозиторії Git. Створено файл-зразок `.env.example`, а реальні секрети зчитуються виключно через змінні оточення операційної системи.
-5. **Резервне копіювання даних (Backup & Disaster Recovery):**
-   - Для регулярного резервного копіювання бази даних MariaDB налаштовано щоденне виконання утиліти `mariadb-dump` через планувальник завдань cron:
-   ```bash
-   docker exec studyflow-mariadb mariadb-dump -u studyflow_user -p$DB_PASSWORD studyflow_db | gzip > /backups/db_$(date +\%Y\%m\%d).sql.gz
-   ```
-   Це гарантує відновлення системи за менш ніж 5 хвилин при будь-яких аварійних сценаріях.
+---
+
+## 4.4. Комплексна верифікація, результати інтеграційного й браузерного тестування
+
+Працездатність фінальної версії StudyFlow v1.0 підтверджена багаторівневим тестуванням після завершення всіх змін у коді:
+- **Статична верифікація типів і синтаксису:** успішна компіляція `npm --prefix backend run build` (`tsc` з `"strict": true` — 0 помилок), перевірка JavaScript-модулів (`node --check` для `app.js`, `config.js`, `sw.js`) та перевірка цілісності CSS-правил (нульовий баланс фігурних дужок).
+- **Автоматизовані сервери й модульні тести (`DB_DISABLED=true`):**
+  - `testSessionIsolation.ts` (**17 / 17 пройдено**): підтверджено видачу окремих `HttpOnly` cookie для різних студентів, ізоляцію результатів та XP, повернення `403 Forbidden` при спробі читання чужих даних та очищення сесії при виході.
+  - `testAnkiExport.ts` (**20 / 20 пройдено**): перевірено генерацію UTF-8 BOM CSV, розділювачів `;`, HTML-екранування потенційно небезпечних тегів та HTTP-заголовків скачування.
+  - `testQuizPivotEndpoints.ts` (**19 / 19 пройдено**): підтверджено сортування дисциплін від найнижчого балу, формування варіантів `quick`/`focus`, нарахування XP та оновлення журналу результатів.
+  - `testNewFeatures.ts` (**пройдено**): перевірено готовність провайдерів ШІ та адаптера JetIQ.
+- **Браузерна та хмарна продакшн-перевірка (`1280×800` і `390×844`):**
+  - На живому деплої `https://fortic4.github.io/studyflow/` і сервері `https://studyflow-api-linw.onrender.com/api/health` (`HTTP 200`, `{"status":"ok","version":"1.0.0","release":"production"}`) зафіксовано відсутність консольних помилок, коректну роботу світлої/темної тем, відсутність горизонтального переповнення (`scrollWidth <= innerWidth`), справжній запит до JetIQ з поверненням `HTTP 401 AUTH_FAILED` при тестових невірних даних та успішне завершення конвеєрів GitHub Actions (`CI Pipeline` і `Deploy StudyFlow Frontend to GitHub Pages`).

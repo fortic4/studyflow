@@ -12,6 +12,7 @@ import {
   BorderStyle,
   Header,
   Footer,
+  ImageRun,
   PageNumber,
   NumberFormat,
   PageBreak,
@@ -290,6 +291,27 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   const appCText = readSection("APPENDIX_C_CODE.md");
   const appDText = readSection("APPENDIX_D_TESTS.md");
 
+  // Trim raw Markdown title header from TITLE_AND_INTRO.md because Section 1 generates the VNTU title sheet.
+  const annoIdx = titleText.indexOf("## АНОТАЦІЯ");
+  const titleBodyText = annoIdx >= 0 ? titleText.slice(annoIdx) : titleText;
+
+  // Helper to clean LaTeX markers for Word output
+  const cleanInlineMarkdown = (raw: string): string =>
+    raw
+      .replace(/\*\*/g, "")
+      .replace(/`/g, "")
+      .replace(/\\text\{([^}]*)\}/g, "$1")
+      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+      .replace(/\\cdot/g, "·")
+      .replace(/\\times/g, "×")
+      .replace(/\\in/g, "∈")
+      .replace(/\\ge/g, "≥")
+      .replace(/\\lceil/g, "⌈")
+      .replace(/\\rceil/g, "⌉")
+      .replace(/\\left|\\right/g, "")
+      .replace(/\\qquad/g, "   ")
+      .replace(/\$/g, "");
+
   // Helper to parse markdown section into Paragraphs & Tables
   const parseMarkdownContent = (md: string): (Paragraph | Table)[] => {
     const elements: (Paragraph | Table)[] = [];
@@ -298,9 +320,45 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     let diagramBuffer: string[] = [];
     let inCodeBlock = false;
     let inMermaid = false;
+    let skipNextMermaidBlock = false;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+
+      // Embedded diagram image markdown: ![alt](diagrams/file.png)
+      const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+\.png)\)$/);
+      if (imgMatch && !inCodeBlock && !inMermaid) {
+        if (tableBuffer.length > 0) {
+          elements.push(createTableFromMarkdown(tableBuffer));
+          tableBuffer = [];
+        }
+        const imgAbsPath = path.join(courseDir, imgMatch[2]);
+        if (fs.existsSync(imgAbsPath)) {
+          const imgBuf = fs.readFileSync(imgAbsPath);
+          const origW = imgBuf.length >= 24 ? imgBuf.readUInt32BE(16) : 900;
+          const origH = imgBuf.length >= 24 ? imgBuf.readUInt32BE(20) : 500;
+          const maxW = 580;
+          const maxH = 540;
+          const scale = Math.min(maxW / Math.max(1, origW), maxH / Math.max(1, origH), 1);
+          const width = Math.max(120, Math.round(origW * scale));
+          const height = Math.max(60, Math.round(origH * scale));
+          elements.push(
+            new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 140, after: 80 },
+              children: [
+                new ImageRun({
+                  data: imgBuf,
+                  type: "png",
+                  transformation: { width, height },
+                }),
+              ],
+            })
+          );
+          skipNextMermaidBlock = true;
+          continue;
+        }
+      }
 
       // Mermaid diagrams
       if (line.startsWith("```mermaid")) {
@@ -311,13 +369,19 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       if (inMermaid) {
         if (line.startsWith("```")) {
           inMermaid = false;
-          elements.push(createDiagramBox(diagramBuffer));
-          elements.push(new Paragraph({ spacing: { after: 80 } }));
+          if (!skipNextMermaidBlock) {
+            elements.push(createDiagramBox(diagramBuffer));
+            elements.push(new Paragraph({ spacing: { after: 80 } }));
+          }
+          skipNextMermaidBlock = false;
           diagramBuffer = [];
         } else {
           diagramBuffer.push(line);
         }
         continue;
+      }
+      if (line.trim().length > 0) {
+        skipNextMermaidBlock = false;
       }
 
       // Code blocks
@@ -375,7 +439,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-        const itemText = trimmed.substring(2).replace(/\*\*/g, "").replace(/`/g, "");
+        const itemText = cleanInlineMarkdown(trimmed.substring(2));
         elements.push(
           new Paragraph({
             indent: { left: 708, firstLine: 0 },
@@ -390,7 +454,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else if (/^\d+\.\s/.test(trimmed)) {
-        const itemText = trimmed.replace(/\*\*/g, "").replace(/`/g, "");
+        const itemText = cleanInlineMarkdown(trimmed);
         elements.push(
           new Paragraph({
             indent: { left: 708, firstLine: 0 },
@@ -404,8 +468,24 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
             ],
           })
         );
+      } else if (trimmed.startsWith("$$") && trimmed.endsWith("$$")) {
+        const eqText = cleanInlineMarkdown(trimmed);
+        elements.push(
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 100, after: 120, line: 320 },
+            children: [
+              new TextRun({
+                text: eqText,
+                font: FONT_NAME,
+                size: 28,
+                italics: true,
+              }),
+            ],
+          })
+        );
       } else {
-        const cleanText = trimmed.replace(/\*\*/g, "").replace(/`/g, "");
+        const cleanText = cleanInlineMarkdown(trimmed);
         elements.push(p(cleanText));
       }
     }
@@ -532,7 +612,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       spacing: { before: 0, after: 30, line: 240 },
       children: [
         new TextRun({
-          text: "Івашин Костянтин (хз как его отчество)",
+          text: "Івашин Костянтин",
           font: FONT_NAME,
           size: 28,
         }),
@@ -617,7 +697,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   const bodyChildren: (Paragraph | Table)[] = [];
 
   // 1. Анотація, Зміст, Вступ
-  bodyChildren.push(...parseMarkdownContent(titleText));
+  bodyChildren.push(...parseMarkdownContent(titleBodyText));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // 2. Розділ 1

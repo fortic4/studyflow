@@ -1,560 +1,266 @@
-# РОЗДІЛ 3. ПРОЄКТУВАННЯ ТА ПРОГРАМНА РЕАЛІЗАЦІЯ ВЕБ-СЕРВІСУ STUDYFLOW
+# РОЗДІЛ 3. ПРОЄКТУВАННЯ ТА ПРОГРАМНА РЕАЛІЗАЦІЯ СИСТЕМИ STUDYFLOW
 
-## 3.1. Загальна багаторівнева архітектура системи (C4-модель)
+## 3.1. Загальна архітектура системи за моделлю C4 (Context та Container рівні)
 
-Для забезпечення масштабованості, високої відмовостійкості та слабкої зв'язності компонентів (*Loose Coupling*) веб-сервіс **StudyFlow** спроєктовано за методологією архітектурного моделювання **C4 (Context, Containers, Components, Code)**, запропонованою Саймоном Брауном (Simon Brown).
+Програмна система **StudyFlow v1.0** спроєктована за багаторівневою модульною архітектурою з розділеним клієнт-серверним розгортанням. На відміну від монолітних рішень із жорсткою прив'язкою фронтенду до бекенд-сервера, клієнтська частина винесена у легковажний Progressive Web App на статичному CDN (GitHub Pages), що взаємодіє з REST API на сервері додатків (Render Web Service) через захищений CORS-міст із передачею ізольованих cookie-сесій (`credentials: 'include'`).
 
-### 1. Рівень контексту системи (System Context, Level 1)
-На найвищому рівні абстракції система StudyFlow взаємодіє із чотирма ключовими зовнішніми акторами та системами (рисунок 3.1):
-1. **Студент ВНТУ:** взаємодіє із системою через веб-браузер або мобільний клієнт Telegram.
-2. **Викладач / Кафедра АІІТ:** є джерелом нормативних навчальних планів, конспектів лекцій та методичних вказівок.
-3. **Університетський портал JetIQ ВНТУ:** зовнішня інформаційна система, звідки імпортуються списки дисциплін, теми лабораторних робіт та розклад занять.
-4. **Зовнішній провайдер мовних моделей ШІ (OpenRouter / Qwen / Google Gemini API):** хмарний сервіс інференсу сучасних нейромереж для генерації тестових завдань та текстових чернеток.
+На рисунку 3.1 зображено архітектуру контейнерів системи StudyFlow відповідно до нотації **C4 Model** (рівень Container).
+
+![Архітектура системи StudyFlow за моделлю C4](diagrams/fig_3_1_c4_architecture.png)
 
 ```mermaid
-flowchart TD
-    Student["👨‍🎓 Студент ВНТУ<br/>(Група 1АКІТР-26б)"]
-    Teacher["👨‍🏫 Викладач кафедри АІІТ"]
+flowchart TB
+    Student(["Студент ВНТУ<br/>Веб-браузер / Смартфон"])
+    Admin(["Адміністратор / Викладач<br/>Панель #/admin"])
 
-    subgraph StudyFlowSystem["🔷 ІНФОРМАЦІЙНА СИСТЕМА STUDYFLOW"]
-        Core["StudyFlow Web Service & Telegram Bot<br/>(Автогенерація звітів, тести з лекцій, кеш ШІ)"]
+    subgraph Client["Клієнтський рівень — GitHub Pages (HTTPS CDN)"]
+        SPA["Web SPA + PWA<br/>HTML5 / CSS3 / Vanilla JS<br/>4 вкладки + Service Worker"]
     end
 
-    JetIQ["🏛️ Корпоративний портал JetIQ ВНТУ<br/>(Навчальні плани, дисципліни, розклад)"]
-    AICloud["☁️ LLM Provider (OpenRouter / Qwen API)<br/>(Генеративний штучний інтелект)"]
+    subgraph Backend["Серверний рівень — Render Web Service (Node.js + TypeScript)"]
+        API["REST API Gateway<br/>backend/src/index.ts<br/>CORS + Gzip + HttpOnly Cookies"]
+        Auth["JetIQAuth & AccountState<br/>Ізоляція сесій та RBAC"]
+        Engines["Навчальні рушії<br/>QuizBankService + SM2Service<br/>MaterialJsonCompiler + AnkiService"]
+        AI["AI / NLP Шар<br/>MaterialAnalysisService + Zod + SHA-256"]
+        Bot["Telegram Bot<br/>grammY Framework"]
+    end
 
-    Student -->|Створює звіти, проходить тести, ставить оцінки| Core
-    Teacher -.->|Формує методичні вказівки та лекції| JetIQ
-    Core -->|Синхронізація матеріалів курсів| JetIQ
-    Core -->|Запити на генерацію (System Prompt + Контекст)| AICloud
-    AICloud -->|Валідовані JSON-відповіді з цитатами| Core
+    subgraph External["Зовнішні сервіси та сховища"]
+        JetIQ[("API JetIQ ВНТУ\niq.vntu.edu.ua")]
+        DB[("MariaDB 11.4 LTS /\nAccountState JSON")]
+        LLM[("OpenRouter / Qwen / Gemma")]
+        TG[("Telegram Bot API")]
+    end
+
+    Student --> SPA
+    Admin --> SPA
+    Student -.-> TG
+    SPA -->|"HTTPS REST + HttpOnly"| API
+    API --> Auth
+    API --> Engines
+    API --> AI
+    Bot --> Engines
+    Auth -->|"login / journ_list / view=g"| JetIQ
+    Auth --> DB
+    Engines --> DB
+    AI -->|"Cache MISS"| LLM
+    Bot --> TG
 ```
-*Рисунок 3.1 – Діаграма контексту системи (C4 System Context Diagram, Level 1)*
+*Рисунок 3.1 – Багаторівнева контейнерна архітектура системи StudyFlow (C4 Model)*
+
+Ключові архітектурні переваги даного підходу:
+- **Незалежне масштабування:** інтерфейс завантажується з найближчого CDN-вузла GitHub Pages та кешується локально через Service Worker (`studyflow-vntu-v16-prod`).
+- **Нуль витоків секретів:** студентський браузер ніколи не взаємодіє напряму з LLM-ключами або адміністративними секретами, а `iq.vntu.edu.ua` (який не віддає браузерних заголовків `Access-Control-Allow-Origin`) опитується безпечно через серверний контур Node.js.
+- **Відмовостійкість Circuit Breaker:** у разі недоступності MariaDB у хмарному середовищі система безшовно перемикається в `in-memory` режим із атомарним збереженням стану акаунтів у `AccountStateService`.
 
 ---
 
-### 2. Рівень контейнерів (Containers Diagram, Level 2)
-На рівні контейнерів система StudyFlow поділяється на 4 автономні програмні модулі (рисунок 3.2):
-- **Web Application Frontend:** статичні HTML5/CSS3/JS файли, які обслуговуються легковажним веб-сервером Nginx. Виконується на стороні браузера користувача.
-- **Telegram Bot Client:** мобільний інтерфейс у месенджері Telegram, що працює через Telegram Bot API у режимі Long-polling.
-- **Backend API Service:** монолітний сервер на Node.js та TypeScript, який містить маршрутизатор REST API, бізнес-сервіси (DOCX/PDF/AI) та клієнт СУБД.
-- **MariaDB Relational Database:** контейнер реляційної бази даних MariaDB 11.4 LTS, що забезпечує надійне зберігання облікових записів, кешу відповідей ШІ та навчальних матеріалів на постійному томі (*Persistent Volume*).
+## 3.2. Моделювання даних: схема MariaDB та персистентне сховище стану акаунтів
 
-```mermaid
-flowchart TD
-    subgraph ClientDevices["Клієнтські пристрої"]
-        Browser["🌐 Браузер студента<br/>(Desktop / Mobile Safari, Chrome)"]
-        Telegram["📱 Telegram App<br/>(iOS / Android / Desktop)"]
-    end
+Реляційне сховище проєктовано у СУБД MariaDB 11.4 LTS у третій нормальній формі (3НФ) з урахуванням специфіки адаптивного тестування, кешування ШІ та ізоляції студентських сесій (`backend/src/repositories/`). Для роботи без підключеного зовнішнього кластера БД розроблено сервіс `AccountStateService` (`backend/src/services/accountStateService.ts`), який підтримує атомарне збереження профілів, XP, історії результатів, карток SM-2 і налаштувань (`accounts_state.json`).
 
-    subgraph DockerHost["🖥️ Серверний стек розгортання (Docker Host)"]
-        subgraph FrontendContainer["Container: studyflow-frontend"]
-            Nginx["🟢 Nginx 1.25 Alpine<br/>Порти: 80 (HTTP), 443 (HTTPS)<br/>• Термінація SSL<br/>• Віддача статики<br/>• Проксування API"]
-        end
+ER-діаграму моделі даних зображено на рисунку 3.2.
 
-        subgraph BackendContainer["Container: studyflow-backend"]
-            NodeAPI["🔵 Node.js 20 LTS API Service<br/>Порт: 3000 (внутрішній)<br/>• TypeScript REST API<br/>• DocxService & PdfService<br/>• AiService & Zod Engine<br/>• Telegram Bot Polling"]
-        end
-
-        subgraph DbContainer["Container: studyflow-mariadb"]
-            MariaDB[("🟣 MariaDB 11.4 LTS<br/>Порт: 3306 (внутрішній)<br/>• Таблиці ai_cache, users<br/>• Пул з'єднань, індекси")]
-        end
-    end
-
-    Browser -->|HTTPS :443| Nginx
-    Nginx -->|Статичні ресурси| Browser
-    Nginx -->|Проксування /api/* на :3000| NodeAPI
-    Telegram <-->|HTTPS Telegram Bot API| NodeAPI
-    NodeAPI -->|TCP/IP SQL-пул підключень| MariaDB
-```
-*Рисунок 3.2 – Діаграма контейнерів системи StudyFlow (C4 Container Diagram, Level 2)*
-
----
-
-### 3. Рівень компонентів (Components Diagram, Level 3)
-Архітектура серверного застосунку базується на патерні розділення обов'язків *Layered Architecture* (рисунок 3.3):
-
-```mermaid
-flowchart TD
-    subgraph ControllerLayer["1. Рівень маршрутизації (HTTP API Gateway)"]
-        Router["HTTP Request Dispatcher (node:http)<br/>• Валідація JSON тіла<br/>• Обробка CORS і заголовків безпеки<br/>• Централізований Error Handler"]
-    end
-
-    subgraph ServiceLayer["2. Рівень бізнес-сервісів (Business Services)"]
-        DocxSvc["DocxService<br/>Компіляція .docx за ДСТУ ВНТУ"]
-        PdfSvc["PdfService<br/>Векторний PDF (PDFKit, 72 pt)"]
-        AiSvc["AiService<br/>Промпти, Retry, Zod-валідація"]
-        BotSvc["TelegramBot<br/>Inline-клавіатури, сесії, фідбек"]
-        JetiqSvc["JetiqClient / Scraper<br/>Парсинг та кешування дисциплін"]
-    end
-
-    subgraph RepoLayer["3. Рівень доступу до даних (Repository Layer)"]
-        UserRepo["UserRepository"]
-        AiCacheRepo["AiCacheRepository (SHA-256)"]
-        UsageRepo["UserUsageRepository (Квоти 20/добу)"]
-        KbRepo["KnowledgeBaseRepository"]
-        JetiqRepo["JetiqRepository"]
-        FeedbackRepo["QuestionFeedbackRepository"]
-    end
-
-    subgraph DatabaseLayer["4. СУБД"]
-        DB[("MariaDB 11.4 Engine")]
-    end
-
-    Router --> DocxSvc & PdfSvc & AiSvc & JetiqSvc
-    BotSvc --> DocxSvc & AiSvc & JetiqRepo & FeedbackRepo
-
-    AiSvc --> AiCacheRepo & UsageRepo & KbRepo
-    DocxSvc & PdfSvc -.-> DB
-    UserRepo & AiCacheRepo & UsageRepo & KbRepo & JetiqRepo & FeedbackRepo -->|Параметризований SQL| DB
-```
-*Рисунок 3.3 – Діаграма компонентів бекенду (C4 Component Diagram, Level 3)*
-
----
-
-## 3.2. Проєктування реляційної бази даних MariaDB
-
-Для надійного збереження системних даних, обліку користувачів, дедуплікації відповідей ШІ та зберігання бази знань ВНТУ спроєктовано реляційну базу даних у СУБД **MariaDB 11.4 LTS**.
-
-### 1. Нормалізація структури бази даних
-Схема бази даних спроєктована із суворим дотриманням вимог **Третьої нормальної форми (3НФ)**:
-- **1НФ:** Усі атрибути відношень є атомарними (неподільними). Відсутні повторювані групи або вкладені масиви. Поле `options_json` у таблиці `quiz_questions` зберігається як структурований валідований тип JSON, що оптимізує одночасне читання варіантів відповідей без створення зайвих проміжних таблиць.
-- **2НФ:** Кожен неключовий стовпець повною мірою функціонально залежить від первинного ключа таблиці, а не від його частини (актуально для таблиць із складеними ключами, такими як `user_ai_usage` та `question_feedback`).
-- **3НФ:** Усі транзитивні функціональні залежності усунуто: атрибути викладачів (`teachers`), курсів (`courses`), лекцій (`lectures`) та лабораторних робіт (`labs`) винесено у відповідні нормалізовані сутності та зв'язано за допомогою зовнішніх ключів (*Foreign Keys*).
-
-На рисунку 3.4 наведено детальну схему зв'язків між усіма 12 таблицями бази даних StudyFlow.
+![ER-діаграма бази даних системи StudyFlow](diagrams/fig_3_2_er_database.png)
 
 ```mermaid
 erDiagram
-    users ||--o{ user_ai_usage : "використовує квоти"
-    courses ||--o{ labs : "містить роботи"
-    labs ||--o{ materials_cache : "має методичні матеріали"
-    courses ||--o{ lectures : "включає лекційні теми"
-    courses ||--o{ presentations : "містить слайди"
-    lectures ||--o{ presentations : "ілюструється"
-    courses ||--o{ course_quizzes : "генерує тести"
-    course_quizzes ||--o{ quiz_questions : "містить питання"
-    quiz_questions ||--o{ question_feedback : "отримує оцінки"
+    USERS ||--o{ QUIZ_ATTEMPTS : submits
+    USERS ||--o{ SM2_CARDS : reviews
+    USERS ||--o{ USER_AI_USAGE : consumes
+    COURSES ||--o{ TEACHER_MATERIALS : contains
+    COURSES ||--o{ QUIZ_VARIANTS : has
+    QUIZ_VARIANTS ||--o{ QUIZ_QUESTIONS : includes
+    QUIZ_QUESTIONS ||--o{ QUESTION_FEEDBACK : receives
 
-    users {
-        int id PK
-        varchar username UK
-        varchar email UK
-        varchar password_hash
-        enum role
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    courses {
+    USERS {
         varchar id PK
+        varchar jetiq_login
+        varchar display_name
+        varchar group_name
+        int total_xp
+        int streak_days
+    }
+    COURSES {
+        varchar id PK
+        int jetiq_card_id
         varchar title
         varchar teacher_name
-        int semester
-        timestamp created_at
-        timestamp updated_at
+        int current_score
     }
-
-    labs {
+    TEACHER_MATERIALS {
         varchar id PK
         varchar course_id FK
-        int lab_number
-        varchar theme
-        text goal
-        longtext task_description
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    materials_cache {
-        varchar id PK
-        varchar lab_id FK
-        varchar material_type
-        varchar source_url
-        longtext raw_content
-        timestamp cached_at
-    }
-
-    teachers {
-        varchar id PK
-        varchar full_name
-        varchar department
-        varchar email
-        varchar academic_title
-        varchar jetiq_profile_url
-        timestamp created_at
-        timestamp updated_at
-    }
-
-    lectures {
-        varchar id PK
-        varchar course_id FK
-        int lecture_number
         varchar title
-        text summary
-        longtext content
-        varchar source_url
-        timestamp created_at
-        timestamp updated_at
+        varchar doc_type
+        longtext content_text
+        varchar sha256_hash
     }
-
-    presentations {
+    QUIZ_VARIANTS {
         varchar id PK
         varchar course_id FK
-        varchar lecture_id FK
-        varchar title
-        varchar file_type
-        varchar file_url
-        longtext extracted_text
-        timestamp created_at
-        timestamp updated_at
+        varchar kind
+        varchar topic_title
+        datetime created_at
     }
-
-    ai_cache {
-        varchar prompt_hash PK
-        varchar skill_name
-        int skill_version
-        longtext response_text
-        int tokens_used
-        timestamp created_at
-        timestamp expires_at
-    }
-
-    user_ai_usage {
-        int id PK
-        varchar user_identifier
-        date usage_date
-        int request_count
-        timestamp last_request_at
-    }
-
-    course_quizzes {
+    QUIZ_QUESTIONS {
         varchar id PK
-        varchar course_id FK
-        varchar topic
-        int question_count
-        timestamp created_at
-    }
-
-    quiz_questions {
-        varchar id PK
-        varchar quiz_id FK
+        varchar variant_id FK
         text question_text
         json options_json
-        int correct_option_index
-        text explanation
+        int correct_idx
         text source_quote
-        varchar topic
-        timestamp created_at
+        tinyint is_flagged
     }
-
-    question_feedback {
-        int id PK
+    QUIZ_ATTEMPTS {
+        varchar id PK
+        varchar user_id FK
+        varchar course_id
+        int score
+        int total
+        int xp_earned
+    }
+    SM2_CARDS {
+        varchar id PK
+        varchar user_id FK
+        int repetitions
+        float ease_factor
+        int interval_days
+        datetime next_review_at
+    }
+    AI_CACHE {
+        char64 prompt_hash PK
+        longtext response_json
+        datetime expires_at
+    }
+    USER_AI_USAGE {
+        varchar user_id PK
+        date usage_date PK
+        int request_count
+    }
+    QUESTION_FEEDBACK {
+        varchar id PK
         varchar question_id FK
         varchar user_id
-        enum rating
-        timestamp created_at
+        enum vote
     }
 ```
-*Рисунок 3.4 – Повна реляційна схема бази даних StudyFlow (12 сутностей)*
+*Рисунок 3.2 – Концептуально-логічна ER-діаграма даних системи StudyFlow*
+
+*Таблиця 3.1 – Призначення ключових сутностей сховища StudyFlow*
+
+| Сутність / Таблиця | Призначення та бізнес-правила | Ключові індекси / Захист |
+|---|---|---|
+| `USERS` | Профіль студента ВНТУ, група, XP, рівень і серія днів | Унікальний `id`, ізольований по `sf_session` |
+| `COURSES` | Синхронізовані з JetIQ дисципліни, модулі М1/М2 та ECTS | `jetiq_card_id`, сортування за найнижчим балом |
+| `TEACHER_MATERIALS` | Лекції, презентації, методички, силабуси кафедр | `course_id`, хеш вмісту для компіляції JSON v2.0 |
+| `QUIZ_VARIANTS` / `QUIZ_QUESTIONS` | Варіанти тестів спільного банку (`quick`, `focus`, `exam`) | `is_flagged` для автоприховання після 3 скарг |
+| `SM2_CARDS` | Персональний прогрес інтервального повторення SM-2 | Складений ключ `(user_id, card_id)` |
+| `AI_CACHE` / `USER_AI_USAGE` | Кеш промптів за `SHA-256` та облік добових квот (20/добу) | `PRIMARY KEY (prompt_hash)` |
 
 ---
 
-### 2. Фізичний словник даних (Data Dictionary)
-Нижче наведено специфікацію ключових таблиць бази даних.
+## 3.3. Реалізація серверного ядра на Node.js/TypeScript та ізольована автентифікація JetIQ API
 
-#### Таблиця 3.1 – Специфікація таблиці `ai_cache` (Кеш відповідей ШІ)
-| Назва поля | Тип даних | Обмеження | Опис бізнес-значення |
-|---|---|---|---|
-| `prompt_hash` | VARCHAR(64) | PRIMARY KEY | Криптографічний SHA-256 хеш від нормалізованого тексту запиту |
-| `skill_name` | VARCHAR(50) | NOT NULL, INDEX | Назва генеративного вміння (`lecture_quiz`, `lab_draft`, `flashcard`) |
-| `skill_version`| INT | NOT NULL, DEFAULT 1 | Версія структури системного промпту для контролю сумісності |
-| `response_text`| LONGTEXT | NOT NULL | Валідований JSON-текст відповіді моделі Qwen |
-| `tokens_used` | INT | DEFAULT 0 | Кількість спожитих токенів моделі для обліку витрат |
-| `created_at` | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | Точний час фіксації запису в кеші |
-| `expires_at` | TIMESTAMP | NULL, INDEX | Час завершення актуальності кешу (TTL, за замовчуванням 7 днів) |
+Серверне ядро реалізовано в модулі `backend/src/index.ts` без надлишкових фреймворків безпосередньо поверх стандартного модуля `node:http` та строгої типізації TypeScript (`"strict": true`). У модулі `backend/src/utils/http.ts` інкапсульовано допоміжні механізми:
+- динамічне віддзеркалення заголовка `Origin` з `Access-Control-Allow-Credentials: true` (обов'язкова умова для крос-доменних `HttpOnly` cookies між GitHub Pages і Render) та підтримка `Access-Control-Allow-Private-Network: true`;
+- автоматичне стиснення відповідей JSON алгоритмом `gzip` (для корисних навантажень понад 1024 байти);
+- обмеження розміру тіла запиту (12 МБ) та захист від некоректного JSON.
 
-#### Таблиця 3.2 – Специфікація таблиці `user_ai_usage` (Добові квоти користувачів)
-| Назва поля | Тип даних | Обмеження | Опис бізнес-значення |
-|---|---|---|---|
-| `id` | INT | AUTO_INCREMENT, PK | Унікальний числовий ідентифікатор запису |
-| `user_identifier`| VARCHAR(128)| NOT NULL | Хеш IP-адреси студента або числовий `telegram_chat_id` |
-| `usage_date` | DATE | NOT NULL, INDEX | Календарна дата використання за UTC |
-| `request_count`| INT | NOT NULL, DEFAULT 1 | Кількість виконаних запитів до ШІ за поточну добу |
-| `last_request_at`| TIMESTAMP | ON UPDATE CURRENT_TIMESTAMP | Час виконання останнього звернення |
-| *Індекси* | UNIQUE KEY | `uk_user_date` (`user_identifier`, `usage_date`) | Гарантує суворо один лічильник на день для кожного студента |
+### Ізоляція та автентифікація через офіційний API JetIQ (`JetIQApiService`)
+Авторизація студентів здійснюється виключно через номер залікової книжки та пароль кабінету **JetIQ ВНТУ** (`POST /api/auth/jetiq`). Особливу увагу приділено безпеці облікових даних і розділенню сесій у багатокористувацькому режимі:
+1. Пароль студента використовується лише в оперативному `POST`-запиті до `https://iq.vntu.edu.ua/b04213/curriculum/api.php`, **ніколи не зберігається** на диску, у базі даних чи сесіях, а в усіх логах параметри `pwd`/`password`/`session` примусово маскуються регулярним виразом.
+2. У структурі `JetIQStudentSession` окремо зберігаються токен сесії `sessionToken` (`raw.session || raw.iq_sid`) та `phpSessionId` (`Set-Cookie: PHPSESSID`), що виключає помилки під час подальших викликів `journ_list`, `journ_view` і розкладу `view=g`.
+3. Сервер прив'язує кожну сесію JetIQ до конкретного власника (`JetIQApiService.getSessionForStudent(profile)`); позичання активної сесії іншого студента повністю заборонене.
+4. Запит із невірним логіном/паролем JetIQ відхиляється з кодом HTTP `401 AUTH_FAILED` (без створення фіктивних профілів), а при виході (`POST /api/auth/logout`) сервер очищає як клієнтський `HttpOnly` cookie (`Max-Age=0`), так і пам'ять JetIQ-сесії на бекенді.
 
-#### Таблиця 3.3 – Специфікація таблиці `question_feedback` (Зворотний зв'язок)
-| Назва поля | Тип даних | Обмеження | Опис бізнес-значення |
-|---|---|---|---|
-| `id` | INT | AUTO_INCREMENT, PK | Ідентифікатор оцінки |
-| `question_id` | VARCHAR(64) | NOT NULL, INDEX | Зовнішнє посилання на оцінюване питання |
-| `user_id` | VARCHAR(128)| NOT NULL, INDEX | Ідентифікатор студента, який поставив оцінку |
-| `rating` | ENUM | 'like', 'dislike' | Тип оцінки (позитивна чи скарга) |
-| `created_at` | TIMESTAMP | DEFAULT CURRENT_TIMESTAMP | Час виставлення оцінки |
-| *Індекси* | UNIQUE KEY | `uk_qf_user_question` (`question_id`, `user_id`) | Забороняє накрутку голосів одним студентом |
+На рисунку 3.3 наведено UML-діаграму послідовності захищеної автентифікації та завантаження даних студента.
 
----
-
-## 3.3. Реалізація серверної частини на базі Node.js та строго типізованого TypeScript
-
-Серверний модуль побудовано за принципом відсутності залежностей від важких веб-фреймворків (Express, Nest.js), що дозволило досягти максимальної продуктивності та прозорості обробки запитів за рахунок вбудованого модуля `node:http`.
-
-### 1. Конфігурація компілятора TypeScript (`tsconfig.json`)
-Для забезпечення максимальної якості коду увімкнено суворий режим компілятора:
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "strict": true,
-    "noImplicitAny": true,
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "noImplicitThis": true,
-    "alwaysStrict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true,
-    "outDir": "./dist",
-    "rootDir": "./src"
-  },
-  "include": ["src/**/*"]
-}
-```
-
-### 2. Забезпечення стійкості (Circuit Breaker для СУБД)
-Для запобігання падінню сервера у разі аварії MariaDB або під час виконання локальних тестів без піднятого контейнера бази реалізовано механізм швидкого перемикання (*Circuit Breaker*):
-```typescript
-// backend/src/db/connection.ts
-let dbCircuitOpen = false;
-let lastDbCheck = 0;
-
-export const pingDatabase = async (): Promise<boolean> => {
-  const now = Date.now();
-  if (dbCircuitOpen && now - lastDbCheck < 15000) {
-    return false; // Fast-fail без очікування тайм-ауту сокета
-  }
-  try {
-    const conn = await pool.getConnection();
-    await conn.ping();
-    conn.release();
-    dbCircuitOpen = false;
-    return true;
-  } catch (err) {
-    dbCircuitOpen = true;
-    lastDbCheck = now;
-    console.warn("[MariaDB Circuit Breaker] БД тимчасово недоступна, активовано in-memory режим");
-    return false;
-  }
-};
-```
-
----
-
-## 3.4. Модуль генеративного штучного інтелекту: промпт-інжиніринг та валідація Zod
-
-Ядром інтелектуальної системи є сервіс `AiService.ts`, який реалізує конвеєр взаємодії з відкритими мовними моделями Qwen-2.5-Coder та Google Gemma-4 через протокол OpenRouter API.
-
-### 1. Захист від галюцинацій та конструювання системних промптів
-Для запобігання вигадуванню фактів розроблено спеціалізований системний промпт для генерації тестів:
-```text
-Ви — екзаменатор кафедри АІІТ Вінницького національного технічного університету.
-Ваше завдання — згенерувати контрольний тест виключно на основі наданого фрагмента лекції.
-Правила:
-1. Заборонено використовувати зовнішні знання, якщо вони суперечать конспекту.
-2. Кожне питання повинно мати рівно 4 варіанти відповідей.
-3. Обов'язково заповніть атрибут "sourceQuote" точною дослівного цитатою з тексту лекції, яка підтверджує правильний варіант відповіді.
-4. Поверніть виключно валідний JSON-масив без коментарів та Markdown-розмітки.
-```
-
-### 2. Декларативна валідація за допомогою Zod
-Усі згенеровані моделями дані проходять перевірку на рівні TypeScript схем:
-```typescript
-export const LectureQuizQuestionSchema = z.object({
-  id: z.number().int().positive(),
-  question: z.string().min(5, "Питання повинно містити мінімум 5 символів"),
-  options: z.array(z.string().min(1)).length(4, "Має бути рівно 4 варіанти відповідей"),
-  correctOptionIndex: z.number().int().min(0).max(3),
-  explanation: z.string().min(5, "Пояснення повинно бути змістовним"),
-  sourceQuote: z.string().min(5, "Цитата першоджерела є обов'язковою"),
-  topic: z.string().optional(),
-});
-```
-
-Якщо нейромережа повернула сирий текст із порушенням схеми, сервіс автоматично виконує одну повторну спробу (*Retry*), передаючи моделі помилки валідації `zodErr.issues`, що забезпечує коефіцієнт успішного парсингу понад 99.4%.
-
----
-
-## 3.5. Алгоритм двошарового кешування відповідей ШІ та управління квотами
-
-Для забезпечення миттєвої віддачі результатів при однакових запитах та запобігання перевитраті фінансових лімітів розроблено двоетапний алгоритм кешування (рисунок 3.5).
+![Послідовність автентифікації через JetIQ та видачі HttpOnly cookie](diagrams/fig_3_3_auth_sequence.png)
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor User as Студент (Веб / Telegram)
-    participant Server as HTTP API Gateway
-    participant AI as AiService
-    participant Hash as SHA-256 Engine
-    participant Memory as RAM Cache
-    participant DB as MariaDB (ai_cache)
-    participant LLM as Qwen AI API
+    actor User as Студент (Браузер PWA)
+    participant API as Backend API (Render)
+    participant Auth as JetiqAuth & AccountState
+    participant JetIQ as JetIQ API (iq.vntu.edu.ua)
 
-    User->>Server: POST /api/prep/course-quiz {courseId, topic}
-    Server->>AI: generateLectureQuizQuestions()
-    AI->>Hash: Нормалізація запиту + sha256()
-    Hash-->>AI: prompt_hash (напр. "83ab18fe...")
-
-    AI->>Memory: Перевірка оперативної пам'яті
-    alt Знайдено в RAM
-        Memory-->>AI: Cache HIT (< 5 мс)
-    else Немає в RAM
-        AI->>DB: SELECT response_text FROM ai_cache WHERE prompt_hash = ?
-        alt Знайдено в БД MariaDB
-            DB-->>AI: Cache HIT (< 25 мс)
-            AI->>Memory: Збереження в RAM
-        else Повна відсутність у кеші
-            AI->>LLM: Запит до нейромережі
-            LLM-->>AI: Згенерований JSON
-            AI->>DB: INSERT INTO ai_cache VALUES (...)
-            AI->>Memory: Збереження в RAM
-        end
+    User->>API: POST /api/auth/jetiq {login, password}
+    API->>Auth: loginWithJetIQ(login, password)
+    Auth->>JetIQ: POST api.php?login=...&pwd=...
+    alt Невірні дані JetIQ
+        JetIQ-->>Auth: {"session": "wrong login or password"}
+        Auth-->>API: Error (invalid credentials)
+        API-->>User: HTTP 401 AUTH_FAILED
+    else Успішна авторизація
+        JetIQ-->>Auth: sessionToken + PHPSESSID + профіль
+        Auth->>JetIQ: GET api.php?action=journ_list + journ_view
+        JetIQ-->>Auth: Дисципліни, модулі M1/M2, ECTS
+        Auth->>Auth: issueSessionToken() + ізоляція
+        Auth-->>API: token + accountSnapshot
+        API-->>User: HTTP 200 + Set-Cookie: sf_session (HttpOnly, SameSite=None, Secure)
     end
-    AI-->>Server: Відповідь {fromCache: true/false, questions}
-    Server-->>User: HTTP 200 OK
 ```
-*Рисунок 3.5 – Послідовність двошарового кешування запитів до штучного інтелекту*
-
-Хеш розраховується за формулою:
-
-$$\text{hash} = \text{SHA256}(\text{normalize}(\text{courseId}) + \text{normalize}(\text{topic}) + \text{skillVersion})$$
-
-Завдяки цьому механізму повторні проходження тестів за популярними темами не витрачають токени API, а відповідь повертається студенту менш ніж за 30 мілісекунд.
+*Рисунок 3.3 – Діаграма послідовності ізольованої автентифікації через JetIQ API та видачі cookie*
 
 ---
 
-## 3.6. Сервіси компіляції документів відповідно до стандарту ВНТУ (DOCX та PDF)
+## 3.4. Конвеєр обробки навчальних матеріалів: парсер JetIQ, JSON v2.0 компілятор і AI-аналіз
 
-### 1. Модуль компіляції Microsoft Word (`docxService.ts`)
-Генератор використовує бібліотеку `docx` версії 9.14 для формування бінарних файлів OpenXML (`.docx` є ZIP-архівом із XML-документами `word/document.xml`, `word/styles.xml` тощо):
-- **Розрахунок полів у twips:** 1 дюйм = 72 пункти = 1440 твіпів (twips). Відповідно:
-  - Ліве поле: $30 \text{ мм} = 1.181 \text{ дюйма} \approx 1701 \text{ twips}$;
-  - Праве поле: $15 \text{ мм} = 0.590 \text{ дюйма} \approx 850 \text{ twips}$;
-  - Верхнє і нижнє поля: $20 \text{ мм} = 0.787 \text{ дюйма} \approx 1134 \text{ twips}$.
-- **Розмір шрифту:** у стандарті OpenXML кегль задається у напівпунктах (*half-points*). Для тексту 14 pt встановлюється значення `size: 28`, для підписів 12 pt — `size: 24`.
-- **Міжрядковий інтервал:** полуторний інтервал кодується як `line: 360` (де 240 — одинарний інтервал).
-- **Абзацний відступ:** 1.25 см кодується як `firstLine: 708 twips`.
-
-### 2. Модуль компіляції Adobe Acrobat (`pdfService.ts`)
-Для створення PDF-документів використано векторний рушій `pdfkit`:
-- Формат аркуша A4: $595.28 \times 841.89$ типографських пунктів (pt).
-- Відступи перераховуються у пункти: ліве поле — 85.0 pt, праве — 28.3 pt, верхнє та нижнє — по 56.7 pt.
-- Реалізовано динамічний розрахунок розриву сторінок та вбудовування зображень скріншотів із конвертацією Base64-стрічок у бінарні буфери.
+Для перетворення розрізнених методичних матеріалів у структуроване джерело знань реалізовано триступеневий конвеєр:
+1. **Синхронізація та імпорт (`JetIqMaterialSyncService`):** автоматично знаходить картки навчально-методичного забезпечення кафедри в реєстрі JetIQ (`method/subj3.php`, `by2.php`), а також приймає завантажені студентом або викладачем файли (`.docx`, `.pptx`, `.txt`, `.md`, `.json`).
+2. **Компілятор канонічної моделі JSON v2.0 (`MaterialJsonCompilerService`):** розбиває сирий текст конспекту на логічні модулі, виокремлює терміни, формули та правила, розраховує контрольний відбиток SHA-256 і формує детерміновану схему `compiledJson`, готову для побудови тестів або завантаження у форматі `.json`.
+3. **Глибокий аналізатор (`MaterialAnalysisService`):** формує структуроване резюме (`executiveSummary`), оцінку складності (`difficultyLevel`, `difficultyLabel`), орієнтовний час опрацювання (`estimatedMinutes`), показник покриття (`readinessScore`), глосарій термінів, питання для захисту (`defenseQuestions`), типові помилки (`pitfalls`) та розбиття на тематичні сегменти (`topicSegments`) з можливістю миттєвого запуску квізу саме за обраним підрозділом (`POST /api/materials/:id/topic-quiz`).
 
 ---
 
-## 3.7. Розробка клієнтського веб-інтерфейсу
+## 3.5. Спільний банк квізів, валідація Zod, двошаровий кеш SHA-256 та алгоритм SM-2
 
-Веб-інтерфейс реалізовано за концепцією легковажного адаптивного моноліту на базі семантичного HTML5 та модульного CSS3.
+Щоб гарантувати миттєву видачу тестів без зайвих звернень до LLM та виключити помилки форматування відповіді, взаємодія сервісів `QuizBankService`, `AiService`, `AiValidation` та `Sm2Service` побудована за алгоритмом, наведеним на рисунку 3.4.
 
-### 1. Реалізація 3D-анімації перевертання флеш-карток
-Для реалізації ефекту об'ємного перевертання картки при кліку використано апаратне прискорення CSS 3D Transforms:
-```css
-.flip-card {
-  perspective: 1000px;
-  width: 100%;
-  max-width: 520px;
-  height: 280px;
-}
-.flip-card-inner {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
-  transform-style: preserve-3d;
-}
-.flip-card.flipped .flip-card-inner {
-  transform: rotateY(180deg);
-}
-.flip-card-front, .flip-card-back {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  backface-visibility: hidden;
-  border-radius: 12px;
-  padding: 24px;
-}
-.flip-card-back {
-  transform: rotateY(180deg);
-  background: #f8fafc;
-}
-```
-
-### 2. Адаптивність (Mobile-First Responsive Design)
-Стилі адаптовано під три ключові типи пристроїв за допомогою медіа-запитів `@media`:
-- **Мобільні екрани (360px – 767px):** одноколонкова вертикальна розмітка, повнорозмірні сенсорні кнопки (висота не менше 44px для зручного натискання пальцем), приховані другорядні віджети.
-- **Планшети (768px – 1279px):** гнучка сітка з двома колонками, форма введення займає 60% ширини, блок попереднього перегляду — 40%.
-- **Десктопи (1280px і вище):** повнофункціональний дашборд із фіксованим меню швидкого доступу та розширеною областю перегляду документа.
-
----
-
-## 3.8. Проєктування та розробка інтерактивного Telegram-бота
-
-Мобільний бот розроблено на базі фреймворку `grammY` (файл `telegramBot.ts`), який використовує переваги типізації TypeScript та забезпечує неблокуючу обробку оновлень.
-
-### 1. Життєвий цикл сесії тестування
-На рисунку 3.6 наведено діаграму станів (*UML State Machine Diagram*) проходження тесту користувачем у чаті Telegram.
+![Алгоритм спільного банку квізів, кешу SHA-256 та SM-2](diagrams/fig_3_4_quiz_sm2_flow.png)
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Idle: Користувач у чаті
-    Idle --> ChoosingTopic: Команда /quiz або кнопка меню
-    ChoosingTopic --> InQuiz: Вибір дисципліни
-    state InQuiz {
-        [*] --> ShowingQuestion: Генерація / Кеш
-        ShowingQuestion --> AnswerSelected: Натискання [A], [B], [C] або [D]
-        AnswerSelected --> ShowingFeedback: Редагування повідомлення (✅/❌, цитата)
-        ShowingFeedback --> ShowingQuestion: Наступне питання
-        ShowingFeedback --> QuizFinished: Останнє питання блоку
-    }
-    QuizFinished --> ShowingSummary: Підсумковий бал, рекомендація
-    ShowingSummary --> Idle: Повернення до головного меню
+flowchart TD
+    Req["Запит студента: Підготовка (предмет D, режим quick/focus/exam)"] --> Bank{"Готовий варіант є у QuizBankService?"}
+    Bank -->|ТАК| Filter["Фільтрація flagged-питань і вже пройдених"]
+    Filter --> Out["Миттєва видача 10/15/25 питань"]
+    Bank -->|НІ| Hash["SHA-256 хешування (дисципліна + контент + рівень)"]
+    Hash --> Cache{"Збіг у двошаровому кеші RAM / MariaDB?"}
+    Cache -->|HIT| Out
+    Cache -->|MISS| LLM["Виклик ШІ (Qwen/Gemma) + системний промпт<br/>(суворо за конспектом, без мета-питань)"]
+    LLM --> Zod{"Валідація схемою Zod\n(4 варіанти + sourceQuote)"}
+    Zod -->|Помилка| Retry["Автоматичний Retry або NLP fallback"]
+    Retry --> Save["Збереження в кеш і QuizBankService"]
+    Zod -->|Успіх| Save
+    Save --> Out
+    Out --> Practice["Проходження квізу / Картки SM-2 -> XP та ECTS"]
 ```
-*Рисунок 3.6 – Діаграма станів сесії інтерактивного тестування у Telegram-боті*
+*Рисунок 3.4 – Алгоритм функціонування спільного банку квізів, кешу SHA-256 та підсистеми SM-2*
 
-### 2. Обробка зворотного зв'язку (система 👍/👎)
-Кожне повідомлення з правильною відповіддю супроводжується двома inline-кнопками: `[👍 Зрозуміло]` та `[👎 Некоректне]`. При натисканні на кнопку `[👎 Некоректне]` обробник викликає метод:
-```typescript
-await QuestionFeedbackRepository.recordFeedback(questionId, userId, "dislike");
-```
-Якщо загальна кількість скарг від різних користувачів досягає 3, питання автоматично маркується як дефектне:
-```sql
-UPDATE quiz_questions SET is_flagged = 1 WHERE id = ?;
-```
-Це гарантує постійне самоочищення бази питань без необхідності ручної модерації викладачем.
+Важливим аспектом якості тестового банку є **фільтр контентних питань**: усі питання формуються суворо за змістом самої предметної області (визначення, формули, алгоритми, порівняння, приклади коду), а службові мета-питання («Хто викладач курсу?», «Скільки сторінок у методичці?») програмно відфільтровуються. Додатково кожне питання містить цитату першоджерела (`sourceQuote`), кнопку оцінювання 👍/👎 та автоматичне блокування після накопичення трьох скарг.
 
 ---
 
-## 3.9. Комплексне тестування та верифікація працездатності програмного забезпечення
+## 3.6. Клієнтський веб-інтерфейс PWA (4 вкладки), експорт в Anki та гейміфікація
 
-Тестування комплексу StudyFlow включало модульне, інтеграційне та системне тестування.
+Клієнтська частина (`frontend/index.html`, `frontend/css/styles.css`, `frontend/js/app.js`, `frontend/sw.js`) реалізована виключно засобами **HTML5, CSS3 та нативного JavaScript** без громіздких сторонніх фреймворків, що дозволило досягти мінімального розміру бандла і миттєвого рендерингу.
 
-### 1. Верифікація компілятора та статичний аналіз
-Запуск перевірки типів `npm run typecheck` підтвердив 100% відповідність коду правилам суворої типізації без використання явних чи неявних приведень до `any`.
+Після продуктового спрощення інтерфейс складається з чотирьох логічно завершених вкладок (адаптованих як під десктопну сегментовану панель, так і під нижню мобільну навігацію на екранах шириною до `390px`):
+1. **«📚 Предмети»:** картки дисциплін студента, автоматично відсортовані від найнижчого рейтингового балу до найвищого, із розбивкою за модулями (`М1`, `М2`), формою контролю, шкалою `ECTS` та віджетом найближчої пари з розкладу JetIQ (`🚀 Експрес-розминка`).
+2. **«📁 Матеріали»:** бібліотека лекцій і методичок з пошуком, фільтрацією, завантаженням власних файлів, 4-вкладковим модальним вікном перегляду («Конспект», «AI-Аналіз», «Квіз за темою», «JSON v2.0»).
+3. **«🎯 Квізи»:** режим тренувальних тестів (10 / 15 / 25 питань, таймер 45 с на питання, який автоматично ставиться на паузу поза сторінкою квізу, миттєве пояснення з цитатою лекції, шкала прогресу комбо) та інтерактивна колода **3D-флеш-карток SM-2** з кнопками оцінювання складності, режимом «Зубріння» (Cram) та експортом в **Anki (`.csv`/`.tsv` з UTF-8 BOM)**.
+4. **«📊 Журнал»:** KPI-метрики досвіду (XP, рівень, серія днів, середня точність), графік засвоєння за дисциплінами та фільтрована таблиця пройдених активностей, синхронізована між відкритими вкладками браузера через `BroadcastChannel`.
 
-### 2. Автоматизоване тестування генерації DOCX (`testDocxEndpoint.ts`)
-- **Негативний тест:** Відправка порожнього POST-запиту на `/api/reports/generate-docx`. Сервер коректно повертає HTTP 400 Bad Request із масивом відсутніх полів: `["discipline", "labNumber", "theme", "goal", "studentName", "groupName"]`.
-- **Позитивний тест:** Відправка повного валідного об'єкта. Сервер повертає потік даних розміром 10951 байт. Перевірка перших 4 байтів підтверджує валідну магічну сигнатуру файлу ZIP-архіву DOCX: `0x50 0x4B 0x03 0x04` (`PK\x03\x04`).
+---
 
-### 3. Автоматизоване тестування нових функцій Спринту 2 (`testNewFeatures.ts`)
-- **Тест ШІ-автозвіту:** Генерація чернетки звіту з теми «Дослідження методів автентифікації у веб-застосунках». Перевірено наявність 4 обов'язкових розділів та маркерів `[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ]`.
-- **Тест кешування:** Перший запит фіксує статус `[AI Cache] MISS`, запис зберігається в MariaDB. Другий ідентичний запит повертає статус `[AI Cache] HIT` за 28 мс.
-- **Тест квот:** 21-й запит того самого користувача за поточну добу повертає HTTP 429 Too Many Requests із поясненням українською мовою.
+## 3.7. Модуль інтерактивного Telegram-бота та захищена панель адміністратора
 
-Результати всіх тестів підтвердили відповідність розробленої системи критеріям приймання (*Acceptance Criteria*) обох спринтів.
+### Інтерактивний Telegram-бот (`backend/src/bot/telegramBot.ts`)
+Бот побудовано на типізованій бібліотеці `grammY` із постійною клавіатурою та inline-інтерфейсом:
+- команди `/start`, `/help`, `/courses`, `/deadlines`;
+- `/quiz [тема]` — покрокове тестування безпосередньо в месенджері з кнопками `[A]–[D]` та миттєвим розбором і оцінкою 👍/👎;
+- `/cards [тема]` та `/anki [тема]` — повторення флеш-карток і відправка готового файлу Anki CSV у чат.
+
+### Панель адміністратора (`#/admin`)
+Закритий контур керування системою захищено окремою сесією адміністратора (`AdminService`). Перевірка логіна й пароля зі змінних середовища `.env` виконується криптографічно безпечним порівнянням `crypto.timingSafeEqual` над SHA-256 дайджестами з обмеженням частоти спроб (блокування IP на 5 хвилин після 6 невдалих входів). Панель надає 8 живих KPI-показників (аптайм, кількість API-запитів і середня затримка, активні сесії, пройдені квізи, експорти в Anki, кількість матеріалів, JSON-компіляції), журнал аудиту API-подій у реальному часі та інструменти адміністрування бази знань і скидання кешу.

@@ -1,0 +1,22 @@
+name: Keep Render Backend Warm
+
+on:
+  schedule:
+    - cron: '*/14 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping StudyFlow Render API health endpoint
+        env:
+          API_URL: ${{ vars.STUDYFLOW_API_URL }}
+        run: |
+          RAW_URL="${API_URL:-https://studyflow-api-linw.onrender.com}"
+          URL="${RAW_URL%/}/api/health"
+          echo "Pinging ${URL}..."
+          STATUS=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 60 "${URL}" || echo "000")
+          echo "HTTP Status: ${STATUS}"
+          cat /tmp/health.json || true
+          test "${STATUS}" = "200"
