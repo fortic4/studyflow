@@ -44,7 +44,11 @@ let API_BASE_URL = (() => {
 
   if (isStaticHost) {
     const saved = normalizeApiUrl(localStorage.getItem('studyflow_api_url'));
-    if (saved) return saved;
+    if (saved === 'https://studyflow-api.onrender.com') {
+      localStorage.removeItem('studyflow_api_url');
+    } else if (saved) {
+      return saved;
+    }
     const configured = normalizeApiUrl(window.STUDYFLOW_CONFIG && window.STUDYFLOW_CONFIG.apiBaseUrl);
     return configured || 'https://studyflow-api-linw.onrender.com';
   }
@@ -806,8 +810,16 @@ window.addEventListener('storage', (e) => {
 
 function getSavedAccountsList() {
   try {
+    const tok = localStorage.getItem('studyflow_session_token') || '';
+    if (tok.startsWith('sf_local_')) {
+      localStorage.removeItem('studyflow_session_token');
+      localStorage.removeItem('studyflow_logged_in');
+      localStorage.removeItem('studyflow_user');
+    }
     const raw = JSON.parse(localStorage.getItem('studyflow_saved_accounts_v1') || '[]');
-    return Array.isArray(raw) ? raw.filter((a) => a && a.authMethod !== 'google') : [];
+    return Array.isArray(raw)
+      ? raw.filter((a) => a && a.authMethod !== 'google' && !String(a.displayName || '').startsWith('Студент ВНТУ ('))
+      : [];
   } catch {
     return [];
   }
