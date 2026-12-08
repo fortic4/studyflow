@@ -211,12 +211,18 @@ export class JetiqAuthService {
       // 1. Authenticate and get session
       const session: JetIQStudentSession = await JetIQApiService.loginToJetIQ(login, password);
 
-      // 2. Fetch disciplines with scores
-      const disciplines: JetIQDisciplineWithScore[] =
-        await JetIQApiService.getDisciplinesWithScores(session.sessionToken);
+      // 2. Fetch disciplines with scores (do not discard a valid session if journal query fails)
+      let disciplines: JetIQDisciplineWithScore[] = [];
+      try {
+        disciplines = await JetIQApiService.getDisciplinesWithScores(session.sessionToken);
+      } catch (journErr: unknown) {
+        console.warn(
+          `[JetiqAuthService] Journal fetch warning for ${session.displayName}: ${journErr instanceof Error ? journErr.message : String(journErr)}`
+        );
+      }
 
       // 3. Map to our internal types
-      const mappedDisciplines: StudentDisciplineInfo[] = disciplines.map((d, idx) => ({
+      const mappedDisciplines: StudentDisciplineInfo[] = disciplines.map((d) => ({
         id: `disc_jetiq_${d.cardId}`,
         jetiqId: String(d.cardId),
         title: d.subject,
@@ -261,6 +267,7 @@ export class JetiqAuthService {
         photoUrl: session.photoUrl,
         email: session.email,
         isRealAuth: true,
+        authMethod: "jetiq_password",
         disciplines: mappedDisciplines,
       };
 

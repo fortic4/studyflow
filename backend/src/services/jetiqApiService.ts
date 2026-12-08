@@ -76,6 +76,7 @@ export interface JetIQJournalView {
 
 export interface JetIQStudentSession {
   sessionToken: string;
+  phpSessionId?: string;
   studentId: string;
   displayName: string;
   login: string;
@@ -121,6 +122,8 @@ export class JetIQApiService {
 
   /** Active session per student login (server-side only, never exposed to client) */
   private static activeSessions: Map<string, JetIQStudentSession> = new Map();
+  /** Maps sessionToken -> PHPSESSID cookie from JetIQ Set-Cookie when they differ */
+  private static phpSessionByToken: Map<string, string> = new Map();
 
   // ── Authentication ──────────────────────────────────────────────────────────
 
@@ -176,10 +179,12 @@ export class JetIQApiService {
 
       const setCookie = response.headers.get("set-cookie") || "";
       const phpSessMatch = setCookie.match(/PHPSESSID=([^;]+)/i);
-      const effectiveSession = phpSessMatch ? phpSessMatch[1] : (raw.session || raw.iq_sid);
+      const phpSessionId = phpSessMatch ? phpSessMatch[1] : undefined;
+      const effectiveSession = raw.session || raw.iq_sid || phpSessionId || "";
 
       const session: JetIQStudentSession = {
         sessionToken: effectiveSession,
+        phpSessionId,
         studentId: raw.id,
         displayName: raw.u_name,
         login: raw.u_login,
@@ -205,6 +210,9 @@ export class JetIQApiService {
       };
 
       // Store session server-side keyed strictly to this student (password is NOT stored)
+      if (phpSessionId && effectiveSession) {
+        this.phpSessionByToken.set(effectiveSession, phpSessionId);
+      }
       this.activeSessions.set(session.studentId, session);
       this.activeSessions.set(`usr_jetiq_${session.studentId}`, session);
       this.activeSessions.set(login.trim().toLowerCase(), session);
@@ -241,12 +249,13 @@ export class JetIQApiService {
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
 
     try {
+      const cookieSess = this.phpSessionByToken.get(sessionToken) || sessionToken;
       const response = await fetch(url, {
         method: "GET",
         headers: {
           "User-Agent": "StudyFlow-VNTU/1.0",
           "Accept": "application/json",
-          "Cookie": `PHPSESSID=${sessionToken}`,
+          "Cookie": `PHPSESSID=${cookieSess}`,
         },
         signal: controller.signal,
       });
@@ -292,12 +301,13 @@ export class JetIQApiService {
     const timeout = setTimeout(() => controller.abort(), this.TIMEOUT_MS);
 
     try {
+      const cookieSess = this.phpSessionByToken.get(sessionToken) || sessionToken;
       const response = await fetch(url, {
         method: "GET",
         headers: {
           "User-Agent": "StudyFlow-VNTU/1.0",
           "Accept": "application/json",
-          "Cookie": `PHPSESSID=${sessionToken}`,
+          "Cookie": `PHPSESSID=${cookieSess}`,
         },
         signal: controller.signal,
       });
@@ -431,6 +441,9 @@ export class JetIQApiService {
     if (sess?.login) {
       this.activeSessions.delete(sess.login.trim().toLowerCase());
     }
+    if (sess?.sessionToken) {
+      this.phpSessionByToken.delete(sess.sessionToken);
+    }
     console.log(`[JetIQ API] 🚪 Session cleared for student ${studentId}`);
   }
 
@@ -486,7 +499,8 @@ export class JetIQApiService {
         Referer: "https://iq.vntu.edu.ua/",
       };
       if (ownerSessionToken) {
-        headers.Cookie = `PHPSESSID=${ownerSessionToken}`;
+        const cookieSess = this.phpSessionByToken.get(ownerSessionToken) || ownerSessionToken;
+        headers.Cookie = `PHPSESSID=${cookieSess}`;
       }
 
       const response = await fetch(url, {

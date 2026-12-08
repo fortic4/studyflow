@@ -48,8 +48,6 @@ export class AdminService {
     totalLatencyMs: 0,
     quizzesSubmitted: 0,
     flashcardSessions: 0,
-    reportsDocxGenerated: 0,
-    reportsPdfGenerated: 0,
     ankiExports: 0,
     jsonCompilations: 0,
     materialsUploaded: 0,
@@ -190,8 +188,6 @@ export class AdminService {
     // Domain-specific counters
     if (params.path === "/api/quiz/submit" && params.status < 400) this.metrics.quizzesSubmitted += 1;
     if (params.path === "/api/cards/session-finish" && params.status < 400) this.metrics.flashcardSessions += 1;
-    if (params.path === "/api/reports/generate-docx" && params.status < 400) this.metrics.reportsDocxGenerated += 1;
-    if (params.path === "/api/reports/generate-pdf" && params.status < 400) this.metrics.reportsPdfGenerated += 1;
     if (params.path.includes("export-anki") && params.status < 400) this.metrics.ankiExports += 1;
     if ((params.path.endsWith("/json") || params.path.includes("compile-json")) && params.status < 400) {
       this.metrics.jsonCompilations += 1;
@@ -203,15 +199,13 @@ export class AdminService {
       const cat: AdminAuditEvent["category"] =
         params.path.includes("/auth/")
           ? "auth"
-          : params.path.includes("/reports/")
-            ? "report"
-            : params.path.includes("/materials")
-              ? "material"
-              : params.path.includes("/admin/")
-                ? "admin"
-                : params.path.includes("/quiz") || params.path.includes("/subjects") || params.path.includes("/prep")
-                  ? "quiz"
-                  : "api";
+          : params.path.includes("/materials")
+            ? "material"
+            : params.path.includes("/admin/")
+              ? "admin"
+              : params.path.includes("/quiz") || params.path.includes("/subjects") || params.path.includes("/prep")
+                ? "quiz"
+                : "api";
 
       this.recordEvent({
         category: cat,

@@ -1,6 +1,5 @@
 import { Bot, InlineKeyboard, Keyboard, InputFile } from "grammy";
 import { AiService } from "../services/aiService";
-import { buildLabReportDocxBuffer } from "../services/docxService";
 import { JetiqRepository } from "../repositories/jetiqRepository";
 import { KnowledgeBaseRepository } from "../repositories/knowledgeBaseRepository";
 import { QuestionFeedbackRepository } from "../repositories/questionFeedbackRepository";
@@ -47,9 +46,9 @@ const cardSessions = new Map<number, UserCardSession>();
  */
 export const getMainReplyKeyboard = (): Keyboard => {
   return new Keyboard()
-    .text("📝 Звіт до лаби (.docx)").text("🧠 Тест (Quiz)").row()
-    .text("🗂️ Флеш-картки").text("📚 Дисципліни ВНТУ").row()
-    .text("🎯 Вибрати тему").text("ℹ️ Допомога")
+    .text("🧠 Тест (Quiz)").text("🗂️ Флеш-картки").row()
+    .text("📚 Дисципліни ВНТУ").text("🎯 Вибрати тему").row()
+    .text("ℹ️ Допомога")
     .resized()
     .persistent();
 };
@@ -100,13 +99,10 @@ const setupBotHandlers = (bot: Bot): void => {
       `👋 Привіт, ${ctx.from?.first_name || "студенте"}!\n\n` +
       `Я офіційний Telegram-бот **StudyFlow** для студентів ВНТУ 🎓\n\n` +
       `⚡ **Мої ключові можливості:**\n` +
-      `1️⃣ **Швидкі звіти до лаб:** генерація файлу **.docx** за стандартами ВНТУ прямо у цей чат.\n` +
-      `2️⃣ **Підготовка до екзаменів:** інтерактивні тести з **випливаючими поясненнями (Alerts)** та флеш-картки на базі конспектів викладачів.\n\n` +
+      `1️⃣ **Підготовка до екзаменів:** інтерактивні тести з **випливаючими поясненнями (Alerts)** та флеш-картки на базі конспектів викладачів.\n\n` +
       `Скористайтеся кнопками меню знизу або швидкими діями нижче:`;
 
     const inlineKeyboard = new InlineKeyboard()
-      .text("📝 Створити звіт (.docx)", "action_report_menu")
-      .row()
       .text("🧠 Пройти тест (Quiz)", "action_quiz_menu")
       .text("🗂️ Флеш-картки", "action_cards_menu")
       .row()
@@ -127,7 +123,6 @@ const setupBotHandlers = (bot: Bot): void => {
   bot.command("help", async (ctx) => {
     const helpText =
       `ℹ️ **Команди та можливості StudyFlow Bot:**\n\n` +
-      `• 📝 **Звіти до лаб:** натисніть «Створити звіт (.docx)» або введіть \`/report [номер] [предмет]\` — бот сформує титулку та звіт за стандартами ВНТУ.\n` +
       `• 🧠 **Тести з випливаючими відповідями:** \`/quiz [тема]\` — при натисканні відповіді з'явиться спливаюче вікно з поясненням і правильним варіантом.\n` +
       `• 🗂️ **Інтерактивні картки:** \`/cards [тема]\` — переглядайте картки з випливаючими відповідями та перегортанням.\n` +
       `• 📥 **Експорт у Anki (CSV):** \`/anki [тема]\` — отримайте файл CSV із картками для імпорту в додаток Anki.\n` +
@@ -141,10 +136,6 @@ const setupBotHandlers = (bot: Bot): void => {
   });
 
   // Text message handlers for bottom Reply Keyboard
-  bot.hears("📝 Звіт до лаби (.docx)", async (ctx) => {
-    await showReportMenu(ctx);
-  });
-
   bot.hears("🧠 Тест (Quiz)", async (ctx) => {
     await showQuizMenu(ctx);
   });
@@ -166,117 +157,9 @@ const setupBotHandlers = (bot: Bot): void => {
       `🎓 **StudyFlow ВНТУ — Швидкий помічник у навчанні**\n\n` +
       `Оберіть необхідну дію на панелі або напишіть тему, наприклад:\n` +
       `• \`/quiz Бази даних\`\n` +
-      `• \`/cards Комп'ютерні мережі\`\n` +
-      `• \`/report 2 Об'єктно-орієнтоване програмування\``,
+      `• \`/cards Комп'ютерні мережі\``,
       { reply_markup: getMainReplyKeyboard() }
     );
-  });
-
-  // Report menu with lab number and discipline selection
-  const showReportMenu = async (ctx: any) => {
-    const kb = new InlineKeyboard()
-      .text("Лабораторна №1", "gen_report_1").text("Лабораторна №2", "gen_report_2").row()
-      .text("Лабораторна №3", "gen_report_3").text("Лабораторна №4", "gen_report_4").row()
-      .text("⚙️ Звіт за власною темою...", "report_custom_hint");
-
-    await ctx.reply("📝 **Оберіть номер лабораторної роботи для генерації звіту (.docx):**", {
-      reply_markup: kb,
-      parse_mode: "Markdown",
-    });
-  };
-
-  bot.callbackQuery("action_report_menu", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await showReportMenu(ctx);
-  });
-
-  bot.callbackQuery("action_report", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    await handleReportGeneration(ctx, 1);
-  });
-
-  bot.callbackQuery(/^gen_report_(\d+)$/, async (ctx) => {
-    try {
-      await ctx.answerCallbackQuery({ text: "Генерую DOCX звіт...", show_alert: false });
-    } catch {
-      // Callback might expire if server restarted
-    }
-    const labNum = parseInt(ctx.match[1], 10) || 1;
-    await handleReportGeneration(ctx, labNum);
-  });
-
-  bot.callbackQuery("report_custom_hint", async (ctx) => {
-    await ctx.answerCallbackQuery({
-      text: "💡 Напишіть команду: /report [номер_лаби] [назва_предмету]\nНаприклад: /report 2 Бази даних",
-      show_alert: true,
-    });
-  });
-
-  // /report command
-  const handleReportGeneration = async (ctx: any, labNumber: number = 1, discipline: string = "Технології розробки ПЗ") => {
-    await ctx.reply(`⏳ Формую звіт до **Лабораторної роботи №${labNumber}** (${discipline}) за стандартами ВНТУ...`);
-
-    try {
-      const studentName = ctx.from?.first_name ? `${ctx.from.first_name} ${ctx.from.last_name || ""}`.trim() : "Студент ВНТУ";
-      const theme = `Дослідження та практичне застосування технологій курсу "${discipline}"`;
-      const goal = `Оволодіти практичними навичками розробки та закріпити теоретичні відомості на прикладі виконання лабораторної роботи №${labNumber}.`;
-
-      const buffer = await buildLabReportDocxBuffer({
-        discipline,
-        labNumber,
-        theme,
-        variant: 5,
-        goal,
-        studentName,
-        groupName: "1КН-22б",
-        faculty: "Факультет інтелектуальних інформаційних технологій та автоматизації",
-        department: "Кафедра АІІТ",
-        teacherTitle: "к.т.н., доц. кафедри АІІТ",
-        teacherName: "Софина О.Ю.",
-        reportContent:
-          "Завдання 1.\n" +
-          "Дослідження та налаштування програмного середовища для виконання завдань лабораторної роботи. " +
-          "Створено новий модуль програми та оголошено необхідні структури даних для збереження результатів обчислень (рис. 1).\n\n" +
-          "Рисунок 1 – Результат виконання програмного коду\n\n" +
-          "Завдання 2.\n" +
-          "Реалізація практичної частини індивідуального завдання згідно з варіантом. " +
-          "Проведено верифікацію та контрольне тестування розроблених алгоритмів. " +
-          "Програма виконалася без помилок і правильно опрацювала всі вхідні тестові дані.",
-        conclusion:
-          `Виконуючи дану лабораторну роботу №${labNumber}, було практично засвоєно теоретичний матеріал з дисципліни "${discipline}", ` +
-          `закріплено навички розробки, налагодження та аналізу результатів. Мету лабораторної роботи досягнуто.`,
-      });
-
-      const filename = `Звіт_Лаб${labNumber}_${discipline.replace(/\s+/g, "_")}.docx`;
-
-      await ctx.replyWithDocument(new InputFile(buffer, filename), {
-        caption:
-          `✅ **Ваш звіт до лабораторної роботи №${labNumber} готовий!**\n\n` +
-          `📄 Дисципліна: *${discipline}*\n` +
-          `👤 Студент: *${studentName}*\n\n` +
-          `Формат: **Microsoft Word (.docx)** (стандарт ВНТУ).`,
-        parse_mode: "Markdown",
-      });
-    } catch (error: any) {
-      console.error("[Telegram Bot Report Error]", error);
-      await ctx.reply(`❌ Помилка генерації звіту: ${error.message || "Невідома помилка"}`);
-    }
-  };
-
-  bot.command("report", async (ctx) => {
-    const raw = ctx.message?.text?.replace(/^\/report\s*/, "").trim();
-    if (!raw) {
-      await showReportMenu(ctx);
-      return;
-    }
-    const match = raw.match(/^(\d+)\s*(.*)$/);
-    if (match) {
-      const num = parseInt(match[1], 10);
-      const disc = match[2]?.trim() || "Технології розробки ПЗ";
-      await handleReportGeneration(ctx, num, disc);
-    } else {
-      await handleReportGeneration(ctx, 1, raw);
-    }
   });
 
   // Courses list
@@ -980,7 +863,7 @@ const setupBotHandlers = (bot: Bot): void => {
       `📝 Лабораторних робіт: **${result.labsCount}**\n` +
       `📖 Конспектів лекцій: **${result.lecturesCount}**\n` +
       `📊 Презентацій/файлів: **${result.presentationsCount}**\n\n` +
-      `Тепер ШІ має повний навчальний контекст викладачів для генерації точних звітів та тестів! /quiz або /report`,
+      `Тепер ШІ має повний навчальний контекст викладачів для генерації точних звітів та тестів! /quiz або /cards`,
       { parse_mode: "Markdown" }
     );
   });

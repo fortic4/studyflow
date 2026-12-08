@@ -154,19 +154,23 @@ body {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 
-.status-online {
-  background-color: var(--color-success);
-  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2);
+.status-online,
+.status-ok {
+  background-color: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
 }
 
 .status-offline {
-  background-color: var(--color-error);
+  background-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
 }
 
 .status-unknown {
-  background-color: var(--color-warning);
+  background-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
 }
 
 /* Main Content */
@@ -4194,7 +4198,7 @@ body {
 }
 
 [data-theme="dark"] .header .nav-btn-schedule,
-[data-theme="dark"] .header .btn-logout,
+[data-theme="dark"] .btn-logout,
 [data-theme="dark"] .header .status-indicator {
   background: #1e293b !important;
   color: #e2e8f0 !important;
@@ -5298,185 +5302,76 @@ body {
 }
 
 /* ==========================================================================
-   VNTU Lab Report Studio & Live A4 Title Preview + Results Analytics Chart
+   4-Tab Mobile Bottom Bar, Polished Subject Cards & Results Analytics
    ========================================================================== */
 .mobile-bottom-nav {
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
 }
 
-.lab-report-studio-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.9fr);
-  gap: 1.5rem;
-  align-items: start;
-}
-
-.lab-report-form-card {
+.subject-card {
   display: flex;
   flex-direction: column;
-  gap: 0.95rem;
-  padding: 1.4rem 1.5rem;
-}
-
-.report-form-section-title {
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: var(--color-primary);
-}
-
-.report-form-section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
-.report-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-
-.report-grid-3 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.85rem;
-}
-
-.report-divider {
-  border: none;
-  border-top: 1px dashed var(--color-border);
-  margin: 0.25rem 0;
-}
-
-.rep-dropzone {
-  border: 2px dashed var(--color-primary-border);
-  border-radius: var(--radius-md);
-  padding: 1.05rem;
-  text-align: center;
-  background: var(--color-primary-light);
-  color: var(--color-text-main);
-  cursor: pointer;
-  transition: border-color 0.2s ease, transform 0.15s ease;
-}
-
-.rep-dropzone:hover,
-.rep-dropzone:focus {
-  border-color: var(--color-primary);
-  outline: none;
-}
-
-.rep-attachments-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  margin-top: 0.65rem;
-}
-
-.rep-attachment-item {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-.rep-attachment-thumb {
-  width: 56px;
-  height: 42px;
-  object-fit: cover;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
-  flex-shrink: 0;
-}
-
-.rep-attachment-caption {
-  flex: 1;
+  height: 100%;
   min-width: 0;
 }
 
-.report-export-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  flex-wrap: wrap;
-  padding-top: 0.4rem;
-}
-
-.preview-sticky-box {
-  position: sticky;
-  top: 5.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.preview-header-bar {
+.subject-modules-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 0.86rem;
-  color: var(--color-text-main);
-}
-
-.vntu-a4-sheet {
-  background: #ffffff;
-  color: #111827;
-  border: 1px solid #cbd5e1;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.55rem;
+  background: var(--color-surface-subtle, #f8fafc);
+  border: 1px solid var(--color-border);
+  padding: 0.35rem 0.6rem;
   border-radius: 8px;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
-  padding: 1.6rem 1.25rem 1.4rem 1.85rem;
-  font-family: "Times New Roman", Georgia, serif;
-  min-height: 470px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  line-height: 1.38;
-  font-size: 0.88rem;
 }
 
-.a4-top-ministry {
-  text-align: center;
-  font-size: 0.84rem;
+[data-theme="dark"] .subject-modules-row {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: #334155;
+  color: #cbd5e1;
 }
 
-.a4-center-block {
-  text-align: center;
-  margin: 1.8rem 0;
+.subject-actions-row {
+  margin-top: auto !important;
+  padding-top: 0.45rem;
 }
 
-.a4-lab-num {
-  font-weight: 700;
-  font-size: 1.05rem;
-  margin-bottom: 0.35rem;
-  text-transform: uppercase;
+.login-api-status-hint {
+  margin-top: 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  padding: 0.4rem 0.7rem;
+  border-radius: 8px;
+  background: var(--color-surface-subtle, #f8fafc);
+  border: 1px solid var(--color-border);
 }
 
-.a4-disc,
-.a4-theme {
-  margin-bottom: 0.25rem;
+.login-api-status-hint.is-online {
+  color: #15803d;
+  background: rgba(34, 197, 94, 0.08);
+  border-color: rgba(34, 197, 94, 0.25);
 }
 
-.a4-variant {
-  margin-top: 0.35rem;
-  font-style: italic;
+.login-api-status-hint.is-waking {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(245, 158, 11, 0.28);
 }
 
-.a4-signatures-block {
-  margin-left: auto;
-  width: 66%;
-  text-align: left;
-  font-size: 0.84rem;
+.login-api-status-hint.is-offline {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.25);
 }
 
-.a4-bottom-city {
-  text-align: center;
-  margin-top: 1.6rem;
-  font-size: 0.85rem;
-}
+[data-theme="dark"] .login-api-status-hint.is-online { color: #86efac; }
+[data-theme="dark"] .login-api-status-hint.is-waking { color: #fcd34d; }
+[data-theme="dark"] .login-api-status-hint.is-offline { color: #fca5a5; }
 
 /* Results KPI & Mastery Chart */
 .results-kpi-grid {
@@ -5606,12 +5501,6 @@ body {
 }
 
 @media (max-width: 960px) {
-  .lab-report-studio-grid {
-    grid-template-columns: 1fr;
-  }
-  .preview-sticky-box {
-    position: static;
-  }
   .results-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -5896,23 +5785,34 @@ body:not(.is-authenticated) .nav-primary-links {
   min-width: 0;
 }
 
-@media (max-width: 1600px) {
+@media (max-width: 1320px) {
   .header .student-pill .streak-badge,
-  .header .student-pill .badge-tag,
-  .header #backend-status .status-text {
+  .header .student-pill .badge-tag {
     display: none !important;
   }
   .header .student-pill .student-name {
-    max-width: 102px !important;
+    max-width: 128px !important;
   }
   .header .nav-primary-links .nav-link {
-    padding: 0.36rem 0.52rem !important;
-    font-size: 0.81rem !important;
+    padding: 0.36rem 0.58rem !important;
+    font-size: 0.82rem !important;
   }
   .header .nav-btn-schedule,
   .header .btn-logout {
-    padding: 0.34rem 0.56rem !important;
-    font-size: 0.81rem !important;
+    padding: 0.34rem 0.58rem !important;
+    font-size: 0.82rem !important;
+  }
+}
+
+@media (max-width: 1080px) {
+  .header #backend-status {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .header #backend-status .status-text {
+    display: none !important;
   }
 }
 

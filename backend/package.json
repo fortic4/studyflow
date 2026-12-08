@@ -9,7 +9,6 @@
     "dev": "tsx watch src/index.ts",
     "migrate": "tsx src/db/migrate.ts",
     "test:db": "tsx src/scripts/testConnection.ts",
-    "test:docx": "tsx src/scripts/testDocxEndpoint.ts",
     "test:jetiq": "tsx src/scripts/testJetiqCache.ts",
     "test:kb": "tsx src/scripts/testKnowledgeBase.ts",
     "test:ai": "tsx src/scripts/testAiService.ts",

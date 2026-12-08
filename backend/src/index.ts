@@ -16,8 +16,6 @@ import {
   setSessionCookie,
 } from "./utils/http";
 import { AiService, AiRateLimitError, AiServiceError } from "./services/aiService";
-import { buildLabReportDocxBuffer } from "./services/docxService";
-import { buildLabReportPdfBuffer } from "./services/pdfService";
 import { AnkiService } from "./services/ankiService";
 import { QuestionFeedbackRepository } from "./repositories/questionFeedbackRepository";
 import { JetiqRepository } from "./repositories/jetiqRepository";
@@ -208,7 +206,6 @@ export const createServer = () => {
             "GET  /api/courses/:id/lectures",
             "GET  /api/courses/:id/presentations",
             "GET  /api/courses/:id/ai-context",
-            "POST /api/reports/generate-docx",
             "POST /api/prep/quiz",
             "POST /api/prep/flashcards",
             "GET  /api/prep/cards/:courseId/export-anki-csv",
@@ -316,200 +313,7 @@ export const createServer = () => {
         return;
       }
 
-      // TASK-S1-02: Lab Report DOCX generation endpoint
-      if (method === "POST" && cleanUrl === "/api/reports/generate-docx") {
-        const body = await parseJsonBody<Record<string, unknown>>(req);
-
-        // Required fields validation
-        const missingFields: string[] = [];
-        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
-          missingFields.push("discipline");
-        }
-        const parsedLabNumber = Number(body.labNumber);
-        if (body.labNumber === undefined || Number.isNaN(parsedLabNumber) || parsedLabNumber < 1) {
-          missingFields.push("labNumber");
-        }
-        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
-          missingFields.push("theme");
-        }
-        if (!body.goal || typeof body.goal !== "string" || !body.goal.trim()) {
-          missingFields.push("goal");
-        }
-        if (!body.studentName || typeof body.studentName !== "string" || !body.studentName.trim()) {
-          missingFields.push("studentName");
-        }
-        if (!body.groupName || typeof body.groupName !== "string" || !body.groupName.trim()) {
-          missingFields.push("groupName");
-        }
-
-        if (missingFields.length > 0) {
-          sendJsonResponse(res, 400, {
-            error: "Bad Request",
-            message: "Помилка валідації: відсутні або некоректні обов'язкові поля",
-            missingFields,
-          });
-          return;
-        }
-
-        try {
-          const labNum = Math.floor(parsedLabNumber);
-          const buffer = await buildLabReportDocxBuffer({
-            discipline: (body.discipline as string).trim(),
-            labNumber: labNum,
-            theme: (body.theme as string).trim(),
-            goal: (body.goal as string).trim(),
-            studentName: (body.studentName as string).trim(),
-            groupName: (body.groupName as string).trim(),
-            ministry: typeof body.ministry === "string" ? body.ministry : undefined,
-            universityName: typeof body.universityName === "string" ? body.universityName : undefined,
-            faculty: typeof body.faculty === "string" ? body.faculty : undefined,
-            department: typeof body.department === "string" ? body.department : undefined,
-            variant: body.variant !== undefined ? String(body.variant) : undefined,
-            studentRole: typeof body.studentRole === "string" ? body.studentRole : undefined,
-            studentGender: body.studentGender === "female" || body.studentGender === "male" ? body.studentGender : undefined,
-            teacherTitle: typeof body.teacherTitle === "string" ? body.teacherTitle : undefined,
-            teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
-            cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
-            reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
-            controlQuestions: typeof body.controlQuestions === "string" ? body.controlQuestions : undefined,
-            conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
-            attachments: Array.isArray(body.attachments) ? (body.attachments as any) : undefined,
-          });
-
-          const filename = `report-lab${labNum}.docx`;
-          const docAccount = JetiqAuthService.resolveAccount(reqSessionToken);
-          AccountStateService.recordResultAndXp(docAccount, {
-            xpDelta: 45,
-            resultRecord: {
-              id: `rep_${Date.now().toString().slice(-4)}`,
-              studentId: docAccount.accountId,
-              date: new Date().toISOString().slice(0, 16).replace("T", " "),
-              subjectTitle: (body.discipline as string).trim(),
-              quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.DOCX)`,
-              score: 1,
-              total: 1,
-              percentage: 100,
-              xpEarned: 45,
-              status: "passed",
-            },
-          });
-          setCorsHeaders(res, req);
-          res.writeHead(200, {
-            "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "Content-Disposition": `attachment; filename="${filename}"`,
-            "Content-Length": buffer.length,
-          });
-          res.end(buffer);
-          return;
-        } catch (docxErr: unknown) {
-          const errMessage = docxErr instanceof Error ? docxErr.message : "Document generation error";
-          console.error(`[DOCX Generation Error] ${errMessage}`);
-          sendJsonResponse(res, 500, {
-            error: "Internal Server Error",
-            message: `Не вдалося згенерувати DOCX документ: ${errMessage}`,
-          });
-          return;
-        }
-      }
-
       
-      // TASK-S2-05: Lab Report PDF generation endpoint
-      if (method === "POST" && cleanUrl === "/api/reports/generate-pdf") {
-        const body = await parseJsonBody<Record<string, unknown>>(req);
-
-        // Required fields validation
-        const missingFields: string[] = [];
-        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
-          missingFields.push("discipline");
-        }
-        const parsedLabNumber = Number(body.labNumber);
-        if (body.labNumber === undefined || Number.isNaN(parsedLabNumber) || parsedLabNumber < 1) {
-          missingFields.push("labNumber");
-        }
-        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
-          missingFields.push("theme");
-        }
-        if (!body.goal || typeof body.goal !== "string" || !body.goal.trim()) {
-          missingFields.push("goal");
-        }
-        if (!body.studentName || typeof body.studentName !== "string" || !body.studentName.trim()) {
-          missingFields.push("studentName");
-        }
-        if (!body.groupName || typeof body.groupName !== "string" || !body.groupName.trim()) {
-          missingFields.push("groupName");
-        }
-
-        if (missingFields.length > 0) {
-          sendJsonResponse(res, 400, {
-            error: "Bad Request",
-            message: "Помилка валідації: відсутні або некоректні обов'язкові поля",
-            missingFields,
-          });
-          return;
-        }
-
-        try {
-          const labNum = Math.floor(parsedLabNumber);
-          const buffer = await buildLabReportPdfBuffer({
-            discipline: (body.discipline as string).trim(),
-            labNumber: labNum,
-            theme: (body.theme as string).trim(),
-            goal: (body.goal as string).trim(),
-            studentName: (body.studentName as string).trim(),
-            groupName: (body.groupName as string).trim(),
-            ministry: typeof body.ministry === "string" ? body.ministry : undefined,
-            universityName: typeof body.universityName === "string" ? body.universityName : undefined,
-            faculty: typeof body.faculty === "string" ? body.faculty : undefined,
-            department: typeof body.department === "string" ? body.department : undefined,
-            variant: body.variant !== undefined ? String(body.variant) : undefined,
-            studentRole: typeof body.studentRole === "string" ? body.studentRole : undefined,
-            studentGender: body.studentGender === "female" || body.studentGender === "male" ? body.studentGender : undefined,
-            teacherTitle: typeof body.teacherTitle === "string" ? body.teacherTitle : undefined,
-            teacherName: typeof body.teacherName === "string" ? body.teacherName : undefined,
-            cityAndYear: typeof body.cityAndYear === "string" ? body.cityAndYear : undefined,
-            reportContent: typeof body.reportContent === "string" ? body.reportContent : undefined,
-            controlQuestions: typeof body.controlQuestions === "string" ? body.controlQuestions : undefined,
-            conclusion: typeof body.conclusion === "string" ? body.conclusion : undefined,
-            attachments: Array.isArray(body.attachments)
-              ? (body.attachments as Array<{ caption: string; dataBase64: string }>)
-              : undefined,
-          });
-
-          const pdfAccount = JetiqAuthService.resolveAccount(reqSessionToken);
-          AccountStateService.recordResultAndXp(pdfAccount, {
-            xpDelta: 45,
-            resultRecord: {
-              id: `pdf_${Date.now().toString().slice(-4)}`,
-              studentId: pdfAccount.accountId,
-              date: new Date().toISOString().slice(0, 16).replace("T", " "),
-              subjectTitle: (body.discipline as string).trim(),
-              quizTitle: `Звіт ЛР №${labNum}: ${(body.theme as string).trim().slice(0, 48)} (.PDF)`,
-              score: 1,
-              total: 1,
-              percentage: 100,
-              xpEarned: 45,
-              status: "passed",
-            },
-          });
-          setCorsHeaders(res, req);
-          res.writeHead(200, {
-            "Content-Type": "application/pdf",
-            "Content-Disposition": 'attachment; filename="report-lab' + labNum + '.pdf"',
-            "Content-Length": buffer.length,
-          });
-          res.end(buffer);
-          return;
-        } catch (error: unknown) {
-          const errMessage = error instanceof Error ? error.message : "Unknown error";
-          console.error('[PDF Generation Error]', errMessage);
-          sendJsonResponse(res, 500, {
-            error: "Internal Server Error",
-            message: 'Не вдалося згенерувати PDF документ: ' + errMessage,
-          });
-          return;
-        }
-      }
-
       // TASK-S1-03: Quiz questions generation endpoint via Qwen AI
       if (method === "POST" && cleanUrl === "/api/prep/quiz") {
         const body = await parseJsonBody<{ topic?: unknown; count?: unknown }>(req);
@@ -910,75 +714,6 @@ export const createServer = () => {
         const status = jetiqClient.getProviderStatus();
         sendJsonResponse(res, 200, status);
         return;
-      }
-
-      // TASK-S2-04: Auto-fill lab report draft using AI
-      if (method === "POST" && cleanUrl === "/api/reports/ai-draft") {
-        const body = await parseJsonBody<{
-          discipline?: unknown;
-          labNumber?: unknown;
-          theme?: unknown;
-          goal?: unknown;
-          notes?: unknown;
-          userId?: unknown;
-        }>(req);
-
-        if (!body.discipline || typeof body.discipline !== "string" || !body.discipline.trim()) {
-          sendJsonResponse(res, 400, {
-            error: "Bad Request",
-            message: "Параметр 'discipline' є обов'язковим для генерації чернетки",
-          });
-          return;
-        }
-
-        if (!body.theme || typeof body.theme !== "string" || !body.theme.trim()) {
-          sendJsonResponse(res, 400, {
-            error: "Bad Request",
-            message: "Параметр 'theme' є обов'язковим для генерації чернетки",
-          });
-          return;
-        }
-
-        const labNum = Number(body.labNumber) || 1;
-        const userId = activeSession.isExplicitSession
-          ? activeSession.profile.id
-          : (typeof body.userId === "string" && body.userId.trim()
-            ? body.userId.trim()
-            : req.socket.remoteAddress || "anonymous");
-
-        try {
-          const draft = await AiService.generateLabReportDraft({
-            discipline: (body.discipline as string).trim(),
-            labNumber: labNum,
-            theme: (body.theme as string).trim(),
-            goal: typeof body.goal === "string" ? body.goal.trim() : undefined,
-            notes: typeof body.notes === "string" ? body.notes.trim() : undefined,
-            userIdentifier: userId,
-          });
-
-          sendJsonResponse(res, 200, {
-            success: true,
-            draft,
-          });
-          return;
-        } catch (err: unknown) {
-          if (err instanceof AiRateLimitError) {
-            sendJsonResponse(res, 429, {
-              error: "Too Many Requests",
-              message: err.message,
-              retryAfterSeconds: err.retryAfterSeconds,
-            });
-            return;
-          }
-          if (err instanceof AiServiceError) {
-            sendJsonResponse(res, err.statusCode, {
-              error: "AI Service Error",
-              message: err.message,
-            });
-            return;
-          }
-          throw err;
-        }
       }
 
       // TASK-S2-07: Record question feedback (thumbs up / down)
@@ -1637,44 +1372,6 @@ export const createServer = () => {
 
         sendJsonResponse(res, 200, {
           success: true,
-          compiledJson: compiled,
-        }, req);
-        return;
-      }
-
-      // Parse an uploaded Lab Guideline (.docx / .txt / .json) into a structured JSON Lab Template for #/reports
-      if (method === "POST" && cleanUrl === "/api/reports/parse-guideline-json") {
-        const body = await parseJsonBody<{ fileName?: string; dataBase64?: string; discipline?: string }>(req);
-        if (!body.fileName || !body.dataBase64) {
-          sendJsonResponse(res, 400, { error: "Bad Request", message: "Потрібні fileName та dataBase64" });
-          return;
-        }
-
-        const extracted = MaterialJsonCompilerService.extractContentFromUploadedFile({
-          fileName: String(body.fileName),
-          dataBase64: String(body.dataBase64),
-        });
-
-        const tempMat: import("./services/jetiqAuthService").TeacherMaterial = {
-          id: `guideline_tmp_${Date.now()}`,
-          disciplineId: "disc_prog",
-          disciplineTitle: body.discipline || "Дисципліна ВНТУ",
-          title: String(body.fileName).replace(/\.(docx?|pptx?|txt|md|json)$/i, ""),
-          type: "guideline",
-          typeLabel: "Методичні вказівки",
-          teacher: "Викладач кафедри",
-          semester: "Поточний семестр",
-          topic: String(body.fileName).replace(/\.(docx?|pptx?|txt|md|json)$/i, ""),
-          pagesOrSlides: extracted.pagesOrSlidesLabel,
-          summary: extracted.extractedText.slice(0, 200),
-          content: extracted.extractedText,
-          keyPoints: [],
-        };
-
-        const compiled = await MaterialJsonCompilerService.compileMaterialToJson(tempMat, true);
-        sendJsonResponse(res, 200, {
-          success: true,
-          labTemplate: compiled?.labTemplate,
           compiledJson: compiled,
         }, req);
         return;

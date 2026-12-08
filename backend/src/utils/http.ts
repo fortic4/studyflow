@@ -114,6 +114,9 @@ export const setCorsHeaders = (res: ServerResponse, req?: IncomingMessage): void
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-StudyFlow-Session, X-StudyFlow-Admin-Token");
+  if (resolvedReq?.headers["access-control-request-private-network"] === "true") {
+    res.setHeader("Access-Control-Allow-Private-Network", "true");
+  }
   res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
 };
 

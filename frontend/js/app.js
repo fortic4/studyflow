@@ -265,7 +265,6 @@ let API_BASE_URL = (() => {
           game: { totalXp: 0, streakDays: 1, level: 1, completedQuizzesCount: 0, badges: [] },
           results: [],
           sm2Cards: {},
-          labDraft: {},
           preferences: { subgroup: 'all' },
           syncRevision: 1,
           updatedAt: new Date().toISOString(),
@@ -302,13 +301,12 @@ let API_BASE_URL = (() => {
       if (method === 'PUT' || method === 'POST') {
         if (body.displayName) acc.profile.displayName = String(body.displayName).trim();
         if (body.groupName) acc.profile.groupName = String(body.groupName).trim();
-        if (body.labDraft !== undefined) acc.labDraft = body.labDraft || {};
         if (body.preferences) acc.preferences = { ...acc.preferences, ...body.preferences };
         acc.syncRevision += 1;
         acc.updatedAt = new Date().toISOString();
         saveOfflineStore(store);
       }
-      return jsonResp({ success: true, authenticated: true, accountId: acc.accountId, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, labDraft: acc.labDraft, preferences: acc.preferences });
+      return jsonResp({ success: true, authenticated: true, accountId: acc.accountId, syncRevision: acc.syncRevision, updatedAt: acc.updatedAt, student: acc.profile, game: acc.game, results: acc.results, sm2Cards: acc.sm2Cards, preferences: acc.preferences });
     }
 
     const effectiveAcc = acc || ensureOfflineAccount('usr_guest_local', {
@@ -579,46 +577,6 @@ let API_BASE_URL = (() => {
       return jsonResp({ groupName: effectiveAcc.profile.groupName, days: [], currentLesson: null, nextLesson: null });
     }
 
-    if (p.endsWith('/api/reports/ai-draft')) {
-      const theme = body.theme || `Лабораторна робота №${body.labNumber || 1}`;
-      return jsonResp({
-        draft: {
-          goal: `Дослідити теоретичні засади та набути практичних навичок із теми «${theme}» у межах курсу «${body.discipline || 'Дисципліна ВНТУ'}».`,
-          theoreticalSummary: `У ході підготовки опрацьовано базові структури, алгоритмічні підходи та стандарти проєктування програмних модулів за темою «${theme}».`,
-          procedure: `1. Ознайомлено з індивідуальним завданням варіанта та вимогами методичних вказівок кафедри ВНТУ.\n2. Розроблено структуру програмного рішення та виконано його реалізацію.\n3. Проведено контрольні запуски на тестових наборах даних і зафіксовано результати роботи.`,
-          conclusion: `Під час виконання лабораторної роботи №${body.labNumber || 1} досягнуто поставлену мету, реалізовано та протестовано програмний модуль за темою «${theme}», підтверджено коректність отриманих результатів.`,
-        },
-      });
-    }
-
-    if (p.endsWith('/api/reports/generate-docx') || p.endsWith('/api/reports/generate-pdf')) {
-      effectiveAcc.game.totalXp += 45;
-      effectiveAcc.game.level = Math.max(1, Math.floor(effectiveAcc.game.totalXp / 150) + 1);
-      effectiveAcc.results.unshift({
-        id: `rep_${Date.now().toString().slice(-4)}`,
-        date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-        subjectTitle: body.discipline || 'Дисципліна ВНТУ',
-        quizTitle: `Звіт ЛР №${body.labNumber || 1}: ${(body.theme || '').slice(0, 48)}`,
-        score: 1,
-        total: 1,
-        percentage: 100,
-        xpEarned: 45,
-        status: 'passed',
-      });
-      effectiveAcc.syncRevision += 1;
-      saveOfflineStore(store);
-
-      const roleText = body.studentGender === 'female' ? 'Виконала студентка' : 'Виконав студент';
-      const imgsHtml = Array.isArray(body.attachments)
-        ? body.attachments.map((att, i) => `<p style="text-align:center;"><img src="data:image/png;base64,${att.dataBase64}" style="max-width:95%;"/><br/><em>Рисунок ${i + 1} — ${att.caption || ''}</em></p>`).join('')
-        : '';
-      const wordHtml = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="uk"><head><meta charset="utf-8"><style>@page { size: A4; margin: 20mm 15mm 20mm 30mm; } body { font-family: "Times New Roman", serif; font-size: 14pt; line-height: 1.5; }</style></head><body><div style="text-align:center;page-break-after:always;"><p>Міністерство освіти і науки України<br/>Вінницький національний технічний університет<br/>${body.department || 'Кафедра АІІТ'}</p><br/><br/><br/><h2>ЗВІТ<br/>з лабораторної роботи № ${body.labNumber || 1}</h2><p>з дисципліни «${body.discipline || ''}»</p><p><strong>Тема:</strong> «${body.theme || ''}»</p><p>${body.variant ? 'Варіант № ' + body.variant : ''}</p><br/><br/><div style="text-align:right;"><p>${roleText} групи ${body.groupName || ''}<br/><strong>${body.studentName || ''}</strong></p><p>Перевірив: ${body.teacherTitle || ''} <strong>${body.teacherName || ''}</strong></p></div><br/><br/><p>м. Вінниця — ${new Date().getFullYear()}</p></div><h3>Мета роботи</h3><p>${body.goal || ''}</p><h3>Хід виконання роботи</h3><p>${String(body.reportContent || '').replace(/\n/g, '<br/>')}</p>${imgsHtml}${body.controlQuestions ? '<h3>Відповіді на контрольні запитання</h3><p>' + String(body.controlQuestions).replace(/\n/g, '<br/>') + '</p>' : ''}<h3>Висновок</h3><p>${body.conclusion || ''}</p></body></html>`;
-      return new Response(new Blob(['\uFEFF', wordHtml], { type: 'application/msword; charset=utf-8' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/msword; charset=utf-8' },
-      });
-    }
-
     return jsonResp({ success: true });
   }
 
@@ -757,18 +715,25 @@ async function checkBackendHealth(retryAttempt = 0) {
 
   const dot = statusEl.querySelector('.status-dot');
   const text = statusEl.querySelector('.status-text');
+  const loginHint = document.getElementById('login-api-status-hint');
 
-  if (retryAttempt > 0 && text) {
-    text.textContent = '⏳ Пробудження API...';
+  if (retryAttempt > 0) {
+    if (text) text.textContent = '⏳ Запуск...';
+    if (loginHint) loginHint.textContent = `⏳ Пробудження хмарного сервера StudyFlow API (спроба ${retryAttempt}/6)...`;
   }
 
   try {
     const res = await fetch(`${API_BASE_URL}/api/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    await res.json();
+    const payload = await res.json();
+    if (!payload || payload.status !== 'ok') throw new Error('Invalid health payload');
 
     if (dot) dot.className = 'status-dot status-ok';
-    if (text) text.textContent = 'API ВНТУ онлайн';
+    if (text) text.textContent = 'API ВНТУ';
+    if (loginHint) {
+      loginHint.textContent = '🟢 Сервер StudyFlow API та інтеграція JetIQ ВНТУ готові до роботи';
+      loginHint.className = 'login-api-status-hint is-online';
+    }
 
     if (retryAttempt > 0) {
       showToast('✅ Хмарний сервер StudyFlow прокинувся і готовий до роботи!', 'success', 2800);
@@ -780,14 +745,19 @@ async function checkBackendHealth(retryAttempt = 0) {
     // On Render free tier cold-start, automatically retry up to 6 times every 5s
     if (API_BASE_URL.includes('onrender.com') && retryAttempt < 6) {
       if (dot) dot.className = 'status-dot status-unknown';
-      if (text) text.textContent = '⏳ Запуск хмарного API...';
+      if (text) text.textContent = '⏳ Запуск...';
+      if (loginHint) {
+        loginHint.textContent = '⏳ Сервер прокидається після сну (до 30–50 с). Можна вже вводити дані!';
+        loginHint.className = 'login-api-status-hint is-waking';
+      }
       setTimeout(() => checkBackendHealth(retryAttempt + 1), 5000);
       return;
     }
     if (dot) dot.className = 'status-dot status-offline';
-    if (text) {
-      const isStatic = window.location.hostname.endsWith('.github.io') || window.location.hostname.endsWith('.pages.dev') || window.location.hostname.endsWith('.netlify.app');
-      text.textContent = isStatic ? 'Автономний режим (PWA)' : 'API офлайн (натисніть)';
+    if (text) text.textContent = 'Офлайн';
+    if (loginHint) {
+      loginHint.textContent = '🔴 Сервер StudyFlow API не відповідає (натисніть статус API вгорі)';
+      loginHint.className = 'login-api-status-hint is-offline';
     }
   }
 }
@@ -834,14 +804,10 @@ window.addEventListener('storage', (e) => {
   }
 });
 
-function getScopedDraftKey() {
-  return `studyflow_lab_draft_${activeAccountId || 'guest'}`;
-}
-
 function getSavedAccountsList() {
   try {
     const raw = JSON.parse(localStorage.getItem('studyflow_saved_accounts_v1') || '[]');
-    return Array.isArray(raw) ? raw : [];
+    return Array.isArray(raw) ? raw.filter((a) => a && a.authMethod !== 'google') : [];
   } catch {
     return [];
   }
@@ -932,33 +898,6 @@ function resetClientAccountRuntimeState() {
   activeAccountSm2Cards = {};
   masteredCards.clear();
   hardCards.clear();
-  reportAttachments = [];
-  if (typeof renderReportAttachments === 'function') renderReportAttachments();
-
-  ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
-  });
-}
-
-function hydrateReportDraftForActiveAccount(cloudDraft) {
-  let draft = cloudDraft && Object.keys(cloudDraft).length > 0 ? cloudDraft : null;
-  if (!draft) {
-    try {
-      draft = JSON.parse(localStorage.getItem(getScopedDraftKey()) || 'null');
-    } catch {
-      draft = null;
-    }
-  }
-  ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.value = (draft && typeof draft[id] === 'string') ? draft[id] : '';
-    }
-  });
-  if (typeof syncReportTitlePreview === 'function') {
-    syncReportTitlePreview();
-  }
 }
 
 function applyAccountSyncSnapshot(data) {
@@ -988,10 +927,6 @@ function applyAccountSyncSnapshot(data) {
       window.__isCramMode = data.preferences.cramMode;
       document.getElementById('fc-cram-mode-btn')?.classList.toggle('btn-primary', Boolean(window.__isCramMode));
     }
-  }
-
-  if (data.labDraft !== undefined) {
-    hydrateReportDraftForActiveAccount(data.labDraft);
   }
 
   if (Array.isArray(data.results)) {
@@ -1080,15 +1015,6 @@ function updateStudentUI(student, game) {
   if (groupEl && student.groupName) groupEl.textContent = student.groupName;
   if (semBadge) {
     semBadge.textContent = `Група ${student.groupName || 'ВНТУ'} • ${student.semester || 'Поточний семестр'}`;
-  }
-
-  // Always synchronize Lab Report Studio student name & group to active account!
-  const repStudentEl = document.getElementById('rep-student-name');
-  const repGroupEl = document.getElementById('rep-group-name');
-  if (repStudentEl && student.displayName) repStudentEl.value = student.displayName;
-  if (repGroupEl && student.groupName) repGroupEl.value = student.groupName;
-  if (typeof syncReportTitlePreview === 'function') {
-    syncReportTitlePreview();
   }
 
   // Update Account Modal summary fields if present
@@ -1224,9 +1150,6 @@ async function loadSubjects() {
       cachedSubjectsList = data.subjects;
       renderSubjectsGrid(data.subjects);
       populatePrepDisciplineDropdown(data.subjects);
-      if (typeof populateReportDisciplines === 'function') {
-        populateReportDisciplines(data.subjects);
-      }
 
       // Auto-load initial quiz for the weakest subject (or shared URL ?subject=...&topic=...)
       try {
@@ -1301,8 +1224,7 @@ function renderSubjectsGrid(subjects) {
         <div class="subject-progress-fill ${s.isWeak ? 'fill-weak' : 'fill-good'}" style="width: ${s.progressPercent}%;"></div>
       </div>
       
-      <!-- Modular Points Breakdown -->
-      <div class="subject-modules-row" style="display:flex; justify-content:space-between; font-size:0.8rem; color:var(--color-text-muted); margin-bottom:0.5rem; background:#f8fafc; padding:4px 8px; border-radius:6px;">
+      <div class="subject-modules-row">
         <span>М1: <strong>${mod1Text} б.</strong></span>
         <span>М2: <strong>${mod2Text} б.</strong></span>
         <span>${escapeHtml(controlLabel)}</span>
@@ -1310,17 +1232,14 @@ function renderSubjectsGrid(subjects) {
 
       <div class="subject-meta-row">
         <span>${s.weakTopics && s.weakTopics.length > 0 ? 'Слабкі теми: ' + escapeHtml(s.weakTopics.slice(0, 2).join(', ')) : 'Всі теми опрацьовано'}</span>
-        <span class="bank-tag">Квізи 10 / 15 / 25</span>
+        <span class="bank-tag">10 / 15 / 25 питань</span>
       </div>
-      <div class="subject-actions-row" style="flex-wrap: wrap;">
+      <div class="subject-actions-row">
         <button type="button" class="btn ${s.isWeak ? 'btn-primary' : 'btn-outline'} btn-prepare-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
           🎯 Квіз
         </button>
         <button type="button" class="btn btn-outline btn-materials-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}">
           📁 Матеріали (${s.materialsCount || 0})
-        </button>
-        <button type="button" class="btn btn-outline btn-report-trigger" data-subject-id="${escapeHtml(s.id)}" data-subject-title="${escapeHtml(s.title)}" title="Сформувати звіт ЛР у DOCX або PDF за стандартом ВНТУ">
-          📝 Звіт ЛР
         </button>
       </div>
     `;
@@ -3289,106 +3208,11 @@ async function handleJetIQLogin(login, password, customName, customGroup) {
   }
 }
 
-/**
- * Handles Google OAuth login (@vntu.edu.ua)
- */
-async function handleGoogleLogin(email, name, photoUrl, groupName) {
-  const errorMsg = document.getElementById('login-error-msg');
-  const googleBtn = document.getElementById('btn-google-login');
-  if (errorMsg) errorMsg.style.display = 'none';
-
-  if (!email) {
-    throw new Error('Вкажіть корпоративну пошту @vntu.edu.ua');
-  }
-
-  try {
-    if (googleBtn) {
-      googleBtn.disabled = true;
-      const span = googleBtn.querySelector('span');
-      if (span) span.textContent = '⏳ Підключення Google Workspace ВНТУ...';
-    }
-
-    const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, name, photoUrl, groupName }),
-    });
-
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.message || 'Помилка авторизації Google');
-    }
-
-    resetClientAccountRuntimeState();
-    localStorage.setItem('studyflow_logged_in', 'true');
-    if (data.sessionToken) localStorage.setItem('studyflow_session_token', data.sessionToken);
-
-    if (data.student) {
-      applyAccountSyncSnapshot(data);
-      broadcastAccountSync('account_updated');
-
-      const pill = document.getElementById('student-pill');
-      if (pill) {
-        const existing = pill.querySelector('.auth-mode-badge');
-        if (existing) existing.remove();
-        const badge = document.createElement('span');
-        badge.className = 'auth-mode-badge real-auth';
-        badge.textContent = 'Google ВНТУ';
-        pill.appendChild(badge);
-      }
-    }
-
-    showMainApp();
-    StudyFlowSound.good();
-    showToast(`🌐 Вхід виконано: ${data.student?.displayName || email} (${data.student?.groupName || 'ВНТУ'})`, 'success', 3000);
-
-    await loadSubjects();
-    await loadMaterials();
-    await loadResultsTable();
-  } catch (err) {
-    if (errorMsg) {
-      errorMsg.textContent = `❌ ${err.message}`;
-      errorMsg.style.display = 'block';
-    }
-    showToast(`Помилка Google: ${err.message}`, 'error');
-  } finally {
-    if (googleBtn) {
-      googleBtn.disabled = false;
-      const span = googleBtn.querySelector('span');
-      if (span) span.textContent = 'Увійти через Google (@vntu.edu.ua)';
-    }
-  }
-}
-
 function initLoginForm() {
   const form = document.getElementById('jetiq-login-form');
-  const googleBtn = document.getElementById('btn-google-login');
   const logoutBtn = document.getElementById('btn-logout');
 
   renderSavedAccountsSwitcher();
-
-  googleBtn?.addEventListener('click', () => {
-    const box = document.getElementById('google-vntu-form-box');
-    if (box) {
-      box.style.display = box.style.display === 'none' ? 'flex' : 'none';
-      if (box.style.display === 'flex') document.getElementById('google-vntu-email')?.focus();
-    }
-  });
-
-  document.getElementById('btn-google-vntu-confirm')?.addEventListener('click', async () => {
-    const email = document.getElementById('google-vntu-email')?.value?.trim() || '';
-    const name = document.getElementById('google-vntu-name')?.value?.trim() || undefined;
-    const group = document.getElementById('google-vntu-group')?.value?.trim() || undefined;
-    const errorMsg = document.getElementById('login-error-msg');
-    if (!/^[^\s@]+@vntu\.(edu\.)?ua$/i.test(email)) {
-      if (errorMsg) {
-        errorMsg.textContent = '❌ Вкажіть коректну корпоративну пошту у форматі name@vntu.edu.ua';
-        errorMsg.style.display = 'block';
-      }
-      return;
-    }
-    await handleGoogleLogin(email, name, undefined, group);
-  });
 
   form?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -3876,7 +3700,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   initAccountProfileModal();
   initScheduleModule();
   initSubjectsModule();
-  initReportsModule();
   initMaterialsModule();
   initPrepModule();
   initAdminModule();
@@ -3939,7 +3762,6 @@ function navigateToPage(pageId, updateHash = true) {
 
   const hashMap = {
     'page-subjects': '#/subjects',
-    'page-reports': '#/reports',
     'page-materials': '#/materials',
     'page-prep': '#/prep',
     'page-results': '#/results',
@@ -3992,13 +3814,6 @@ function initPageRouter() {
       navigateToPage('page-materials');
       if (discId) filterMaterialsByDisc(discId);
     }
-
-    // Lab Report trigger from subject cards
-    const repTrigger = e.target.closest('.btn-report-trigger');
-    if (repTrigger) {
-      const discId = repTrigger.getAttribute('data-subject-id');
-      openReportStudioForDiscipline(discId);
-    }
   });
 
   // Hash change
@@ -4009,466 +3824,12 @@ function initPageRouter() {
     }
     const hashMap = {
       '#/subjects': 'page-subjects',
-      '#/reports': 'page-reports',
       '#/materials': 'page-materials',
       '#/prep': 'page-prep',
       '#/results': 'page-results',
     };
     const target = hashMap[window.location.hash];
     if (target && localStorage.getItem('studyflow_logged_in') === 'true') navigateToPage(target, false);
-  });
-}
-
-/* ==========================================================================
-   9.5. VNTU Lab Report Studio (.DOCX / .PDF + AI Draft + Screenshots)
-   ========================================================================== */
-
-let reportAttachments = [];
-
-function populateReportDisciplines(subjects) {
-  const select = document.getElementById('rep-discipline-select');
-  if (!select || !Array.isArray(subjects)) return;
-
-  let html = '<option value="">-- Оберіть дисципліну зі списку --</option>';
-  subjects.forEach((s) => {
-    html += `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title)} (${escapeHtml(s.teacher || '')})</option>`;
-  });
-  select.innerHTML = html;
-
-  const discInput = document.getElementById('rep-discipline-input');
-  if (discInput && !discInput.value && subjects[0]) {
-    select.value = subjects[0].id;
-    applyReportDisciplineSelection(subjects[0]);
-  }
-}
-
-function applyReportDisciplineSelection(subj) {
-  if (!subj) return;
-  const discInput = document.getElementById('rep-discipline-input');
-  const teacherInput = document.getElementById('rep-teacher-name');
-  const deptInput = document.getElementById('rep-department');
-  const titleInput = document.getElementById('rep-teacher-title');
-
-  if (discInput) discInput.value = subj.title || '';
-  if (deptInput && subj.department) deptInput.value = subj.department;
-
-  if (teacherInput && subj.teacher) {
-    const rawTeacher = String(subj.teacher).trim();
-    const cleanedName = rawTeacher.replace(/^(проф\.|доц\.|ст\.\s*викл\.|асист\.|к\.т\.н\.|д\.т\.н\.)[\s,.]*/gi, '').trim();
-    teacherInput.value = cleanedName || rawTeacher;
-    if (titleInput) {
-      if (/проф/i.test(rawTeacher)) titleInput.value = `д.т.н., проф. (${subj.department || 'ВНТУ'})`;
-      else if (/ст\.\s*викл/i.test(rawTeacher)) titleInput.value = `ст. викл. (${subj.department || 'ВНТУ'})`;
-      else titleInput.value = `к.т.н., доц. (${subj.department || 'ВНТУ'})`;
-    }
-  }
-  syncReportTitlePreview();
-}
-
-function openReportStudioForDiscipline(subjectId) {
-  const found = cachedSubjectsList.find((s) => s.id === subjectId);
-  const select = document.getElementById('rep-discipline-select');
-  if (found) {
-    if (select) select.value = found.id;
-    applyReportDisciplineSelection(found);
-  }
-  navigateToPage('page-reports');
-  showToast(`📝 Відкрито конструктор звіту ВНТУ${found ? ': ' + found.title : ''}`, 'info', 2000);
-}
-
-function syncReportTitlePreview() {
-  // Auto-sync student profile if stored
-  const dept = document.getElementById('rep-department')?.value || 'Кафедра АІІТ';
-  const labNum = document.getElementById('rep-lab-number')?.value || '1';
-  const disc = document.getElementById('rep-discipline-input')?.value || 'Назва дисципліни';
-  const theme = document.getElementById('rep-theme')?.value || 'Тема лабораторної роботи';
-  const variant = document.getElementById('rep-variant')?.value?.trim() || '';
-  const studentName = document.getElementById('rep-student-name')?.value || 'Студент ВНТУ';
-  const groupName = document.getElementById('rep-group-name')?.value || '1АКІТР-26б';
-  const gender = document.getElementById('rep-gender')?.value || 'male';
-  const teacherName = document.getElementById('rep-teacher-name')?.value || 'Викладач кафедри';
-  const teacherTitle = document.getElementById('rep-teacher-title')?.value || 'к.т.н., доц.';
-
-  const setTxt = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = val;
-  };
-
-  setTxt('prev-dept', dept);
-  setTxt('prev-lab-num', `Лабораторна робота № ${labNum}`);
-  setTxt('prev-disc', disc);
-  setTxt('prev-theme', theme);
-  setTxt('prev-variant', variant ? `Варіант № ${variant}` : '');
-  setTxt(
-    'prev-student-role',
-    `${gender === 'female' ? 'Виконала студентка' : 'Виконав студент'} групи ${groupName}`
-  );
-  const prevStudentEl = document.getElementById('prev-student-name');
-  if (prevStudentEl) prevStudentEl.innerHTML = `<strong>${escapeHtml(studentName)}</strong>`;
-  setTxt('prev-teacher-title', teacherTitle);
-  const prevTeacherEl = document.getElementById('prev-teacher-name');
-  if (prevTeacherEl) prevTeacherEl.innerHTML = `<strong>${escapeHtml(teacherName)}</strong>`;
-  setTxt('prev-city-year', `м. Вінниця — ${new Date().getFullYear()}`);
-}
-
-function renderReportAttachments() {
-  const list = document.getElementById('rep-attachments-list');
-  if (!list) return;
-  if (reportAttachments.length === 0) {
-    list.innerHTML = '';
-    return;
-  }
-
-  list.innerHTML = reportAttachments
-    .map(
-      (att, idx) =>
-        `<div class="rep-attachment-item">` +
-          `<img src="${att.dataUrl}" alt="Рисунок ${idx + 1}" class="rep-attachment-thumb" />` +
-          `<input type="text" class="form-input rep-attachment-caption" data-att-idx="${idx}" value="${escapeHtml(att.caption)}" placeholder="Підпис рисунка (напр. Результат роботи програми)" />` +
-          `<button type="button" class="btn btn-outline btn-xs btn-remove-att" data-att-idx="${idx}" title="Видалити скріншот">✕</button>` +
-        `</div>`
-    )
-    .join('');
-
-  list.querySelectorAll('.rep-attachment-caption').forEach((inp) => {
-    inp.addEventListener('input', (e) => {
-      const idx = Number(e.target.getAttribute('data-att-idx'));
-      if (reportAttachments[idx]) reportAttachments[idx].caption = e.target.value;
-    });
-  });
-
-  list.querySelectorAll('.btn-remove-att').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = Number(btn.getAttribute('data-att-idx'));
-      reportAttachments.splice(idx, 1);
-      renderReportAttachments();
-    });
-  });
-}
-
-function addScreenshotFiles(files) {
-  Array.from(files || []).forEach((file) => {
-    if (!file.type.startsWith('image/')) return;
-    if (reportAttachments.length >= 6) {
-      showToast('Максимум 6 скріншотів у звіті', 'warning');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-      const figNum = reportAttachments.length + 1;
-      reportAttachments.push({
-        name: file.name || `figure_${figNum}.png`,
-        caption: `Результат виконання завдання ${figNum}`,
-        dataUrl,
-        dataBase64: base64,
-      });
-      renderReportAttachments();
-      showToast(`📸 Додано Рисунок ${figNum} у звіт`, 'success', 1800);
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
-async function downloadGeneratedReport(format = 'docx') {
-  const discipline = document.getElementById('rep-discipline-input')?.value?.trim();
-  const labNumber = Number(document.getElementById('rep-lab-number')?.value) || 1;
-  const variant = document.getElementById('rep-variant')?.value?.trim();
-  const department = document.getElementById('rep-department')?.value?.trim();
-  const studentName = document.getElementById('rep-student-name')?.value?.trim();
-  const groupName = document.getElementById('rep-group-name')?.value?.trim();
-  const studentGender = document.getElementById('rep-gender')?.value || 'male';
-  const teacherName = document.getElementById('rep-teacher-name')?.value?.trim();
-  const teacherTitle = document.getElementById('rep-teacher-title')?.value?.trim();
-  const theme = document.getElementById('rep-theme')?.value?.trim();
-  const goal = document.getElementById('rep-goal')?.value?.trim();
-  const reportContent = document.getElementById('rep-content')?.value?.trim();
-  const controlQuestions = document.getElementById('rep-control-questions')?.value?.trim();
-  const conclusion = document.getElementById('rep-conclusion')?.value?.trim();
-
-  if (!discipline || !theme || !goal || !studentName || !groupName) {
-    showToast('Будь ласка, заповніть дисципліну, тему, мету, ПІБ та групу (або натисніть «Авточернетка з ШІ»)', 'warning', 3500);
-    return;
-  }
-
-  const endpoint = format === 'pdf' ? '/api/reports/generate-pdf' : '/api/reports/generate-docx';
-  const btn = document.getElementById(format === 'pdf' ? 'btn-download-pdf' : 'btn-download-docx');
-  const origLabel = btn ? btn.textContent : '';
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = `⏳ Формуємо .${format.toUpperCase()}...`;
-  }
-
-  try {
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        discipline,
-        labNumber,
-        variant,
-        department,
-        studentName,
-        groupName,
-        studentGender,
-        teacherName,
-        teacherTitle,
-        theme,
-        goal,
-        reportContent: reportContent || undefined,
-        controlQuestions: controlQuestions || undefined,
-        conclusion: conclusion || undefined,
-        attachments: reportAttachments.map((a) => ({
-          name: a.name,
-          caption: a.caption,
-          dataBase64: a.dataBase64,
-        })),
-      }),
-    });
-
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.message || `HTTP ${res.status}`);
-    }
-
-    const resCt = (res.headers.get('content-type') || '').toLowerCase();
-    const effectiveExt = resCt.includes('msword') ? 'doc' : format;
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeGroup = groupName.replace(/[^A-Za-zА-Яа-яІіЇїЄєҐґ0-9_-]/g, '');
-    a.href = url;
-    a.download = `Zvit_LR${labNumber}_${safeGroup || 'VNTU'}.${effectiveExt}`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
-
-    StudyFlowSound.fanfare();
-    showToast(`🎉 Звіт ЛР №${labNumber} завантажено у форматі .${effectiveExt.toUpperCase()} (+45 XP)!`, 'success', 3200);
-    await initStudentProfile();
-    broadcastAccountSync('account_updated');
-    loadResultsTable();
-  } catch (err) {
-    showToast(`❌ Помилка генерації звіту: ${err.message}`, 'error');
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = origLabel;
-    }
-  }
-}
-
-function initReportsModule() {
-  const form = document.getElementById('lab-report-form');
-  if (!form) return;
-
-  // Hydrate student name & group from stored profile if available
-  try {
-    const saved = JSON.parse(localStorage.getItem('studyflow_user') || 'null');
-    if (saved) {
-      const sNameEl = document.getElementById('rep-student-name');
-      const sGrpEl = document.getElementById('rep-group-name');
-      if (sNameEl && saved.displayName) sNameEl.value = saved.displayName;
-      if (sGrpEl && saved.groupName) sGrpEl.value = saved.groupName;
-    }
-  } catch {}
-
-  const discSelect = document.getElementById('rep-discipline-select');
-  discSelect?.addEventListener('change', (e) => {
-    const found = cachedSubjectsList.find((s) => s.id === e.target.value);
-    if (found) applyReportDisciplineSelection(found);
-  });
-
-  // Restore auto-saved draft scoped to the active student account
-  hydrateReportDraftForActiveAccount(null);
-
-  const persistReportDraft = () => {
-    syncReportTitlePreview();
-    try {
-      const snap = {};
-      ['rep-theme', 'rep-ai-notes', 'rep-goal', 'rep-content', 'rep-control-questions', 'rep-conclusion'].forEach((id) => {
-        snap[id] = document.getElementById(id)?.value || '';
-      });
-      localStorage.setItem(getScopedDraftKey(), JSON.stringify(snap));
-      pushAccountSyncPatch({ labDraft: snap }, false);
-    } catch {}
-  };
-
-  form.addEventListener('input', persistReportDraft);
-  syncReportTitlePreview();
-
-  // Import Lab Guideline File (.DOCX / .TXT / .JSON) -> Compile to JSON -> Auto-fill form!
-  const importGuidelineBtn = document.getElementById('btn-rep-import-guideline');
-  const guidelineFileInput = document.getElementById('rep-guideline-file-input');
-  importGuidelineBtn?.addEventListener('click', () => guidelineFileInput?.click());
-  guidelineFileInput?.addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    guidelineFileInput.value = '';
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const orig = importGuidelineBtn.textContent;
-      importGuidelineBtn.disabled = true;
-      importGuidelineBtn.textContent = '⏳ JSON-парсинг методички...';
-      try {
-        const res = await fetch(`${API_BASE_URL}/api/reports/parse-guideline-json`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileName: file.name,
-            dataBase64: String(reader.result || ''),
-            discipline: document.getElementById('rep-discipline-input')?.value || '',
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.message || 'Помилка обробки файлу методички');
-
-        const lt = data.labTemplate;
-        if (lt) {
-          if (lt.labNumber) document.getElementById('rep-lab-number').value = String(lt.labNumber);
-          if (lt.theme) document.getElementById('rep-theme').value = lt.theme;
-          if (lt.goal) document.getElementById('rep-goal').value = lt.goal;
-          if (Array.isArray(lt.tasks) && lt.tasks.length > 0) {
-            document.getElementById('rep-content').value = lt.tasks
-              .map((t, i) => `Завдання ${i + 1}.\n${t}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
-              .join('\n\n');
-          }
-          if (Array.isArray(lt.controlQuestions) && lt.controlQuestions.length > 0) {
-            document.getElementById('rep-control-questions').value = lt.controlQuestions
-              .map((qa, i) => `${i + 1}. ${qa.question}\n${qa.answer}`)
-              .join('\n\n');
-          }
-        }
-        persistReportDraft();
-        StudyFlowSound.easy();
-        showToast(`📦 Методичку «${file.name}» переведено в JSON та підставлено у звіт!`, 'success', 3200);
-      } catch (err) {
-        showToast(`❌ ${err.message}`, 'error');
-      } finally {
-        importGuidelineBtn.disabled = false;
-        importGuidelineBtn.textContent = orig;
-      }
-    };
-    reader.readAsDataURL(file);
-  });
-
-  // AI Draft Auto-Fill button (TASK-S2-04)
-  const aiBtn = document.getElementById('btn-rep-ai-draft');
-  aiBtn?.addEventListener('click', async () => {
-    const discipline = document.getElementById('rep-discipline-input')?.value?.trim();
-    const labNumber = Number(document.getElementById('rep-lab-number')?.value) || 1;
-    const theme = document.getElementById('rep-theme')?.value?.trim() || `Лабораторна робота №${labNumber}`;
-    const goal = document.getElementById('rep-goal')?.value?.trim();
-    const notes = document.getElementById('rep-ai-notes')?.value?.trim();
-
-    if (!discipline) {
-      showToast('Оберіть або введіть назву дисципліни', 'warning');
-      return;
-    }
-    const themeEl = document.getElementById('rep-theme');
-    if (themeEl && !themeEl.value.trim()) themeEl.value = theme;
-
-    aiBtn.disabled = true;
-    const orig = aiBtn.textContent;
-    aiBtn.textContent = '⏳ Генерація чернетки ШІ...';
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/reports/ai-draft`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ discipline, labNumber, theme, goal, notes }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.draft) throw new Error(data.message || 'Не вдалося сформувати чернетку');
-
-      const d = data.draft;
-      const goalEl = document.getElementById('rep-goal');
-      const contentEl = document.getElementById('rep-content');
-      const conclEl = document.getElementById('rep-conclusion');
-
-      if (goalEl && d.goal) goalEl.value = d.goal;
-      if (contentEl) {
-        const parts = [];
-        if (d.theoreticalSummary) parts.push(`Короткі теоретичні відомості:\n${d.theoreticalSummary}`);
-        if (d.procedure) parts.push(d.procedure);
-        else if (d.reportContent) parts.push(d.reportContent);
-        if (parts.length > 0) contentEl.value = parts.join('\n\n');
-      }
-      if (conclEl && d.conclusion) conclEl.value = d.conclusion;
-
-      syncReportTitlePreview();
-      StudyFlowSound.good();
-      showToast('✨ Чернетку звіту (мета, хід роботи, висновки) успішно сформовано!', 'success', 2800);
-    } catch (err) {
-      showToast(`❌ ${err.message}`, 'error');
-    } finally {
-      aiBtn.disabled = false;
-      aiBtn.textContent = orig;
-    }
-  });
-
-  // Screenshots Dropzone & Ctrl+V Paste
-  const dropzone = document.getElementById('rep-screenshots-dropzone');
-  const fileInput = document.getElementById('rep-screenshots-input');
-  dropzone?.addEventListener('click', () => fileInput?.click());
-  fileInput?.addEventListener('change', (e) => {
-    addScreenshotFiles(e.target.files);
-    fileInput.value = '';
-  });
-  dropzone?.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropzone.style.borderColor = 'var(--color-primary)';
-  });
-  dropzone?.addEventListener('dragleave', () => {
-    dropzone.style.borderColor = '';
-  });
-  dropzone?.addEventListener('drop', (e) => {
-    e.preventDefault();
-    dropzone.style.borderColor = '';
-    if (e.dataTransfer?.files) addScreenshotFiles(e.dataTransfer.files);
-  });
-
-  document.addEventListener('paste', (e) => {
-    const repPage = document.getElementById('page-reports');
-    if (!repPage || repPage.style.display === 'none') return;
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    const imgFiles = [];
-    for (const it of items) {
-      if (it.type.startsWith('image/')) {
-        const f = it.getAsFile();
-        if (f) imgFiles.push(f);
-      }
-    }
-    if (imgFiles.length > 0) {
-      addScreenshotFiles(imgFiles);
-    }
-  });
-
-  // Form submit -> DOCX, Secondary button -> PDF, Reset button
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    downloadGeneratedReport('docx');
-  });
-  document.getElementById('btn-download-pdf')?.addEventListener('click', () => {
-    downloadGeneratedReport('pdf');
-  });
-  document.getElementById('btn-reset-report-form')?.addEventListener('click', () => {
-    document.getElementById('rep-theme').value = '';
-    document.getElementById('rep-ai-notes').value = '';
-    document.getElementById('rep-goal').value = '';
-    document.getElementById('rep-content').value = '';
-    const cqEl = document.getElementById('rep-control-questions');
-    if (cqEl) cqEl.value = '';
-    document.getElementById('rep-conclusion').value = '';
-    localStorage.removeItem(getScopedDraftKey());
-    pushAccountSyncPatch({ labDraft: null }, true);
-    reportAttachments = [];
-    renderReportAttachments();
-    syncReportTitlePreview();
-    showToast('🧹 Поля звіту очищено', 'info', 1500);
   });
 }
 
@@ -4965,7 +4326,6 @@ function renderMaterialJsonPanel(j) {
       `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">` +
         `<button type="button" class="btn btn-outline btn-sm" id="btn-json-copy">📋 Копіювати JSON</button>` +
         `<button type="button" class="btn btn-primary btn-sm" id="btn-json-download">📥 Завантажити .JSON</button>` +
-        `<button type="button" class="btn btn-outline btn-sm" id="btn-json-to-report">📝 У звіт ЛР</button>` +
       `</div>` +
     `</div>` +
     `<div class="json-stats-grid">` +
@@ -4993,38 +4353,6 @@ function renderMaterialJsonPanel(j) {
     showToast('📥 Завантажуємо файл JSON-моделі...', 'success', 2000);
   });
 
-  document.getElementById('btn-json-to-report')?.addEventListener('click', () => {
-    closeReaderModal();
-    openReportStudioForDiscipline(j.metadata?.disciplineId);
-    const themeEl = document.getElementById('rep-theme');
-    const goalEl = document.getElementById('rep-goal');
-    const contentEl = document.getElementById('rep-content');
-    const cqEl = document.getElementById('rep-control-questions');
-
-    if (j.labTemplate) {
-      if (j.labTemplate.labNumber) document.getElementById('rep-lab-number').value = String(j.labTemplate.labNumber);
-      if (themeEl) themeEl.value = j.labTemplate.theme || j.metadata?.cleanTopic || '';
-      if (goalEl) goalEl.value = j.labTemplate.goal || '';
-      if (contentEl && Array.isArray(j.labTemplate.tasks)) {
-        contentEl.value = j.labTemplate.tasks
-          .map((t, i) => `Завдання ${i + 1}.\n${t}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
-          .join('\n\n');
-      }
-      if (cqEl && Array.isArray(j.labTemplate.controlQuestions)) {
-        cqEl.value = j.labTemplate.controlQuestions.map((qa, i) => `${i + 1}. ${qa.question}\n${qa.answer}`).join('\n\n');
-      }
-    } else {
-      if (themeEl) themeEl.value = j.metadata?.cleanTopic || j.metadata?.title || '';
-      if (goalEl) goalEl.value = `Дослідити основні положення теми «${j.metadata?.cleanTopic || ''}» та виконати практичну верифікацію.`;
-      if (contentEl && Array.isArray(j.modules)) {
-        contentEl.value = j.modules
-          .map((m, i) => `Завдання ${i + 1}. ${m.title}\n${m.summary}\n[ВСТАВТЕ ВАШІ РЕЗУЛЬТАТИ ТА СКРІНШОТ ЕКРАНА]`)
-          .join('\n\n');
-      }
-    }
-    syncReportTitlePreview();
-    showToast('📝 Дані з JSON-моделі матеріалу перенесено у конструктор звіту ЛР!', 'success', 2800);
-  });
 }
 
 async function loadMaterialAnalysis(materialId, forceRefresh = false) {
@@ -5781,7 +5109,7 @@ function renderAdminDashboard(d) {
       kpi(`${m.avgLatencyMs} мс`, 'Середня затримка API', `Пам'ять: ${rt.memory.rssMb} МБ (heap ${rt.memory.heapUsedMb}/${rt.memory.heapTotalMb})`) +
       kpi(String(d.users.activeSessionsCount), 'Активні сесії студентів', `Адмін-сесій: ${rt.activeAdminSessions}`) +
       kpi(String(m.quizzesSubmitted), 'Пройдено квізів', `Сесій карток SM-2: ${m.flashcardSessions}`) +
-      kpi(String(m.reportsDocxGenerated + m.reportsPdfGenerated), 'Згенеровано звітів ЛР', `DOCX: ${m.reportsDocxGenerated} · PDF: ${m.reportsPdfGenerated}`) +
+      kpi(String(m.ankiExports || 0), 'Експортів у Anki', 'Картки SM-2 у CSV / TSV') +
       kpi(String(d.materials.totalCount), 'Матеріалів викладачів', `Лекцій ${d.materials.byType.lecture} · Презентацій ${d.materials.byType.presentation} · Методичок ${d.materials.byType.guideline} · Силабусів ${d.materials.byType.syllabus}`) +
       kpi(String(m.jsonCompilations), 'JSON-компіляцій', `Завантажено файлів: ${m.materialsUploaded} · Anki-експортів: ${m.ankiExports}`);
   }

@@ -1,10 +1,10 @@
-const CACHE_NAME = 'studyflow-vntu-v13-prod';
+const CACHE_NAME = 'studyflow-vntu-v15-prod';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './css/styles.css',
-  './js/config.js',
-  './js/app.js',
+  './css/styles.css?v=15',
+  './js/config.js?v=15',
+  './js/app.js?v=15',
   './manifest.json'
 ];
 

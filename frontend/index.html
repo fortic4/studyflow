@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
-  <title>StudyFlow ВНТУ — Звіти до лабораторних робіт та підготовка до іспитів</title>
-  <meta name="description" content="Офіційна освітня платформа для студентів ВНТУ: генератор звітів у DOCX та PDF, аналіз матеріалів викладачів, інтерактивні квізи, флеш-картки SM-2 та хмарна синхронізація акаунта.">
+  <title>StudyFlow ВНТУ — Підготовка до іспитів, тести, флеш-картки та JetIQ</title>
+  <meta name="description" content="Освітня платформа для студентів ВНТУ: інтеграція з JetIQ, аналіз матеріалів викладачів, інтерактивні квізи, флеш-картки SM-2 та синхронізація успішності.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=15">
 </head>
 <body>
   <!-- Header -->
@@ -25,7 +25,6 @@
       <!-- Primary Desktop Segmented Nav -->
       <nav class="nav nav-primary-links" aria-label="Основна навігація">
         <a href="#/subjects" class="nav-link active" data-page="page-subjects">📚 Предмети</a>
-        <a href="#/reports" class="nav-link" data-page="page-reports">📝 Звіти ЛР</a>
         <a href="#/materials" class="nav-link" data-page="page-materials">📁 Матеріали</a>
         <a href="#/prep" class="nav-link" data-page="page-prep">🎯 Квізи</a>
         <a href="#/results" class="nav-link" data-page="page-results">📊 Журнал</a>
@@ -55,7 +54,7 @@
           🚪 <span class="hide-md">Вийти</span>
         </button>
 
-        <div id="backend-status" class="status-indicator hide-lg" title="Стан підключення до API">
+        <div id="backend-status" class="status-indicator" title="Стан підключення до API">
           <span class="status-dot status-unknown"></span>
           <span class="status-text">API</span>
         </div>
@@ -72,7 +71,7 @@
           <span class="login-icon" aria-hidden="true">🎓</span>
           <h2 class="section-title">Вхід у StudyFlow ВНТУ</h2>
           <p class="section-desc">
-            Увійдіть у свій персональний кабінет студента ВНТУ для синхронізації предметів, звітів, прогресу квізів та карток SM-2.
+            Увійдіть за номером заліковки та паролем JetIQ, щоб підтягнути ваші предмети, бали, розклад, матеріали та тренувати тести й картки SM-2.
           </p>
         </div>
 
@@ -118,7 +117,8 @@
         </form>
 
         <div class="login-footer">
-          <p>Інтеграція з системою JetIQ ВНТУ (<code>https://iq.vntu.edu.ua</code>). Прогрес навчання, звіти та оцінки прив'язуються виключно до вашого акаунта.</p>
+          <p>Інтеграція з системою JetIQ ВНТУ (<code>https://iq.vntu.edu.ua</code>). Прогрес навчання та оцінки прив'язуються виключно до вашого акаунта.</p>
+          <p id="login-api-status-hint" class="login-api-status-hint">⏳ Перевірка з'єднання із сервером StudyFlow API...</p>
         </div>
       </div>
     </section>
@@ -640,199 +640,17 @@
       </section>
     </div>
 
-    <!-- PAGE 4: «Генератор звітів до лабораторних робіт ВНТУ» (TASK-S1-05 / S2-04 / S2-05 / S2-12) -->
-    <div id="page-reports" class="app-page" role="tabpanel" style="display: none;">
-      <section id="reports" class="feature-section" aria-labelledby="reports-heading">
-        <div class="section-badge-wrapper">
-          <span class="card-badge">📝 Стандарт оформлення ВНТУ • Times New Roman 14pt • Експорт DOCX та PDF</span>
-        </div>
-        <div class="section-header-row">
-          <div>
-            <h2 id="reports-heading" class="section-title">Конструктор звітів до лабораторних робіт</h2>
-            <p class="section-desc">
-              Автоматичне формування титульного аркуша ВНТУ, структурованої чернетки через ШІ, вбудовування скріншотів виконання та миттєве завантаження у Word (.DOCX) або .PDF.
-            </p>
-          </div>
-        </div>
-
-        <div class="lab-report-studio-grid">
-          <!-- Left Column: Interactive Lab Report Form -->
-          <form id="lab-report-form" class="card lab-report-form-card">
-            <div class="report-form-section-title">1. Реквізити титульної сторінки ВНТУ</div>
-            <div class="report-grid-2">
-              <div class="form-group">
-                <label for="rep-discipline-select" class="form-label"><strong>📚 Дисципліна студента</strong></label>
-                <select id="rep-discipline-select" class="form-input">
-                  <option value="">-- Оберіть зі списку або введіть нижче --</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="rep-discipline-input" class="form-label"><strong>✏️ Назва дисципліни у звіті *</strong></label>
-                <input type="text" id="rep-discipline-input" class="form-input" placeholder="Програмування та алгоритмічні мови" required />
-              </div>
-            </div>
-
-            <div class="report-grid-3">
-              <div class="form-group">
-                <label for="rep-lab-number" class="form-label"><strong>🔢 Лабораторна № *</strong></label>
-                <input type="number" id="rep-lab-number" class="form-input" min="1" max="30" value="1" required />
-              </div>
-              <div class="form-group">
-                <label for="rep-variant" class="form-label"><strong>🎯 Варіант</strong></label>
-                <input type="text" id="rep-variant" class="form-input" placeholder="Напр. 4" value="4" />
-              </div>
-              <div class="form-group">
-                <label for="rep-department" class="form-label"><strong>🏛️ Кафедра</strong></label>
-                <input type="text" id="rep-department" class="form-input" value="Кафедра АІІТ" />
-              </div>
-            </div>
-
-            <div class="report-grid-3">
-              <div class="form-group">
-                <label for="rep-student-name" class="form-label"><strong>🎓 ПІБ студента *</strong></label>
-                <input type="text" id="rep-student-name" class="form-input" value="Білан А. Д." required />
-              </div>
-              <div class="form-group">
-                <label for="rep-group-name" class="form-label"><strong>👥 Група *</strong></label>
-                <input type="text" id="rep-group-name" class="form-input" value="1АКІТР-26б" required />
-              </div>
-              <div class="form-group">
-                <label for="rep-gender" class="form-label"><strong>Підпис у титулці</strong></label>
-                <select id="rep-gender" class="form-input">
-                  <option value="male">Виконав студент</option>
-                  <option value="female">Виконала студентка</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="report-grid-2">
-              <div class="form-group">
-                <label for="rep-teacher-name" class="form-label"><strong>👨‍🏫 ПІБ викладача</strong></label>
-                <input type="text" id="rep-teacher-name" class="form-input" value="Довгалець С. М." />
-              </div>
-              <div class="form-group">
-                <label for="rep-teacher-title" class="form-label"><strong>Посада та ступінь викладача</strong></label>
-                <input type="text" id="rep-teacher-title" class="form-input" value="к.т.н., доц. кафедри АІІТ" />
-              </div>
-            </div>
-
-            <hr class="report-divider" />
-            <div class="report-form-section-head">
-              <span class="report-form-section-title">2. Тема, мета та зміст роботи</span>
-              <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
-                <input type="file" id="rep-guideline-file-input" accept=".docx,.txt,.md,.json" style="display: none;" />
-                <button type="button" class="btn btn-outline btn-sm" id="btn-rep-import-guideline" title="Завантажити файл методички (.DOCX/.TXT/.JSON), перевести в JSON та автоматично витягнути тему, мету й контрольні питання">
-                  📂 Імпорт методички (.DOCX / .JSON)
-                </button>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-rep-ai-draft" title="Згенерувати мету, хід роботи та висновки за допомогою Qwen AI">
-                  ✨ Авточернетка з ШІ
-                </button>
-              </div>
-            </div>
-
-            <div class="form-group">
-              <label for="rep-theme" class="form-label"><strong>📌 Тема лабораторної роботи *</strong></label>
-              <input type="text" id="rep-theme" class="form-input" placeholder="Наприклад: Розробка REST API та робота з базою даних MariaDB" required />
-            </div>
-
-            <div class="form-group">
-              <label for="rep-ai-notes" class="form-label"><strong>💡 Короткі тези або фрагмент вашого коду для ШІ (необов'язково)</strong></label>
-              <textarea id="rep-ai-notes" class="form-input" rows="2" placeholder="Коротко вкажіть що ви реалізували (мову, функції, таблиці), щоб ШІ точніше описав хід роботи..."></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="rep-goal" class="form-label"><strong>🎯 Мета роботи *</strong></label>
-              <textarea id="rep-goal" class="form-input" rows="2" placeholder="Опанувати практичні навички проєктування та програмної реалізації..." required></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="rep-content" class="form-label"><strong>📝 Хід роботи (підтримуються «Завдання 1.», «Рисунок 1 – ...» та блоки коду ``` ... ```)</strong></label>
-              <textarea id="rep-content" class="form-input" rows="7" placeholder="Завдання 1.&#10;Ознайомитися з теоретичними відомостями та розробити програмний модуль...&#10;&#10;```&#10;// Фрагмент коду автоматично форматується шрифтом Courier New 10pt як Лістинг 1&#10;```"></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="rep-control-questions" class="form-label"><strong>🎓 Відповіді на контрольні запитання (необов'язково — додається окремим розділом)</strong></label>
-              <textarea id="rep-control-questions" class="form-input" rows="3" placeholder="1. Що таке нормалізація бази даних?&#10;Це процес організації таблиць для усунення надлишковості та аномалій оновлення..."></textarea>
-            </div>
-
-            <div class="form-group">
-              <label for="rep-conclusion" class="form-label"><strong>✅ Висновки</strong></label>
-              <textarea id="rep-conclusion" class="form-input" rows="3" placeholder="Виконуючи лабораторну роботу, було практично засвоєно... Мету роботи досягнуто."></textarea>
-            </div>
-
-            <!-- Screenshots Dropzone & Paste Zone -->
-            <div class="form-group">
-              <label class="form-label"><strong>🖼️ Скріншоти виконання (автоматично додаються як «Рисунок N – ...»)</strong></label>
-              <div class="rep-dropzone" id="rep-screenshots-dropzone" tabindex="0">
-                <input type="file" id="rep-screenshots-input" accept="image/png,image/jpeg" multiple style="display: none;" />
-                <div>📸 Натисніть для вибору зображень (PNG/JPG) або вставте скріншот клавішами <kbd>Ctrl+V</kbd></div>
-                <div style="font-size: 0.78rem; color: var(--color-text-muted); margin-top: 0.2rem;">До 6 зображень · автоматично форматуються по центру з підписом за ДСТУ ВНТУ</div>
-              </div>
-              <div class="rep-attachments-list" id="rep-attachments-list"></div>
-            </div>
-
-            <div class="report-export-actions">
-              <button type="submit" class="btn btn-primary" id="btn-download-docx">
-                📥 Завантажити Word (.DOCX)
-              </button>
-              <button type="button" class="btn btn-secondary" id="btn-download-pdf">
-                📄 Завантажити готовий .PDF
-              </button>
-              <button type="button" class="btn btn-outline btn-sm" id="btn-reset-report-form" style="margin-left: auto;">
-                🧹 Очистити
-              </button>
-            </div>
-          </form>
-
-          <!-- Right Column: Live VNTU A4 Title Page Preview -->
-          <aside class="lab-report-preview-col">
-            <div class="preview-sticky-box">
-              <div class="preview-header-bar">
-                <span>👁️ <strong>Попередній перегляд титулки ВНТУ</strong></span>
-                <span class="card-badge-mini">Поля 30/15/20/20 мм</span>
-              </div>
-              <div class="vntu-a4-sheet" id="vntu-title-preview">
-                <div class="a4-top-ministry">
-                  <div>Міністерство освіти і науки України</div>
-                  <div>Вінницький національний технічний університет</div>
-                  <div>Факультет інтелектуальних інформаційних технологій та автоматизації</div>
-                  <div id="prev-dept">Кафедра АІІТ</div>
-                </div>
-                <div class="a4-center-block">
-                  <div class="a4-lab-num" id="prev-lab-num">Лабораторна робота № 1</div>
-                  <div class="a4-disc">з дисципліни: «<span id="prev-disc">Програмування та алгоритмічні мови</span>»</div>
-                  <div class="a4-theme">на тему: «<span id="prev-theme">Тема лабораторної роботи</span>»</div>
-                  <div class="a4-variant" id="prev-variant">Варіант № 4</div>
-                </div>
-                <div class="a4-signatures-block">
-                  <div class="a4-sig-group">
-                    <div id="prev-student-role">Виконав студент групи 1АКІТР-26б</div>
-                    <div id="prev-student-name"><strong>Білан А. Д.</strong></div>
-                  </div>
-                  <div class="a4-sig-group" style="margin-top: 0.9rem;">
-                    <div>Перевірив: <span id="prev-teacher-title">к.т.н., доц. кафедри АІІТ</span></div>
-                    <div id="prev-teacher-name"><strong>Довгалець С. М.</strong></div>
-                  </div>
-                </div>
-                <div class="a4-bottom-city" id="prev-city-year">м. Вінниця — 2026</div>
-              </div>
-            </div>
-          </aside>
-        </div>
-      </section>
-    </div>
-
-    <!-- PAGE 5: «Журнал та аналітика успішності» (TASK-Q-10 / TASK-S2-10) -->
+    <!-- PAGE 4: «Журнал та аналітика успішності» (TASK-Q-10 / TASK-S2-10) -->
     <div id="page-results" class="app-page" role="tabpanel" style="display: none;">
       <section id="results" class="feature-section" aria-labelledby="results-heading">
         <div class="section-badge-wrapper">
-          <span class="card-badge">📊 Аналітика успішності • Квізи • SM-2 Картки • Звіти ЛР</span>
+          <span class="card-badge">📊 Аналітика успішності • Квізи • SM-2 Картки</span>
         </div>
         <div class="section-header-row">
           <div>
             <h2 id="results-heading" class="section-title">Журнал активності та графік успішності</h2>
             <p class="section-desc">
-              Зведена статистика пройдених квізів, сесій повторення SM-2 та згенерованих лабораторних звітів із візуалізацією рівня засвоєння за дисциплінами.
+              Зведена статистика пройдених квізів та сесій повторення SM-2 із візуалізацією рівня засвоєння за дисциплінами.
             </p>
           </div>
         </div>
@@ -873,7 +691,6 @@
           <button type="button" class="filter-pill active" data-res-filter="all">📋 Усі записи</button>
           <button type="button" class="filter-pill" data-res-filter="quiz">🎯 Квізи</button>
           <button type="button" class="filter-pill" data-res-filter="cards">🃏 Флеш-картки</button>
-          <button type="button" class="filter-pill" data-res-filter="report">📝 Звіти ЛР</button>
         </div>
 
         <article class="card results-card">
@@ -1334,7 +1151,7 @@
           </div>
 
           <div class="form-group" style="margin: 0;">
-            <label for="acct-edit-name" class="form-label">ПІБ студента (для титульних аркушів ЛР та журналу)</label>
+            <label for="acct-edit-name" class="form-label">ПІБ студента (для профілю та журналу)</label>
             <input type="text" id="acct-edit-name" class="form-input" placeholder="Прізвище Ім'я По батькові" />
           </div>
 
@@ -1369,10 +1186,6 @@
       <span class="mobile-nav-icon">📚</span>
       <span class="mobile-nav-label">Предмети</span>
     </a>
-    <a href="#/reports" class="mobile-nav-item" data-page="page-reports">
-      <span class="mobile-nav-icon">📝</span>
-      <span class="mobile-nav-label">Звіти</span>
-    </a>
     <a href="#/materials" class="mobile-nav-item" data-page="page-materials">
       <span class="mobile-nav-icon">📁</span>
       <span class="mobile-nav-label">Матеріали</span>
@@ -1394,8 +1207,8 @@
   <footer class="footer">
     <div class="container footer-container">
       <div class="footer-info">
-        <p><strong>StudyFlow ВНТУ</strong> <span class="release-version-pill">v1.0 Release</span> — Освітня платформа автоматизації звітів та підготовки до іспитів.</p>
-        <p class="footer-meta">Генерація лабораторних звітів за стандартом ВНТУ (.DOCX / .PDF), аналіз матеріалів кафедр, адаптивні флеш-картки SM-2 та індивідуальна синхронізація облікових записів.</p>
+        <p><strong>StudyFlow ВНТУ</strong> <span class="release-version-pill">v1.0 Release</span> — Освітня платформа підготовки до іспитів, тестування та синхронізації з JetIQ.</p>
+        <p class="footer-meta">Інтерактивні квізи, адаптивні флеш-картки SM-2, AI-аналіз матеріалів кафедр та персональний розклад студентів ВНТУ.</p>
       </div>
       <div class="footer-copy" style="display:flex;align-items:center;gap:0.85rem;flex-wrap:wrap;">
         <span>&copy; 2026 StudyFlow ВНТУ · Production v1.0</span>
@@ -1404,7 +1217,7 @@
     </div>
   </footer>
 
-  <script src="js/config.js"></script>
-  <script src="js/app.js"></script>
+  <script src="js/config.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 </html>
