@@ -1,42 +1,33 @@
-# ДОДАТОК Б. СПЕЦИФІКАЦІЯ МАРШРУТІВ REST API ТА СТРУКТУР ДАНИХ
+## Додаток Б. Специфікація програмного інтерфейсу REST API та структур даних
 
-## Б.1. Зведений перелік маршрутів REST API StudyFlow v1.0
+Програмна взаємодія між клієнтським веб-застосунком StudyFlow PWA та серверним ядром на платформі Node.js здійснюється за архітектурним стилем REST через захищений протокол HTTPS із обміном даними у форматі JSON та автоматичним стисненням відповідей алгоритмом `gzip`. Зведений перелік реалізованих серверних маршрутів подано в таблиці нижче.
 
-| HTTP Метод | URL-маршрут | Функціональне призначення | Вхідні дані / Авторизація | Формат відповіді |
-|:---:|---|---|---|---|
-| `GET` | `/api/health` / `/health` | Моніторинг стану API, режиму БД та версії | Публічний (Render Health / Keep-Alive) | JSON `{status: "ok", version, mode}` |
-| `POST` | `/api/auth/jetiq` | Живий вхід через JetIQ ВНТУ та видача `sf_session` | JSON `{login, password}` | JSON + `Set-Cookie: sf_session` (або `401`) |
-| `POST` | `/api/auth/logout` | Завершення сесії та очищення JetIQ-сесії в пам'яті | `sf_session` cookie / заголовок | JSON `{success: true}` + `Max-Age=0` |
-| `GET` | `/api/auth/me` | Отримання поточного ізольованого профілю й стану | `sf_session` / `X-StudyFlow-Session` | JSON `{authenticated, student, game}` |
-| `GET`/`PUT` | `/api/account/sync` | Синхронізація профілю, підгрупи, карток SM-2 та журналу | `sf_session` (`403` на чужий `userId`) | JSON `{syncRevision, student, sm2Cards}` |
-| `GET` | `/api/subjects` | Список дисциплін студента (від найнижчого балу) | `sf_session` | JSON `{totalCount, weakCount, subjects}` |
-| `POST` | `/api/subjects/:id/prepare` | Підготовка квізів (quick/focus/exam) і карток з банку | `sf_session` | JSON `{quizzes, flashcards, topics}` |
-| `POST` | `/api/subjects/:id/topic-quiz` | Тематичний тест і картки за обраним модулем/темою | JSON `{topicTitle, count}` | JSON `{quiz, flashcards}` |
-| `GET` | `/api/schedule` | Живий розклад занять групи (`view=g`) та наступна пара | `sf_session`, query `subgroup` | JSON `{currentLesson, nextLesson, days}` |
-| `POST` | `/api/schedule/prepare-class` | Експрес-розминка з предмету найближчої пари | JSON `{subject, category, lessonKey}` | JSON `{quiz, flashcards}` |
-| `GET`/`POST` | `/api/materials` | Перелік і додавання навчальних матеріалів кафедр | Фільтр `disciplineId`, `type` | JSON `{count, materials}` |
-| `POST` | `/api/materials/upload-file` | Імпорт `.docx`/`.pptx`/`.txt`/`.json` з витягом тексту | JSON `{fileName, dataBase64}` | JSON `{material, compiledJson}` |
-| `POST` | `/api/materials/:id/analyze` | Глибокий NLP/AI-аналіз (глосарій, пастки, захист) | `:id` матеріалу | JSON `{analysis}` |
-| `GET` | `/api/materials/:id/json` | Отримання або завантаження моделі **JSON v2.0** | query `?download=1` | JSON `{schemaVersion: "2.0.0", ...}` |
-| `POST` | `/api/quiz/submit` | Фіксація результатів тесту, нарахування XP і ECTS | JSON `{disciplineId, answers[]}` | JSON `{score, percentage, ectsGrade, game}` |
-| `POST` | `/api/prep/sm2/review` | Перерахунок інтервалу картки за алгоритмом **SM-2** | JSON `{cardId, quality, repetitions, easeFactor}` | JSON `{intervalDays, easeFactor, nextReviewDate}` |
-| `POST` | `/api/cards/export-anki` | Генерація файлу Anki (CSV/TSV з UTF-8 BOM) | JSON `{cards[], format, deckName}` | `text/csv; charset=utf-8` |
-| `GET` | `/api/student/results` | Персональний журнал тестування й сесій SM-2 | `sf_session` (`403` на чужий `userId`) | JSON `{count, results}` |
-| `POST` | `/api/admin/login` | Авторизація адміністратора панелі `#/admin` | JSON `{username, password}` | JSON `{adminToken}` |
-| `GET` | `/api/admin/overview` | Системна телеметрія, аудит-лог і банк питань | Header `X-StudyFlow-Admin-Token` | JSON `{metrics, runtime, users, materials}` |
+| HTTP Метод | URL-маршрут | Функціональне призначення маршруту | Авторизація / Захист | Формат відповіді |
+|---|---|---|---|---|
+| `GET` | `/api/health` | Перевірка стану сервера, версії релізу та режиму сховища даних | Публічний (Keep-Alive) | JSON `{status, version, mode}` |
+| `POST` | `/api/auth/jetiq` | Автентифікація за номером заліковки та паролем у JetIQ ВНТУ | Публічний (`401` на збій) | JSON + `Set-Cookie: sf_session` |
+| `POST` | `/api/auth/logout` | Завершення сесії студента та очищення серверного контексту | `sf_session` (`HttpOnly`) | JSON `{success}` + `Max-Age=0` |
+| `GET` | `/api/auth/me` | Отримання поточного ізольованого профілю та показників XP | `sf_session` | JSON `{authenticated, student, game}` |
+| `GET`/`PUT` | `/api/account/sync` | Двостороння синхронізація профілю, карток SM-2 та журналу | `sf_session` + RBAC `403` | JSON `{syncRevision, sm2Cards}` |
+| `GET` | `/api/subjects` | Перелік дисциплін студента, відсортованих від найнижчого балу | `sf_session` | JSON `{totalCount, weakCount, subjects}` |
+| `POST` | `/api/subjects/:id/prepare` | Отримання варіантів квізів (`quick`/`focus`/`exam`) із банку | `sf_session` | JSON `{quizzes, flashcards, topics}` |
+| `POST` | `/api/subjects/:id/topic-quiz` | Формування цільового тесту та карток за конкретною темою | `sf_session` | JSON `{quiz, flashcards}` |
+| `GET` | `/api/schedule` | Завантаження живого розкладу занять групи (`view=g`) із JetIQ | `sf_session` | JSON `{currentLesson, nextLesson, days}` |
+| `POST` | `/api/schedule/prepare-class` | Генерація експрес-розминки до найближчої пари за розкладом | `sf_session` | JSON `{quiz, flashcards}` |
+| `GET`/`POST` | `/api/materials` | Перегляд каталогу та додавання навчальних матеріалів кафедр | `sf_session` | JSON `{count, materials}` |
+| `POST` | `/api/materials/upload-file` | Завантаження файлів `.docx`/`.pptx`/`.txt`/`.json` із парсингом | `sf_session` (ліміт 12 МБ) | JSON `{material, compiledJson}` |
+| `POST` | `/api/materials/:id/analyze` | Структурний аналіз конспекту (глосарій, запитання, сегменти) | `sf_session` | JSON `{analysis}` |
+| `GET` | `/api/materials/:id/json` | Експорт канонічної моделі навчального матеріалу JSON v2.0 | `sf_session` | JSON `{schemaVersion: "2.0.0"}` |
+| `POST` | `/api/quiz/submit` | Збереження спроби тестування, обчислення XP та шкали ECTS | `sf_session` | JSON `{score, percentage, ectsGrade, game}` |
+| `POST` | `/api/prep/sm2/review` | Перерахунок інтервалу повторення флеш-картки за моделлю SM-2 | `sf_session` | JSON `{intervalDays, easeFactor, nextReviewDate}` |
+| `POST` | `/api/cards/export-anki` | Генерація колоди карток у форматі Anki CSV/TSV з UTF-8 BOM | `sf_session` | `text/csv; charset=utf-8` |
+| `GET` | `/api/student/results` | Журнал усіх пройдених тестів і карткових сесій студента | `sf_session` + RBAC `403` | JSON `{count, results}` |
+| `POST` | `/api/admin/login` | Захищений вхід до консолі `#/admin` (`SHA-256` + lockout) | Облікові дані `.env` | JSON `{adminToken}` |
+| `GET` | `/api/admin/overview` | Збір системних KPI, журналу аудиту API та статистики банку | `X-StudyFlow-Admin-Token` | JSON `{metrics, runtime, auditLog}` |
 
----
+Нижче наведено типові приклади JSON-повідомлень обміну між клієнтом та сервером.
 
-## Б.2. Зразки корисних навантажень (Payloads)
-
-### 1. Авторизація через JetIQ (`POST /api/auth/jetiq`):
-```json
-{
-  "login": "01-26-061",
-  "password": "********"
-}
-```
-У разі невірного пароля сервер відповідає `HTTP 401`:
+Приклад 1 — відповідь сервера при спробі входу з недійсними обліковими даними JetIQ (`POST /api/auth/jetiq`, статус `HTTP 401`):
 ```json
 {
   "success": false,
@@ -45,23 +36,42 @@
 }
 ```
 
-### 2. Перерахунок інтервалу повторення SM-2 (`POST /api/prep/sm2/review`):
+Приклад 2 — структура валідованого тестового запитання спільного банку квізів (`LectureQuizQuestionSchema`):
 ```json
 {
-  "cardId": "fc_prog_1",
-  "quality": 4,
-  "repetitions": 1,
-  "easeFactor": 2.5,
-  "intervalDays": 1
+  "id": 1,
+  "question": "Який HTTP-атрибут cookie унеможливлює зчитування сесійного токена клієнтським JavaScript-кодом під час XSS-атаки?",
+  "options": [
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=86400",
+    "Access-Control-Allow-Origin"
+  ],
+  "correctOptionIndex": 0,
+  "explanation": "Прапорець HttpOnly забороняє доступ до cookie через API document.cookie у браузері.",
+  "sourceQuote": "Сесійні ідентифікатори передаються виключно у заголовку Set-Cookie з прапорцем HttpOnly.",
+  "topic": "Безпека веб-сесій та протокол HTTP"
 }
 ```
-Відповідь сервера:
+
+Приклад 3 — запит і відповідь маршруту перерахунку інтервалу флеш-картки за алгоритмом SuperMemo-2 (`POST /api/prep/sm2/review`):
+```json
+{
+  "cardId": "fc_web_04",
+  "quality": 5,
+  "repetitions": 2,
+  "easeFactor": 2.6,
+  "intervalDays": 6
+}
+```
 ```json
 {
   "success": true,
-  "repetitions": 2,
-  "easeFactor": 2.5,
-  "intervalDays": 6,
-  "xpAwarded": 30
+  "repetitions": 3,
+  "easeFactor": 2.7,
+  "intervalDays": 16,
+  "xpAwarded": 25
 }
 ```
+
+Наведена специфікація підтверджує уніфікованість контрактів обміну даними між веб-інтерфейсом, сервером застосунків та підсистемою моніторингу.

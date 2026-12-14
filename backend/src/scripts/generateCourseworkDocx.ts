@@ -11,7 +11,6 @@ import {
   WidthType,
   BorderStyle,
   Header,
-  Footer,
   ImageRun,
   PageNumber,
   NumberFormat,
@@ -23,8 +22,8 @@ import * as path from "path";
 const FONT_NAME = "Times New Roman";
 const CODE_FONT = "Consolas";
 
-// Standard VNTU Margins (ДСТУ 3008-2015):
-// Ліве — 30 мм (1701 twip), Праве — 15 мм (850 twip), Верхнє — 20 мм (1134 twip), Нижнє — 20 мм (1134 twip)
+// Standard VNTU A4 Page Margins (ДСТУ 3008:2015):
+// Left — 30 mm (1701 twips), Right — 15 mm (850 twips), Top — 20 mm (1134 twips), Bottom — 20 mm (1134 twips)
 const VNTU_PAGE_MARGINS = {
   top: 1134,
   bottom: 1134,
@@ -32,27 +31,30 @@ const VNTU_PAGE_MARGINS = {
   right: 850,
 };
 
-function p(text: string, options: {
-  bold?: boolean;
-  italic?: boolean;
-  size?: number;
-  align?: (typeof AlignmentType)[keyof typeof AlignmentType];
-  indent?: boolean;
-  before?: number;
-  after?: number;
-  line?: number;
-} = {}): Paragraph {
-  const size = options.size || 28; // 14pt = 28 half-points
-  const line = options.line !== undefined ? options.line : 360; // 1.5 line spacing (360)
+function p(
+  text: string,
+  options: {
+    bold?: boolean;
+    italic?: boolean;
+    size?: number;
+    align?: (typeof AlignmentType)[keyof typeof AlignmentType];
+    indent?: boolean;
+    before?: number;
+    after?: number;
+    line?: number;
+  } = {}
+): Paragraph {
+  const size = options.size || 28; // 14pt
+  const line = options.line !== undefined ? options.line : 360; // 1.5 line spacing
   const align = options.align || AlignmentType.JUSTIFIED;
   const before = options.before !== undefined ? options.before : 0;
-  const after = options.after !== undefined ? options.after : 120;
-  const firstLine = options.indent !== false ? 708 : 0; // 1.25 cm = 708 twip
+  const after = options.after !== undefined ? options.after : 80;
+  const firstLine = options.indent !== false ? 708 : 0; // 1.25 cm
 
   return new Paragraph({
     alignment: align,
     spacing: { before, after, line },
-    indent: firstLine > 0 ? { firstLine } : undefined,
+    indent: firstLine > 0 ? { firstLine, left: 0 } : { left: 0 },
     children: [
       new TextRun({
         text,
@@ -69,12 +71,12 @@ function h1(text: string): Paragraph {
   return new Paragraph({
     heading: HeadingLevel.HEADING_1,
     alignment: AlignmentType.CENTER,
-    spacing: { before: 240, after: 180, line: 360 },
+    spacing: { before: 120, after: 180, line: 360 },
     children: [
       new TextRun({
         text: text.toUpperCase(),
         font: FONT_NAME,
-        size: 30, // 15pt
+        size: 28, // 14pt bold uppercase
         bold: true,
       }),
     ],
@@ -82,11 +84,12 @@ function h1(text: string): Paragraph {
 }
 
 function h2(text: string): Paragraph {
+  const isAppendixTitle = /^Додаток\s+[А-ЯІЇЄҐ]/i.test(text.trim());
   return new Paragraph({
     heading: HeadingLevel.HEADING_2,
-    alignment: AlignmentType.LEFT,
-    spacing: { before: 200, after: 140, line: 360 },
-    indent: { firstLine: 708 },
+    alignment: isAppendixTitle ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
+    spacing: { before: 180, after: 120, line: 360 },
+    indent: isAppendixTitle ? { left: 0 } : { firstLine: 708, left: 0 },
     children: [
       new TextRun({
         text,
@@ -101,31 +104,44 @@ function h2(text: string): Paragraph {
 function h3(text: string): Paragraph {
   return new Paragraph({
     heading: HeadingLevel.HEADING_3,
-    alignment: AlignmentType.LEFT,
-    spacing: { before: 160, after: 100, line: 360 },
-    indent: { firstLine: 708 },
+    alignment: AlignmentType.JUSTIFIED,
+    spacing: { before: 140, after: 100, line: 360 },
+    indent: { firstLine: 708, left: 0 },
     children: [
       new TextRun({
         text,
         font: FONT_NAME,
         size: 28, // 14pt
         bold: true,
-        italics: true,
       }),
     ],
   });
 }
 
-function caption(text: string): Paragraph {
+function figureCaption(text: string): Paragraph {
   return new Paragraph({
     alignment: AlignmentType.CENTER,
-    spacing: { before: 120, after: 180, line: 300 },
+    spacing: { before: 80, after: 180, line: 360 },
     children: [
       new TextRun({
-        text,
+        text: text.replace(/\.$/, ""),
         font: FONT_NAME,
-        size: 24, // 12pt
-        italics: true,
+        size: 28, // 14pt per VNTU methodics
+      }),
+    ],
+  });
+}
+
+function tableCaption(text: string): Paragraph {
+  return new Paragraph({
+    alignment: AlignmentType.LEFT,
+    spacing: { before: 160, after: 80, line: 360 },
+    indent: { left: 0 },
+    children: [
+      new TextRun({
+        text: text.replace(/\.$/, ""),
+        font: FONT_NAME,
+        size: 28, // 14pt left-aligned above table per VNTU methodics
       }),
     ],
   });
@@ -134,77 +150,13 @@ function caption(text: string): Paragraph {
 function codeBlock(code: string): Paragraph {
   return new Paragraph({
     alignment: AlignmentType.LEFT,
-    spacing: { before: 40, after: 40, line: 240 },
-    indent: { left: 500 },
+    spacing: { before: 20, after: 20, line: 260 },
+    indent: { left: 360 },
     children: [
       new TextRun({
         text: code,
         font: CODE_FONT,
-        size: 19, // 9.5pt
-      }),
-    ],
-  });
-}
-
-function createDiagramBox(diagramLines: string[]): Table {
-  const cleanLines = diagramLines
-    .filter(l => !l.startsWith("```"))
-    .map(l => l.trim())
-    .filter(l => l.length > 0 && !l.startsWith("subgraph") && l !== "end");
-
-  const paragraphs = cleanLines.slice(0, 15).map(line => {
-    // format diagram arrows and labels
-    const displayLine = line
-      .replace(/-->/g, " ──▶ ")
-      .replace(/-\.->/g, " ╌╌▶ ")
-      .replace(/\|([^|]+)\|/g, " [$1] ")
-      .replace(/\["/g, " [ ")
-      .replace(/"\]/g, " ] ")
-      .replace(/<br\/>/g, " ");
-
-    return new Paragraph({
-      alignment: AlignmentType.LEFT,
-      spacing: { before: 30, after: 30, line: 240 },
-      children: [
-        new TextRun({
-          text: displayLine,
-          font: CODE_FONT,
-          size: 18,
-          color: "1E293B",
-        }),
-      ],
-    });
-  });
-
-  return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: [
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            shading: { fill: "F8FAFC" },
-            borders: {
-              top: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
-              bottom: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
-              left: { style: BorderStyle.SINGLE, size: 12, color: "0284C7" }, // Blue accent border
-              right: { style: BorderStyle.SINGLE, size: 6, color: "CBD5E1" },
-            },
-            children: paragraphs.length > 0 ? paragraphs : [
-              new Paragraph({
-                alignment: AlignmentType.CENTER,
-                children: [
-                  new TextRun({
-                    text: "[Схематична діаграма архітектури / процесів]",
-                    font: FONT_NAME,
-                    size: 22,
-                    italics: true,
-                  }),
-                ],
-              }),
-            ],
-          }),
-        ],
+        size: 20, // 10pt code listings
       }),
     ],
   });
@@ -213,11 +165,11 @@ function createDiagramBox(diagramLines: string[]): Table {
 function createTableFromMarkdown(markdownLines: string[]): Table {
   const parsedRows: string[][] = [];
   for (const line of markdownLines) {
-    if (line.includes("---")) continue; // separator row
+    if (/^\|[\s:-]+\|/.test(line.trim()) && line.includes("---")) continue;
     const cells = line
       .split("|")
       .map((c) => c.trim())
-      .filter((c, idx, arr) => idx > 0 && idx < arr.length);
+      .filter((_c, idx, arr) => idx > 0 && idx < arr.length - 1);
     if (cells.length > 0) {
       parsedRows.push(cells);
     }
@@ -233,16 +185,22 @@ function createTableFromMarkdown(markdownLines: string[]): Table {
       const cleanText = cellText.replace(/\*\*/g, "").replace(/`/g, "");
       return new TableCell({
         width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-        shading: isHeader ? { fill: "F0F4F8" } : undefined,
+        shading: isHeader ? { fill: "F1F5F9" } : undefined,
+        borders: {
+          top: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+          bottom: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+          left: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+          right: { style: BorderStyle.SINGLE, size: 4, color: "64748B" },
+        },
         children: [
           new Paragraph({
             alignment: isHeader ? AlignmentType.CENTER : AlignmentType.LEFT,
-            spacing: { before: 60, after: 60, line: 260 },
+            spacing: { before: 60, after: 60, line: 280 },
             children: [
               new TextRun({
                 text: cleanText,
                 font: FONT_NAME,
-                size: 24, // 12pt for tables
+                size: 24, // 12pt inside tables
                 bold: isHeader,
               }),
             ],
@@ -265,9 +223,6 @@ function createTableFromMarkdown(markdownLines: string[]): Table {
   });
 }
 
-/**
- * Builds the complete VNTU Coursework DOCX Document
- */
 export async function generateCourseworkDocx(): Promise<Buffer> {
   const courseDir = path.join(__dirname, "..", "..", "..", "docs", "course");
 
@@ -291,41 +246,38 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   const appCText = readSection("APPENDIX_C_CODE.md");
   const appDText = readSection("APPENDIX_D_TESTS.md");
 
-  // Trim raw Markdown title header from TITLE_AND_INTRO.md because Section 1 generates the VNTU title sheet.
-  const annoIdx = titleText.indexOf("## АНОТАЦІЯ");
-  const titleBodyText = annoIdx >= 0 ? titleText.slice(annoIdx) : titleText;
-
-  // Helper to clean LaTeX markers for Word output
   const cleanInlineMarkdown = (raw: string): string =>
     raw
       .replace(/\*\*/g, "")
       .replace(/`/g, "")
       .replace(/\\text\{([^}]*)\}/g, "$1")
       .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+      .replace(/-\(([^)]+)\)\/\(([^)]+)\)/g, "-$1/$2")
+      .replace(/e\^\{-\(([^)]+)\)\/\(([^)]+)\)\}/g, "exp(-$1 / $2)")
       .replace(/\\cdot/g, "·")
       .replace(/\\times/g, "×")
       .replace(/\\in/g, "∈")
       .replace(/\\ge/g, "≥")
+      .replace(/\\le/g, "≤")
       .replace(/\\lceil/g, "⌈")
       .replace(/\\rceil/g, "⌉")
+      .replace(/\\\{/g, "{")
+      .replace(/\\\}/g, "}")
       .replace(/\\left|\\right/g, "")
-      .replace(/\\qquad/g, "   ")
+      .replace(/\\quad/g, "  ")
+      .replace(/\\qquad/g, "    ")
       .replace(/\$/g, "");
 
-  // Helper to parse markdown section into Paragraphs & Tables
   const parseMarkdownContent = (md: string): (Paragraph | Table)[] => {
     const elements: (Paragraph | Table)[] = [];
     const lines = md.split(/\r?\n/);
     let tableBuffer: string[] = [];
-    let diagramBuffer: string[] = [];
     let inCodeBlock = false;
     let inMermaid = false;
-    let skipNextMermaidBlock = false;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
 
-      // Embedded diagram image markdown: ![alt](diagrams/file.png)
       const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+\.png)\)$/);
       if (imgMatch && !inCodeBlock && !inMermaid) {
         if (tableBuffer.length > 0) {
@@ -340,12 +292,12 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           const maxW = 580;
           const maxH = 540;
           const scale = Math.min(maxW / Math.max(1, origW), maxH / Math.max(1, origH), 1);
-          const width = Math.max(120, Math.round(origW * scale));
-          const height = Math.max(60, Math.round(origH * scale));
+          const width = Math.max(140, Math.round(origW * scale));
+          const height = Math.max(70, Math.round(origH * scale));
           elements.push(
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              spacing: { before: 140, after: 80 },
+              spacing: { before: 160, after: 80 },
               children: [
                 new ImageRun({
                   data: imgBuf,
@@ -355,36 +307,21 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
               ],
             })
           );
-          skipNextMermaidBlock = true;
           continue;
         }
       }
 
-      // Mermaid diagrams
       if (line.startsWith("```mermaid")) {
         inMermaid = true;
-        diagramBuffer = [];
         continue;
       }
       if (inMermaid) {
         if (line.startsWith("```")) {
           inMermaid = false;
-          if (!skipNextMermaidBlock) {
-            elements.push(createDiagramBox(diagramBuffer));
-            elements.push(new Paragraph({ spacing: { after: 80 } }));
-          }
-          skipNextMermaidBlock = false;
-          diagramBuffer = [];
-        } else {
-          diagramBuffer.push(line);
         }
         continue;
       }
-      if (line.trim().length > 0) {
-        skipNextMermaidBlock = false;
-      }
 
-      // Code blocks
       if (line.startsWith("```")) {
         inCodeBlock = !inCodeBlock;
         continue;
@@ -395,85 +332,42 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
         continue;
       }
 
-      // Tables
       if (line.trim().startsWith("|") && line.trim().endsWith("|")) {
         tableBuffer.push(line);
         continue;
       } else if (tableBuffer.length > 0) {
         elements.push(createTableFromMarkdown(tableBuffer));
         tableBuffer = [];
-        elements.push(new Paragraph({ spacing: { after: 120 } }));
+        elements.push(new Paragraph({ spacing: { after: 100 } }));
       }
 
       const trimmed = line.trim();
       if (!trimmed) continue;
-
-      // Skip HTML tags like <br>, <div...>
       if (trimmed.startsWith("<") && trimmed.endsWith(">")) continue;
       if (trimmed === "---") continue;
 
-      // Headings
       if (trimmed.startsWith("# ")) {
         elements.push(h1(trimmed.substring(2)));
       } else if (trimmed.startsWith("## ")) {
         elements.push(h2(trimmed.substring(3)));
       } else if (trimmed.startsWith("### ")) {
         elements.push(h3(trimmed.substring(4)));
-      } else if (trimmed.startsWith("*Рисунок") || trimmed.startsWith("Рисунок")) {
-        const cleanCaption = trimmed.replace(/\*/g, "");
-        elements.push(caption(cleanCaption));
-      } else if (trimmed.startsWith("*Таблиця") || trimmed.startsWith("Таблиця")) {
-        const cleanTableCap = trimmed.replace(/\*/g, "");
-        elements.push(
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            spacing: { before: 120, after: 60 },
-            children: [
-              new TextRun({
-                text: cleanTableCap,
-                font: FONT_NAME,
-                size: 24,
-                italics: true,
-              }),
-            ],
-          })
-        );
+      } else if (/^\*?Рисунок\s+\d/.test(trimmed)) {
+        elements.push(figureCaption(trimmed.replace(/\*/g, "")));
+      } else if (/^\*?Таблиця\s+\d/.test(trimmed)) {
+        elements.push(tableCaption(trimmed.replace(/\*/g, "")));
       } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
         const itemText = cleanInlineMarkdown(trimmed.substring(2));
-        elements.push(
-          new Paragraph({
-            indent: { left: 708, firstLine: 0 },
-            spacing: { before: 40, after: 60, line: 360 },
-            children: [
-              new TextRun({
-                text: "• " + itemText,
-                font: FONT_NAME,
-                size: 28,
-              }),
-            ],
-          })
-        );
+        elements.push(p("• " + itemText, { indent: true, align: AlignmentType.JUSTIFIED }));
       } else if (/^\d+\.\s/.test(trimmed)) {
         const itemText = cleanInlineMarkdown(trimmed);
-        elements.push(
-          new Paragraph({
-            indent: { left: 708, firstLine: 0 },
-            spacing: { before: 40, after: 60, line: 360 },
-            children: [
-              new TextRun({
-                text: itemText,
-                font: FONT_NAME,
-                size: 28,
-              }),
-            ],
-          })
-        );
+        elements.push(p(itemText, { indent: true, align: AlignmentType.JUSTIFIED }));
       } else if (trimmed.startsWith("$$") && trimmed.endsWith("$$")) {
         const eqText = cleanInlineMarkdown(trimmed);
         elements.push(
           new Paragraph({
             alignment: AlignmentType.CENTER,
-            spacing: { before: 100, after: 120, line: 320 },
+            spacing: { before: 200, after: 200, line: 360 },
             children: [
               new TextRun({
                 text: eqText,
@@ -485,8 +379,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           })
         );
       } else {
-        const cleanText = cleanInlineMarkdown(trimmed);
-        elements.push(p(cleanText));
+        elements.push(p(cleanInlineMarkdown(trimmed)));
       }
     }
 
@@ -497,280 +390,257 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     return elements;
   };
 
-  // ====================== SECTION 1: ТИТУЛЬНА СТОРІНКА ======================
-  const titlePageChildren: (Paragraph | Table)[] = [
+  // ====================== PAGE 1: ТИТУЛЬНИЙ АРКУШ ======================
+  const centerLine = (text: string, opts: { bold?: boolean; before?: number; after?: number } = {}) =>
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 60, line: 260 },
-      children: [
-        new TextRun({
-          text: "Міністерство освіти і науки України",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 60, line: 260 },
-      children: [
-        new TextRun({
-          text: "Вінницький національний технічний університет",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 40, line: 240 },
-      children: [
-        new TextRun({
-          text: "Факультет інтелектуальних інформаційних технологій та автоматизації",
-          font: FONT_NAME,
-          size: 26,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 600, line: 240 },
-      children: [
-        new TextRun({
-          text: "Кафедра автоматизації та інтелектуальних інформаційних технологій",
-          font: FONT_NAME,
-          size: 26,
-        }),
-      ],
-    }),
+      spacing: { before: opts.before ?? 0, after: opts.after ?? 40, line: 300 },
+      children: [new TextRun({ text, font: FONT_NAME, size: 28, bold: opts.bold })],
+    });
 
-    // Центральний заголовок
+  const rightLine = (text: string, opts: { bold?: boolean; before?: number; after?: number; size?: number } = {}) =>
     new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 200, after: 120, line: 320 },
-      children: [
-        new TextRun({
-          text: "ПОЯСНЮВАЛЬНА ЗАПИСКА",
-          font: FONT_NAME,
-          size: 32, // 16pt
-          bold: true,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 60, line: 280 },
-      children: [
-        new TextRun({
-          text: "до курсової роботи з дисципліни «Веб-технології та веб-дизайн»",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 0, after: 500, line: 320 },
-      children: [
-        new TextRun({
-          text: "на тему: «Розробка системи тестування студентів StudyFlow»",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: opts.before ?? 0, after: opts.after ?? 30, line: 300 },
+      children: [new TextRun({ text, font: FONT_NAME, size: opts.size ?? 28, bold: opts.bold })],
+    });
 
-    // Блок виконавців (студенти групи 1АКІТР-26б)
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 40, line: 260 },
-      children: [
-        new TextRun({
-          text: "Виконали: студенти групи 1АКІТР-26б",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 30, line: 240 },
-      children: [
-        new TextRun({
-          text: "Білан Андрій Дмитрович",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 30, line: 240 },
-      children: [
-        new TextRun({
-          text: "Івашин Костянтин",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 140, line: 240 },
-      children: [
-        new TextRun({
-          text: "Гулішевський Олексій Романович",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
+  const titlePageChildren: Paragraph[] = [
+    centerLine("Міністерство освіти і науки України"),
+    centerLine("Вінницький національний технічний університет"),
+    centerLine("Факультет інтелектуальних інформаційних технологій та автоматизації", { after: 120 }),
+    rightLine("Кафедра комп’ютерних систем управління", { after: 560 }),
 
-    // Керівник
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 40, line: 260 },
-      children: [
-        new TextRun({
-          text: "Керівник: к.т.н., доцент кафедри АІІТ",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 200, line: 260 },
-      children: [
-        new TextRun({
-          text: "Паламарчук Євгеній Анатолійович",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
+    centerLine("КУРСОВА РОБОТА", { bold: true, after: 80 }),
+    centerLine("Пояснювальна записка до курсової роботи"),
+    centerLine("з дисципліни «Веб-технології»"),
+    centerLine("на тему:"),
+    centerLine("Розробка системи тестування студентів StudyFlow"),
+    centerLine("08-01.МП.01.00.001 ПЗ", { after: 560 }),
 
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 40, line: 260 },
-      children: [
-        new TextRun({
-          text: "Оцінка: __________________",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
-    new Paragraph({
-      alignment: AlignmentType.RIGHT,
-      spacing: { before: 0, after: 500, line: 260 },
-      children: [
-        new TextRun({
-          text: "Члени комісії: __________ (підпис)",
-          font: FONT_NAME,
-          size: 28,
-        }),
-      ],
-    }),
+    rightLine("Студентів 1 курсу групи 1АКІТР-26б"),
+    rightLine("спеціальності G7 – Автоматизація,"),
+    rightLine("комп’ютерно-інтегровані технології та робототехніка"),
+    rightLine("Андрій БІЛАН"),
+    rightLine("Костянтин ІВАШИН"),
+    rightLine("Олексій ГУЛІШЕВСЬКИЙ", { after: 120 }),
 
-    // Низ титулки
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      spacing: { before: 100, after: 0, line: 260 },
-      children: [
-        new TextRun({
-          text: "м. Вінниця — 2026 р.",
-          font: FONT_NAME,
-          size: 28,
-          bold: true,
-        }),
-      ],
-    }),
+    rightLine("Керівник: к.т.н., доцент кафедри КСУ"),
+    rightLine("Олег КОВАЛЮК", { after: 180 }),
+
+    rightLine("Національна шкала: _________________"),
+    rightLine("Кількість балів: ____ Оцінка: ECTS: ___", { after: 100 }),
+    rightLine("Члени комісії:"),
+    rightLine("_______ ____________________________"),
+    rightLine("(підпис)            (прізвище та ініціали)", { size: 24, after: 80 }),
+    rightLine("_______ ____________________________"),
+    rightLine("(підпис)            (прізвище та ініціали)", { size: 24, after: 420 }),
+
+    centerLine("Вінниця 2026", { after: 0 }),
+    new Paragraph({ children: [new PageBreak()] }),
   ];
 
-  // ====================== SECTION 2: ОСНОВНИЙ ТЕКСТ ======================
+  // ====================== PAGE 2: ІНДИВІДУАЛЬНЕ ЗАВДАННЯ ======================
+  const individualTaskChildren: Paragraph[] = [
+    centerLine("Міністерство освіти і науки України"),
+    centerLine("Вінницький національний технічний університет", { after: 120 }),
+
+    rightLine("ЗАТВЕРДЖУЮ"),
+    rightLine("Зав. кафедри КСУ, проф., д.т.н."),
+    rightLine("________ В’ячеслав КОВТУН"),
+    rightLine("”____” _____________ 2026 р.", { after: 280 }),
+
+    centerLine("ІНДИВІДУАЛЬНЕ ЗАВДАННЯ", { bold: true, after: 60 }),
+    centerLine("на курсову роботу з дисципліни"),
+    centerLine("«Веб-технології»", { after: 180 }),
+
+    p("Студентам Андрію БІЛАНУ, Костянтину ІВАШИНУ, Олексію ГУЛІШЕВСЬКОМУ групи 1АКІТР-26б на тему:", {
+      indent: false,
+      after: 100,
+    }),
+    centerLine("Розробка системи тестування студентів StudyFlow", { bold: true, after: 160 }),
+    p("Постановка задачі.", { indent: false, after: 80 }),
+    p("1. Провести аналіз предметної області автоматизованого контролю знань та самопідготовки студентів закладу вищої освіти."),
+    p("2. Спроєктувати інформаційну систему з такими функціями: зберігання навчальних даних, автоматизована обробка методичних матеріалів, формування тестових завдань та візуалізація результатів успішності."),
+    p("3. Розробити програмне забезпечення системи (front-end та back-end частини)."),
+    p("4. Забезпечити адаптивний дизайн для front-end частини веб-системи."),
+    p("5. Забезпечити контроль за проєктуванням, реалізацією та розгортанням системи, використовуючи систему управління проєктом та систему контролю версій.", {
+      after: 260,
+    }),
+
+    p("Дата видачі ”____” ___________ 2026 р.      Керівник ________ Олег КОВАЛЮК", {
+      indent: false,
+      align: AlignmentType.LEFT,
+      after: 100,
+    }),
+    rightLine("Завдання отримав ___________ Андрій БІЛАН (менеджер проєкту, розробник)", { after: 80 }),
+    rightLine("Завдання отримав ___________ Костянтин ІВАШИН (аналітик, розробник)", { after: 80 }),
+    rightLine("Завдання отримав ___________ Олексій ГУЛІШЕВСЬКИЙ (скрам-майстер, розробник)", { after: 0 }),
+  ];
+
+  // ====================== SECTION 2 (STARTS AT PAGE 3): ОСНОВНИЙ ТЕКСТ ======================
+  const splitSubBlocks = (src: string, marker: string): [string, string] => {
+    const idx = src.indexOf(marker);
+    return idx >= 0 ? [src.slice(0, idx), src.slice(idx)] : [src, ""];
+  };
+
+  const annoIdx = titleText.indexOf("# АНОТАЦІЯ");
+  const fromAnno = annoIdx >= 0 ? titleText.slice(annoIdx) : titleText;
+  const [annoBlock, fromAbs] = splitSubBlocks(fromAnno, "# ABSTRACT");
+  const [absBlock, fromToc] = splitSubBlocks(fromAbs, "# ЗМІСТ");
+  const [tocBlock, introBlock] = splitSubBlocks(fromToc, "# ВСТУП");
+  const [conclOnly, refsOnly] = splitSubBlocks(conclText, "# СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ");
+
+  // Appendix A: split title block vs body (at "### 1. Найменування")
+  const appABodyIdx = appAText.indexOf("### 1. Найменування");
+  const appABody = appABodyIdx >= 0 ? appAText.slice(appABodyIdx) : appAText;
+
+  const tzTitleSheet: Paragraph[] = [
+    new Paragraph({
+      alignment: AlignmentType.LEFT,
+      indent: { firstLine: 708 },
+      spacing: { before: 0, after: 140, line: 360 },
+      children: [new TextRun({ text: "Додаток А. Технічне завдання", font: FONT_NAME, size: 28 })],
+    }),
+    centerLine("Міністерство освіти і науки України"),
+    centerLine("Вінницький національний технічний університет"),
+    centerLine("Факультет інтелектуальних інформаційних технологій та автоматизації", { after: 100 }),
+    rightLine("Кафедра комп’ютерних систем управління", { after: 640 }),
+
+    centerLine("ТЕХНІЧНЕ ЗАВДАННЯ", { bold: true, after: 80 }),
+    centerLine("Курсової роботи"),
+    centerLine("з дисципліни «Веб-технології»"),
+    centerLine("на тему:"),
+    centerLine("Розробка системи тестування студентів StudyFlow", { after: 80 }),
+    centerLine("08-01.МП.01.00.001 ПЗ", { after: 640 }),
+
+    rightLine("Студентів 1 курсу групи 1АКІТР-26б", { after: 80 }),
+    rightLine("спеціальності G7 – Автоматизація,", { after: 60 }),
+    rightLine("комп’ютерно-інтегровані технології та робототехніка", { after: 100 }),
+    rightLine("Андрій БІЛАН", { after: 80 }),
+    rightLine("Костянтин ІВАШИН", { after: 80 }),
+    rightLine("Олексій ГУЛІШЕВСЬКИЙ", { after: 760 }),
+
+    centerLine("Вінниця 2026", { after: 0 }),
+    new Paragraph({ children: [new PageBreak()] }),
+  ];
+
   const bodyChildren: (Paragraph | Table)[] = [];
 
-  // 1. Анотація, Зміст, Вступ
-  bodyChildren.push(...parseMarkdownContent(titleBodyText));
+  // Page 3: Анотація
+  bodyChildren.push(...parseMarkdownContent(annoBlock));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 2. Розділ 1
+  // Page 4: Abstract
+  bodyChildren.push(...parseMarkdownContent(absBlock));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Page 5: Зміст
+  bodyChildren.push(...parseMarkdownContent(tocBlock));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Page 6+: Вступ
+  bodyChildren.push(...parseMarkdownContent(introBlock));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Розділ 1
   bodyChildren.push(...parseMarkdownContent(ch1Text));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 3. Розділ 2
+  // Розділ 2
   bodyChildren.push(...parseMarkdownContent(ch2Text));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 4. Розділ 3
+  // Розділ 3
   bodyChildren.push(...parseMarkdownContent(ch3Text));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 5. Розділ 4
+  // Розділ 4
   bodyChildren.push(...parseMarkdownContent(ch4Text));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 6. Висновки та література
-  bodyChildren.push(...parseMarkdownContent(conclText));
+  // Висновки
+  bodyChildren.push(...parseMarkdownContent(conclOnly));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // 7. Додатки
-  bodyChildren.push(...parseMarkdownContent(appAText));
+  // Список використаних джерел
+  bodyChildren.push(...parseMarkdownContent(refsOnly));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Аркуш "ДОДАТКИ" по центру сторінки
+  bodyChildren.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 4800, after: 0, line: 360 },
+      children: [
+        new TextRun({
+          text: "ДОДАТКИ",
+          font: FONT_NAME,
+          size: 28,
+          bold: true,
+        }),
+      ],
+    }),
+    new Paragraph({ children: [new PageBreak()] })
+  );
+
+  // Додаток А (Титульний аркуш ТЗ + текст ТЗ)
+  bodyChildren.push(...tzTitleSheet);
+  bodyChildren.push(...parseMarkdownContent(appABody));
+  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Додаток Б
   bodyChildren.push(...parseMarkdownContent(appBText));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Додаток В
   bodyChildren.push(...parseMarkdownContent(appCText));
   bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+
+  // Додаток Г (Ілюстративна частина — останній додаток)
   bodyChildren.push(...parseMarkdownContent(appDText));
 
-  // Build the complete Word Document
   const doc = new Document({
     styles: {
       default: {
         document: {
           run: {
             font: FONT_NAME,
-            size: 28, // 14pt default
+            size: 28,
           },
         },
       },
     },
     sections: [
-      // Секція 1: Титульна сторінка (без номерів)
+      // Section 1: Титульний аркуш (стор. 1) + Індивідуальне завдання (стор. 2) — без номерів сторінок
       {
         properties: {
           page: {
             margin: VNTU_PAGE_MARGINS,
           },
         },
-        children: titlePageChildren,
+        children: [...titlePageChildren, ...individualTaskChildren],
       },
-      // Секція 2: Основний зміст курсової роботи (з нумерацією з 2-ї сторінки)
+      // Section 2: Зі сторінки 3 — номери сторінок у ПРАВОМУ ВЕРХНЬОМУ КУТІ
       {
         properties: {
           page: {
             margin: VNTU_PAGE_MARGINS,
             pageNumbers: {
-              start: 2,
+              start: 3,
               formatType: NumberFormat.DECIMAL,
             },
           },
         },
-        footers: {
-          default: new Footer({
+        headers: {
+          default: new Header({
             children: [
               new Paragraph({
                 alignment: AlignmentType.RIGHT,
                 children: [
                   new TextRun({
                     font: FONT_NAME,
-                    size: 24, // 12pt
+                    size: 28,
                     children: [PageNumber.CURRENT],
                   }),
                 ],
@@ -786,21 +656,19 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   return await Packer.toBuffer(doc);
 }
 
-// CLI Execution entry point
 if (require.main === module) {
   (async () => {
     try {
-      console.log("📄 Генерація розширеної пояснювальної записки до курсової роботи (67+ сторінок)...");
+      console.log("Генерація пояснювальної записки до курсової роботи StudyFlow (ВНТУ, Кафедра КСУ, 2026)...");
       const buffer = await generateCourseworkDocx();
       const outputDir = path.join(__dirname, "..", "..", "..", "docs", "course");
       const outputPath = path.join(outputDir, "Пояснювальна_записка_StudyFlow_Білан.docx");
 
       fs.writeFileSync(outputPath, buffer);
-      console.log(`✅ УСПІШНО! Документ DOCX збережено:`);
-      console.log(`📍 ${outputPath}`);
-      console.log(`📊 Розмір файлу: ${buffer.length} байт (~${Math.round(buffer.length / 1024)} КБ)`);
+      console.log(`УСПІШНО! Документ DOCX збережено: ${outputPath}`);
+      console.log(`Розмір файлу: ${buffer.length} байт (~${Math.round(buffer.length / 1024)} КБ)`);
     } catch (err: unknown) {
-      console.error("❌ Помилка генерації DOCX документу:", err);
+      console.error("Помилка генерації DOCX документу:", err);
       process.exit(1);
     }
   })();
