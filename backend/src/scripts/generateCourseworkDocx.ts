@@ -15,6 +15,10 @@ import {
   PageNumber,
   NumberFormat,
   PageBreak,
+  VerticalAlign,
+  PageOrientation,
+  TabStopType,
+  LeaderType,
 } from "docx";
 import * as fs from "fs";
 import * as path from "path";
@@ -30,6 +34,94 @@ const VNTU_PAGE_MARGINS = {
   left: 1701,
   right: 850,
 };
+
+function markdownToRuns(
+  raw: string,
+  base: { bold?: boolean; italics?: boolean; size?: number; font?: string } = {}
+): TextRun[] {
+  const font = base.font || FONT_NAME;
+  const size = base.size || 28;
+  const cleaned = raw
+    .replace(/`/g, "")
+    .replace(/\\text\{([^}]*)\}/g, "$1")
+    .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1)/($2)")
+    .replace(/e\^\{-\(([^)]+)\)\/\(([^)]+)\)\}/g, "e^(-$1/$2)")
+    .replace(/e\^\{([^}]*)\}/g, "e^($1)")
+    .replace(/q_1/g, "q₁")
+    .replace(/q_2/g, "q₂")
+    .replace(/q_3/g, "q₃")
+    .replace(/q_4/g, "q₄")
+    .replace(/\\cdot/g, "·")
+    .replace(/\\times/g, "×")
+    .replace(/\\in/g, "∈")
+    .replace(/\\ge/g, "≥")
+    .replace(/\\le/g, "≤")
+    .replace(/\\lceil/g, "⌈")
+    .replace(/\\rceil/g, "⌉")
+    .replace(/\\\{/g, "{")
+    .replace(/\\\}/g, "}")
+    .replace(/\\left|\\right/g, "")
+    .replace(/\\quad/g, "  ")
+    .replace(/\\qquad/g, "    ")
+    .replace(/\$/g, "");
+
+  const runs: TextRun[] = [];
+  const tokenRe = /(\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(cleaned)) !== null) {
+    if (m.index > lastIdx) {
+      runs.push(
+        new TextRun({
+          text: cleaned.slice(lastIdx, m.index),
+          font,
+          size,
+          color: "000000",
+          bold: base.bold,
+          italics: base.italics,
+        })
+      );
+    }
+    const tok = m[0];
+    if (tok.startsWith("**")) {
+      runs.push(
+        new TextRun({
+          text: tok.slice(2, -2),
+          font,
+          size,
+          color: "000000",
+          bold: true,
+          italics: base.italics,
+        })
+      );
+    } else {
+      runs.push(
+        new TextRun({
+          text: tok.slice(1, -1),
+          font,
+          size,
+          color: "000000",
+          bold: base.bold,
+          italics: true,
+        })
+      );
+    }
+    lastIdx = m.index + tok.length;
+  }
+  if (lastIdx < cleaned.length || runs.length === 0) {
+    runs.push(
+      new TextRun({
+        text: cleaned.slice(lastIdx),
+        font,
+        size,
+        color: "000000",
+        bold: base.bold,
+        italics: base.italics,
+      })
+    );
+  }
+  return runs;
+}
 
 function p(
   text: string,
@@ -55,36 +147,31 @@ function p(
     alignment: align,
     spacing: { before, after, line },
     indent: firstLine > 0 ? { firstLine, left: 0 } : { left: 0 },
-    children: [
-      new TextRun({
-        text,
-        font: FONT_NAME,
-        size,
-        bold: options.bold,
-        italics: options.italic,
-      }),
-    ],
+    children: markdownToRuns(text, { bold: options.bold, italics: options.italic, size }),
   });
 }
 
 function h1(text: string): Paragraph {
+  const clean = text.replace(/`/g, "").replace(/\*/g, "");
   return new Paragraph({
     heading: HeadingLevel.HEADING_1,
     alignment: AlignmentType.CENTER,
     spacing: { before: 120, after: 180, line: 360 },
     children: [
       new TextRun({
-        text: text.toUpperCase(),
+        text: clean.toUpperCase(),
         font: FONT_NAME,
         size: 28, // 14pt bold uppercase
         bold: true,
+        color: "000000",
       }),
     ],
   });
 }
 
 function h2(text: string): Paragraph {
-  const isAppendixTitle = /^Додаток\s+[А-ЯІЇЄҐ]/i.test(text.trim());
+  const clean = text.replace(/`/g, "").replace(/\*/g, "");
+  const isAppendixTitle = /^Додаток\s+[А-ЯІЇЄҐ]/i.test(clean.trim());
   return new Paragraph({
     heading: HeadingLevel.HEADING_2,
     alignment: isAppendixTitle ? AlignmentType.CENTER : AlignmentType.JUSTIFIED,
@@ -92,16 +179,18 @@ function h2(text: string): Paragraph {
     indent: isAppendixTitle ? { left: 0 } : { firstLine: 708, left: 0 },
     children: [
       new TextRun({
-        text,
+        text: clean,
         font: FONT_NAME,
         size: 28, // 14pt
         bold: true,
+        color: "000000",
       }),
     ],
   });
 }
 
 function h3(text: string): Paragraph {
+  const clean = text.replace(/`/g, "").replace(/\*/g, "");
   return new Paragraph({
     heading: HeadingLevel.HEADING_3,
     alignment: AlignmentType.JUSTIFIED,
@@ -109,39 +198,44 @@ function h3(text: string): Paragraph {
     indent: { firstLine: 708, left: 0 },
     children: [
       new TextRun({
-        text,
+        text: clean,
         font: FONT_NAME,
         size: 28, // 14pt
         bold: true,
+        color: "000000",
       }),
     ],
   });
 }
 
 function figureCaption(text: string): Paragraph {
+  const clean = text.replace(/`/g, "").replace(/\*/g, "").replace(/\.$/, "");
   return new Paragraph({
     alignment: AlignmentType.CENTER,
     spacing: { before: 80, after: 180, line: 360 },
     children: [
       new TextRun({
-        text: text.replace(/\.$/, ""),
+        text: clean,
         font: FONT_NAME,
         size: 28, // 14pt per VNTU methodics
+        color: "000000",
       }),
     ],
   });
 }
 
 function tableCaption(text: string): Paragraph {
+  const clean = text.replace(/`/g, "").replace(/\*/g, "").replace(/\.$/, "");
   return new Paragraph({
     alignment: AlignmentType.LEFT,
     spacing: { before: 160, after: 80, line: 360 },
     indent: { left: 0 },
     children: [
       new TextRun({
-        text: text.replace(/\.$/, ""),
+        text: clean,
         font: FONT_NAME,
         size: 28, // 14pt left-aligned above table per VNTU methodics
+        color: "000000",
       }),
     ],
   });
@@ -268,12 +362,81 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       .replace(/\\qquad/g, "    ")
       .replace(/\$/g, "");
 
-  const parseMarkdownContent = (md: string): (Paragraph | Table)[] => {
+  const createFormulaBlock = (rawLine: string): Table => {
+    const inner = rawLine.replace(/^\$\$|\$\$$/g, "").trim();
+    const numMatch = inner.match(/\\qquad\s*(\(\d+\.\d+\))\s*$/);
+    const eqNum = numMatch ? numMatch[1] : "";
+    const eqBody = (numMatch ? inner.slice(0, numMatch.index) : inner)
+      .replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "($1/$2)")
+      .replace(/e\^\{-\(([^)]+)\)\}/g, "e^(−$1)")
+      .replace(/e\^\{-([^}]+)\}/g, "e^(−$1)")
+      .replace(/\\cdot/g, "·")
+      .replace(/\\lceil/g, "⌈")
+      .replace(/\\rceil/g, "⌉")
+      .replace(/\\ge/g, "≥")
+      .replace(/\\le/g, "≤")
+      .replace(/\\quad/g, "   ")
+      .trim();
+
+    const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+    const noBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
+
+    const eqRuns: TextRun[] = [];
+    const expMatch = eqBody.match(/^(.*?)e\^\(([^)]+)\)(.*)$/);
+    if (expMatch) {
+      if (expMatch[1]) eqRuns.push(new TextRun({ text: expMatch[1], font: FONT_NAME, size: 28, italics: true, color: "000000" }));
+      eqRuns.push(new TextRun({ text: "e", font: FONT_NAME, size: 28, italics: true, color: "000000" }));
+      eqRuns.push(new TextRun({ text: expMatch[2], font: FONT_NAME, size: 24, italics: true, superScript: true, color: "000000" }));
+      if (expMatch[3]) eqRuns.push(new TextRun({ text: expMatch[3], font: FONT_NAME, size: 28, italics: true, color: "000000" }));
+    } else {
+      eqRuns.push(new TextRun({ text: eqBody, font: FONT_NAME, size: 28, italics: true, color: "000000" }));
+    }
+
+    return new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder, insideHorizontal: noBorder, insideVertical: noBorder },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              width: { size: 88, type: WidthType.PERCENTAGE },
+              borders: noBorders,
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  spacing: { before: 160, after: 160, line: 360 },
+                  indent: { left: 1000 },
+                  children: eqRuns,
+                }),
+              ],
+            }),
+            new TableCell({
+              width: { size: 12, type: WidthType.PERCENTAGE },
+              borders: noBorders,
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  spacing: { before: 160, after: 160, line: 360 },
+                  children: [new TextRun({ text: eqNum, font: FONT_NAME, size: 28, color: "000000" })],
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+    });
+  };
+
+  const parseMarkdownContent = (
+    md: string,
+    opts: { isLandscape?: boolean; pageBreakBetweenImages?: boolean } = {}
+  ): (Paragraph | Table)[] => {
     const elements: (Paragraph | Table)[] = [];
     const lines = md.split(/\r?\n/);
     let tableBuffer: string[] = [];
     let inCodeBlock = false;
     let inMermaid = false;
+    let seenFirstImage = false;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -284,20 +447,24 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           elements.push(createTableFromMarkdown(tableBuffer));
           tableBuffer = [];
         }
+        if (opts.pageBreakBetweenImages && seenFirstImage) {
+          elements.push(new Paragraph({ children: [new PageBreak()] }));
+        }
+        seenFirstImage = true;
         const imgAbsPath = path.join(courseDir, imgMatch[2]);
         if (fs.existsSync(imgAbsPath)) {
           const imgBuf = fs.readFileSync(imgAbsPath);
           const origW = imgBuf.length >= 24 ? imgBuf.readUInt32BE(16) : 900;
           const origH = imgBuf.length >= 24 ? imgBuf.readUInt32BE(20) : 500;
-          const maxW = 580;
-          const maxH = 540;
+          const maxW = opts.isLandscape ? 840 : 580;
+          const maxH = opts.isLandscape ? 490 : 540;
           const scale = Math.min(maxW / Math.max(1, origW), maxH / Math.max(1, origH), 1);
           const width = Math.max(140, Math.round(origW * scale));
           const height = Math.max(70, Math.round(origH * scale));
           elements.push(
             new Paragraph({
               alignment: AlignmentType.CENTER,
-              spacing: { before: 160, after: 80 },
+              spacing: { before: 120, after: 80 },
               children: [
                 new ImageRun({
                   data: imgBuf,
@@ -353,33 +520,17 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
       } else if (trimmed.startsWith("### ")) {
         elements.push(h3(trimmed.substring(4)));
       } else if (/^\*?Рисунок\s+\d/.test(trimmed)) {
-        elements.push(figureCaption(trimmed.replace(/\*/g, "")));
-      } else if (/^\*?Таблиця\s+\d/.test(trimmed)) {
-        elements.push(tableCaption(trimmed.replace(/\*/g, "")));
+        elements.push(figureCaption(trimmed));
+      } else if (/^\*?Таблиця\s+[А-ЯІЇЄҐ\d]/i.test(trimmed)) {
+        elements.push(tableCaption(trimmed));
       } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-        const itemText = cleanInlineMarkdown(trimmed.substring(2));
-        elements.push(p("• " + itemText, { indent: true, align: AlignmentType.JUSTIFIED }));
+        elements.push(p("• " + trimmed.substring(2), { indent: true, align: AlignmentType.JUSTIFIED }));
       } else if (/^\d+\.\s/.test(trimmed)) {
-        const itemText = cleanInlineMarkdown(trimmed);
-        elements.push(p(itemText, { indent: true, align: AlignmentType.JUSTIFIED }));
+        elements.push(p(trimmed, { indent: true, align: AlignmentType.JUSTIFIED }));
       } else if (trimmed.startsWith("$$") && trimmed.endsWith("$$")) {
-        const eqText = cleanInlineMarkdown(trimmed);
-        elements.push(
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { before: 200, after: 200, line: 360 },
-            children: [
-              new TextRun({
-                text: eqText,
-                font: FONT_NAME,
-                size: 28,
-                italics: true,
-              }),
-            ],
-          })
-        );
+        elements.push(createFormulaBlock(trimmed));
       } else {
-        elements.push(p(cleanInlineMarkdown(trimmed)));
+        elements.push(p(trimmed));
       }
     }
 
@@ -395,14 +546,14 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { before: opts.before ?? 0, after: opts.after ?? 40, line: 300 },
-      children: [new TextRun({ text, font: FONT_NAME, size: 28, bold: opts.bold })],
+      children: [new TextRun({ text, font: FONT_NAME, size: 28, bold: opts.bold, color: "000000" })],
     });
 
   const rightLine = (text: string, opts: { bold?: boolean; before?: number; after?: number; size?: number } = {}) =>
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: opts.before ?? 0, after: opts.after ?? 30, line: 300 },
-      children: [new TextRun({ text, font: FONT_NAME, size: opts.size ?? 28, bold: opts.bold })],
+      children: [new TextRun({ text, font: FONT_NAME, size: opts.size ?? 28, bold: opts.bold, color: "000000" })],
     });
 
   const titlePageChildren: Paragraph[] = [
@@ -415,8 +566,8 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     centerLine("Пояснювальна записка до курсової роботи"),
     centerLine("з дисципліни «Веб-технології»"),
     centerLine("на тему:"),
-    centerLine("Додаток для студентів"),
-    centerLine("08-01.МП.01.00.013ПЗ", { after: 560 }),
+    centerLine("Розробка автоматизованої системи для самопідготовки студентів"),
+    centerLine("08-01.МП.01.00.013ПЗ", { after: 520 }),
 
     rightLine("Студентів 1 курсу групи 1АКІТР-26б"),
     rightLine("спеціальності G7 – Автоматизація,"),
@@ -443,38 +594,41 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
   // ====================== PAGE 2: ІНДИВІДУАЛЬНЕ ЗАВДАННЯ ======================
   const individualTaskChildren: Paragraph[] = [
     centerLine("Міністерство освіти і науки України"),
-    centerLine("Вінницький національний технічний університет", { after: 120 }),
+    centerLine("Вінницький національний технічний університет", { after: 60 }),
 
     rightLine("ЗАТВЕРДЖУЮ"),
     rightLine("Зав. кафедри КСУ, проф., д.т.н."),
     rightLine("________ В’ячеслав КОВТУН"),
-    rightLine("”____” _____________ 2026 р.", { after: 280 }),
+    rightLine("”____” _____________ 2026 р.", { after: 140 }),
 
-    centerLine("ІНДИВІДУАЛЬНЕ ЗАВДАННЯ", { bold: true, after: 60 }),
+    centerLine("ІНДИВІДУАЛЬНЕ ЗАВДАННЯ", { bold: true, after: 40 }),
     centerLine("на курсову роботу з дисципліни"),
-    centerLine("«Веб-технології»", { after: 180 }),
+    centerLine("«Веб-технології»", { after: 100 }),
 
     p("Студентам Андрію БІЛАНУ, Костянтину ІВАШИНУ, Олексію ГУЛІШЕВСЬКОМУ групи 1АКІТР-26б на тему:", {
       indent: false,
-      after: 100,
+      line: 276,
+      after: 60,
     }),
-    centerLine("Додаток для студентів", { bold: true, after: 160 }),
-    p("Постановка задачі.", { indent: false, after: 80 }),
-    p("1. Провести аналіз предметної області автоматизованого контролю знань та самопідготовки студентів закладу вищої освіти."),
-    p("2. Спроєктувати інформаційну систему з такими функціями: зберігання навчальних даних, автоматизована обробка методичних матеріалів, формування тестових завдань та візуалізація результатів успішності."),
-    p("3. Розробити програмне забезпечення системи (front-end та back-end частини)."),
-    p("4. Забезпечити адаптивний дизайн для front-end частини веб-системи."),
+    centerLine("Розробка автоматизованої системи для самопідготовки студентів", { bold: true, after: 100 }),
+    p("Постановка задачі.", { indent: false, line: 276, after: 40 }),
+    p("1. Провести аналіз предметної області автоматизованого контролю знань та самопідготовки студентів закладу вищої освіти.", { line: 276, after: 40 }),
+    p("2. Спроєктувати інформаційну систему з такими функціями: зберігання навчальних даних, автоматизована обробка методичних матеріалів, формування тестових завдань та візуалізація результатів успішності.", { line: 276, after: 40 }),
+    p("3. Розробити програмне забезпечення системи (front-end та back-end частини).", { line: 276, after: 40 }),
+    p("4. Забезпечити адаптивний дизайн для front-end частини веб-системи.", { line: 276, after: 40 }),
     p("5. Забезпечити контроль за проєктуванням, реалізацією та розгортанням системи, використовуючи систему управління проєктом та систему контролю версій.", {
-      after: 260,
+      line: 276,
+      after: 140,
     }),
 
     p("Дата видачі ”____” ___________ 2026 р.      Керівник ________ Олег КОВАЛЮК", {
       indent: false,
       align: AlignmentType.LEFT,
-      after: 100,
+      line: 276,
+      after: 80,
     }),
-    rightLine("Завдання отримав ___________ Андрій БІЛАН (менеджер проєкту, розробник)", { after: 80 }),
-    rightLine("Завдання отримав ___________ Костянтин ІВАШИН (аналітик, розробник)", { after: 80 }),
+    rightLine("Завдання отримав ___________ Андрій БІЛАН (менеджер проєкту, розробник)", { after: 50 }),
+    rightLine("Завдання отримав ___________ Костянтин ІВАШИН (аналітик, розробник)", { after: 50 }),
     rightLine("Завдання отримав ___________ Олексій ГУЛІШЕВСЬКИЙ (скрам-майстер, розробник)", { after: 0 }),
   ];
 
@@ -511,7 +665,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     centerLine("Курсової роботи"),
     centerLine("з дисципліни «Веб-технології»"),
     centerLine("на тему:"),
-    centerLine("Додаток для студентів", { after: 80 }),
+    centerLine("Розробка автоматизованої системи для самопідготовки студентів", { after: 80 }),
     centerLine("08-01.МП.01.00.013ПЗ", { after: 640 }),
 
     rightLine("Студентів 1 курсу групи 1АКІТР-26б", { after: 80 }),
@@ -525,80 +679,129 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
     new Paragraph({ children: [new PageBreak()] }),
   ];
 
-  const bodyChildren: (Paragraph | Table)[] = [];
+  // Load exact page map for TOC if previously computed by MS Word COM
+  const tocPagesFile = path.join(courseDir, "toc_pages.json");
+  const tocPages: Record<string, number> = fs.existsSync(tocPagesFile)
+    ? JSON.parse(fs.readFileSync(tocPagesFile, "utf8").replace(/^\uFEFF/, ""))
+    : {};
+
+  const buildTocSection = (src: string): Paragraph[] => {
+    const out: Paragraph[] = [];
+    for (const rawLine of src.split(/\r?\n/)) {
+      const t = rawLine.trim();
+      if (!t || t === "---") continue;
+      if (t === "# ЗМІСТ") {
+        out.push(h1("ЗМІСТ"));
+        continue;
+      }
+      const isSub = /^\d+\.\d+\./.test(t) || /^Додаток\s+[А-ЯІЇЄҐ]/i.test(t);
+      const pgNum = tocPages[t];
+      const children: TextRun[] = [
+        new TextRun({ text: t, font: FONT_NAME, size: 28, color: "000000" }),
+      ];
+      if (pgNum !== undefined) {
+        children.push(new TextRun({ text: `\t${pgNum}`, font: FONT_NAME, size: 28, color: "000000" }));
+      }
+      out.push(
+        new Paragraph({
+          alignment: AlignmentType.LEFT,
+          spacing: { before: 0, after: 15, line: 260 },
+          indent: { left: isSub ? 450 : 0 },
+          tabStops: [{ type: TabStopType.RIGHT, position: 9350, leader: LeaderType.DOT }],
+          children,
+        })
+      );
+    }
+    return out;
+  };
+
+  const mainTextChildren: (Paragraph | Table)[] = [];
 
   // Page 3: Анотація
-  bodyChildren.push(...parseMarkdownContent(annoBlock));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(annoBlock));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Page 4: Abstract
-  bodyChildren.push(...parseMarkdownContent(absBlock));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(absBlock));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
-  // Page 5: Зміст
-  bodyChildren.push(...parseMarkdownContent(tocBlock));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  // Page 5: Зміст (with real page numbers on right edge & dot leaders)
+  mainTextChildren.push(...buildTocSection(tocBlock));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Page 6+: Вступ
-  bodyChildren.push(...parseMarkdownContent(introBlock));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(introBlock));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Розділ 1
-  bodyChildren.push(...parseMarkdownContent(ch1Text));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(ch1Text));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Розділ 2
-  bodyChildren.push(...parseMarkdownContent(ch2Text));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(ch2Text));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Розділ 3
-  bodyChildren.push(...parseMarkdownContent(ch3Text));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(ch3Text));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Розділ 4
-  bodyChildren.push(...parseMarkdownContent(ch4Text));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(ch4Text));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Висновки
-  bodyChildren.push(...parseMarkdownContent(conclOnly));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(conclOnly));
+  mainTextChildren.push(new Paragraph({ children: [new PageBreak()] }));
 
   // Список використаних джерел
-  bodyChildren.push(...parseMarkdownContent(refsOnly));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  mainTextChildren.push(...parseMarkdownContent(refsOnly));
 
-  // Аркуш "ДОДАТКИ" по центру сторінки
-  bodyChildren.push(
+  // Section 3: Аркуш "ДОДАТКИ" ідеально по центру сторінки (горизонтально і вертикально)
+  const dodatkyDividerChildren: Paragraph[] = [
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { before: 4800, after: 0, line: 360 },
+      spacing: { before: 0, after: 0, line: 360 },
       children: [
         new TextRun({
           text: "ДОДАТКИ",
           font: FONT_NAME,
           size: 28,
           bold: true,
+          color: "000000",
         }),
       ],
     }),
-    new Paragraph({ children: [new PageBreak()] })
-  );
+  ];
 
-  // Додаток А (Титульний аркуш ТЗ + текст ТЗ)
-  bodyChildren.push(...tzTitleSheet);
-  bodyChildren.push(...parseMarkdownContent(appABody));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  // Section 4: Додатки А, Б, В (портретна орієнтація)
+  const appendicesPortraitChildren: (Paragraph | Table)[] = [];
+  appendicesPortraitChildren.push(...tzTitleSheet);
+  appendicesPortraitChildren.push(...parseMarkdownContent(appABody));
+  appendicesPortraitChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  appendicesPortraitChildren.push(...parseMarkdownContent(appBText));
+  appendicesPortraitChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  appendicesPortraitChildren.push(...parseMarkdownContent(appCText));
 
-  // Додаток Б
-  bodyChildren.push(...parseMarkdownContent(appBText));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
+  // Section 5: Додаток Г (Ілюстративна частина — альбомна орієнтація, 1 схема на аркуш)
+  const appendixLandscapeChildren: (Paragraph | Table)[] = [
+    ...parseMarkdownContent(appDText, { isLandscape: true, pageBreakBetweenImages: true }),
+  ];
 
-  // Додаток В
-  bodyChildren.push(...parseMarkdownContent(appCText));
-  bodyChildren.push(new Paragraph({ children: [new PageBreak()] }));
-
-  // Додаток Г (Ілюстративна частина — останній додаток)
-  bodyChildren.push(...parseMarkdownContent(appDText));
+  const topRightHeader = new Header({
+    children: [
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        children: [
+          new TextRun({
+            font: FONT_NAME,
+            size: 28,
+            color: "000000",
+            children: [PageNumber.CURRENT],
+          }),
+        ],
+      }),
+    ],
+  });
 
   const doc = new Document({
     styles: {
@@ -607,9 +810,42 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
           run: {
             font: FONT_NAME,
             size: 28,
+            color: "000000",
           },
         },
+        heading1: {
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
+        heading2: {
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
+        heading3: {
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
       },
+      paragraphStyles: [
+        {
+          id: "Heading1",
+          name: "Heading 1",
+          basedOn: "Normal",
+          next: "Normal",
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
+        {
+          id: "Heading2",
+          name: "Heading 2",
+          basedOn: "Normal",
+          next: "Normal",
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
+        {
+          id: "Heading3",
+          name: "Heading 3",
+          basedOn: "Normal",
+          next: "Normal",
+          run: { font: FONT_NAME, size: 28, bold: true, color: "000000" },
+        },
+      ],
     },
     sections: [
       // Section 1: Титульний аркуш (стор. 1) + Індивідуальне завдання (стор. 2) — без номерів сторінок
@@ -621,7 +857,7 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
         },
         children: [...titlePageChildren, ...individualTaskChildren],
       },
-      // Section 2: Зі сторінки 3 — номери сторінок у ПРАВОМУ ВЕРХНЬОМУ КУТІ
+      // Section 2: Зі сторінки 3 — номери сторінок у ПРАВОМУ ВЕРХНЬОМУ КУТІ чорним кольором
       {
         properties: {
           page: {
@@ -632,23 +868,47 @@ export async function generateCourseworkDocx(): Promise<Buffer> {
             },
           },
         },
-        headers: {
-          default: new Header({
-            children: [
-              new Paragraph({
-                alignment: AlignmentType.RIGHT,
-                children: [
-                  new TextRun({
-                    font: FONT_NAME,
-                    size: 28,
-                    children: [PageNumber.CURRENT],
-                  }),
-                ],
-              }),
-            ],
-          }),
+        headers: { default: topRightHeader },
+        children: mainTextChildren,
+      },
+      // Section 3: Аркуш "ДОДАТКИ" — по центру горизонтально та вертикально
+      {
+        properties: {
+          verticalAlign: VerticalAlign.CENTER,
+          page: {
+            margin: VNTU_PAGE_MARGINS,
+          },
         },
-        children: bodyChildren,
+        headers: { default: topRightHeader },
+        children: dodatkyDividerChildren,
+      },
+      // Section 4: Додатки А, Б, В (портрет)
+      {
+        properties: {
+          page: {
+            margin: VNTU_PAGE_MARGINS,
+          },
+        },
+        headers: { default: topRightHeader },
+        children: appendicesPortraitChildren,
+      },
+      // Section 5: Додаток Г (Ілюстративна частина — альбомний формат для великих діаграм)
+      {
+        properties: {
+          page: {
+            size: {
+              orientation: PageOrientation.LANDSCAPE,
+            },
+            margin: {
+              top: 1701,
+              bottom: 850,
+              left: 1134,
+              right: 1134,
+            },
+          },
+        },
+        headers: { default: topRightHeader },
+        children: appendixLandscapeChildren,
       },
     ],
   });

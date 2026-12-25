@@ -1,6 +1,6 @@
 # ВИСНОВКИ
 
-У ході виконання курсової роботи з дисципліни «Веб-технології» на тему «Додаток для студентів» досягнуто поставленої мети — спроєктовано, програмно реалізовано, всебічно протестовано та розгорнуто на хмарних серверах повнофункціональний клієнт-серверний веб-застосунок StudyFlow для автоматизованої самопідготовки й перевірки знань студентів Вінницького національного технічного університету.
+У ході виконання курсової роботи з дисципліни «Веб-технології» на тему «Розробка автоматизованої системи для самопідготовки студентів» досягнуто поставленої мети — спроєктовано, програмно реалізовано, всебічно протестовано та розгорнуто на хмарних серверах повнофункціональний клієнт-серверний веб-застосунок StudyFlow для автоматизованої самопідготовки й перевірки знань студентів Вінницького національного технічного університету.
 
 На аналітичному етапі досліджено предметну область модульно-рейтингового контролю знань, обґрунтовано застосування математичних моделей кривої забування Еббінгауза та алгоритму інтервального повторення SuperMemo-2, а також проведено порівняльний аналіз існуючих освітніх систем (JetIQ ВНТУ, Anki, Quizlet, Moodle, діалогових LLM-сервісів). За результатами аналізу визначено ролі користувачів, виконано фокусування архітектури виключно на задачах адаптивного тестування й запам'ятовування матеріалу та сформовано систему функціональних і нефункціональних вимог.
 
@@ -33,7 +33,7 @@
 14. Flanagan, D. JavaScript: The Definitive Guide: Master the World's Most-Used Programming Language / D. Flanagan. — 7th ed. — Sebastopol : O'Reilly Media, 2020. — 706 p.
 15. Freeman, A. Pro TypeScript: Application-Scale JavaScript Development / A. Freeman. — 2nd ed. — New York : Apress, 2020. — 487 p.
 16. Brown, S. The C4 Model for Visualising Software Architecture / S. Brown. — London : Leanpub, 2019. — 180 p.
-17. Node.js v20 LTS HTTP & Crypto Documentation [Електронний ресурс]. — Режим доступу: https://nodejs.org/docs/latest-v20.x/api/
-18. MariaDB Server 11.4 LTS & Docker Deployment Documentation [Електронний ресурс]. — Режим доступу: https://mariadb.com/kb/en/documentation/
-19. Zod Schema Validation & grammY Bot Framework Documentation [Електронний ресурс]. — Режим доступу: https://zod.dev
-20. OWASP Top Ten Web Application Security Risks & GitHub Actions Documentation [Електронний ресурс]. — Режим доступу: https://owasp.org/www-project-top-ten/
+17. Node.js v20 LTS Documentation [Електронний ресурс]. — Режим доступу: https://nodejs.org/docs/latest-v20.x/api/ (дата звернення: 10.12.2026).
+18. MariaDB Server Documentation [Електронний ресурс]. — Режим доступу: https://mariadb.com/kb/en/documentation/ (дата звернення: 10.12.2026).
+19. Zod — TypeScript-first schema validation documentation [Електронний ресурс]. — Режим доступу: https://zod.dev (дата звернення: 10.12.2026).
+20. OWASP Top Ten Web Application Security Risks [Електронний ресурс]. — Режим доступу: https://owasp.org/www-project-top-ten/ (дата звернення: 10.12.2026).
